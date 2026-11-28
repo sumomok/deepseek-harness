@@ -27,7 +27,7 @@
 
 import { createHash } from 'node:crypto'
 import {
-  copyFileSync, createReadStream, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
+  copyFileSync, createReadStream, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
   statSync, writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
@@ -37,6 +37,26 @@ import {
   isSameBuild, parseReleaseIdentity, releaseKey,
   type ReleaseArch, type ReleaseIdentity, type ReleasePlatform, type UpdateOffer,
 } from './release-identity.ts'
+
+/** Error codes returned by Windows file locks that warrant a bounded synchronous retry. */
+const SHARING_ERRORS = new Set(['EPERM', 'EBUSY', 'EACCES'])
+
+/** Delay schedule between synchronous sharing-error retries, in milliseconds. */
+export const SHARING_RETRY_DELAYS_MS = [50, 100, 200, 400, 800] as const
+
+/** Retry hooks used to test sharing-error recovery deterministically. */
+export interface FilesystemRetry {
+  /** Replaces `fs.renameSync` during testing. */
+  readonly rename?: typeof renameSync
+  /** Replaces `fs.copyFileSync` during testing. */
+  readonly copyFile?: typeof copyFileSync
+  /** Replaces stale-entry removal during testing. */
+  readonly remove?: (path: string) => void
+  /** Replaces the blocking pause between retries during testing. */
+  readonly sleep?: (ms: number) => void
+  /** Delay schedule between sharing-error retries, in milliseconds. */
+  readonly delaysMs?: readonly number[]
+}
 
 /** The subdirectory of the updater cache this shell owns. */
 const DIRECTORY = 'dsh-differential'
@@ -126,6 +146,8 @@ export interface SaveBaselineInput {
   readonly artifact: BaselineArtifact
   /** The downloaded file to keep; it is read, never moved. */
   readonly sourceFile: string
+  /** Optional retry hooks for sharing-error testing. */
+  readonly retry?: FilesystemRetry
 }
 
 /** Everything one preparation needs. */
@@ -148,6 +170,8 @@ export interface PrepareDifferentialBaseInput {
    * @default globalThis.fetch
    */
   readonly fetch?: typeof globalThis.fetch
+  /** Optional retry hooks for sharing-error testing. */
+  readonly retry?: FilesystemRetry
 }
 
 /** The record as it is stored, read back without trusting any field. */
@@ -386,33 +410,135 @@ async function downloadBlockmap(url: string, fetchImpl: typeof globalThis.fetch)
 }
 
 /**
+ * Block the calling thread for `ms` between synchronous filesystem retries.
+ * @param ms - how long to wait.
+ */
+function pause(ms: number): void {
+  if (ms <= 0) return
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+/**
+ * Run a synchronous filesystem operation, retrying Windows sharing errors on a
+ * bounded delay schedule.
+ * @param operation - the synchronous filesystem call to execute.
+ * @param options - optional delay schedule and test hooks.
+ * @throws the first non-sharing error, or the final error once retries are exhausted.
+ */
+function withSharingRetry(operation: () => void, options?: FilesystemRetry): void {
+  const delays = options?.delaysMs ?? SHARING_RETRY_DELAYS_MS
+  const wait = options?.sleep ?? pause
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      operation()
+      return
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (attempt >= delays.length || code === undefined || !SHARING_ERRORS.has(code)) throw error
+      wait(delays[attempt] ?? 0)
+    }
+  }
+}
+
+/**
+ * Rename `from` over `to`, retrying transient Windows sharing locks (`EPERM`,
+ * `EBUSY`, `EACCES`) that antivirus scanners hold on newly written installers.
+ * @param from - the temporary path.
+ * @param to - the committed destination path.
+ * @param options - optional delay schedule and test hooks.
+ * @returns nothing.
+ * @throws the first non-sharing error, or the final error once retries are exhausted.
+ */
+export function renameWithRetry(from: string, to: string, options?: FilesystemRetry): void {
+  const rename = options?.rename ?? renameSync
+  withSharingRetry(() => { rename(from, to) }, options)
+}
+
+/**
+ * Copy `source` to `destination`, retrying transient Windows sharing locks.
+ * @param source - the source file path.
+ * @param destination - the temporary file path.
+ * @param options - optional delay schedule and test hooks.
+ */
+function copyFileWithRetry(source: string, destination: string, options?: FilesystemRetry): void {
+  const copyFile = options?.copyFile ?? copyFileSync
+  withSharingRetry(() => { copyFile(source, destination) }, options)
+}
+
+/**
+ * Remove a temporary file best-effort when an atomic write fails before rename.
+ * @param path - the temporary file path.
+ */
+function removeTemporary(path: string): void {
+  try {
+    rmSync(path, { force: true })
+  } catch (_error) {
+    // A temporary file still held open is cleaned up by the next baseline write.
+  }
+}
+
+/**
+ * Whether `path` currently exists on disk with the exact byte length expected.
+ * @param path - the file to inspect.
+ * @param size - the expected byte length.
+ * @returns true when the file can be read and matches `size`.
+ */
+function hasExpectedSize(path: string, size: number): boolean {
+  try {
+    return statSync(path).size === size
+  } catch {
+    return false
+  }
+}
+
+/**
  * Write the record, replacing the previous one in one step.
  * @param cacheDir - the updater cache directory.
  * @param record - what to write.
+ * @param options - optional delay schedule and test hooks.
  * @returns nothing.
  */
-function writeRecord(cacheDir: string, record: StoredRecord): void {
+function writeRecord(cacheDir: string, record: StoredRecord, options?: FilesystemRetry): void {
   const directory = differentialCacheDir(cacheDir)
   const temporary = join(directory, `${RECORD}.tmp-${String(process.pid)}`)
-  ensurePathContainment(cacheDir, temporary)
-  writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`)
-  ensurePathContainment(cacheDir, join(directory, RECORD))
-  renameSync(temporary, join(directory, RECORD))
+  try {
+    ensurePathContainment(cacheDir, temporary)
+    writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`)
+    ensurePathContainment(cacheDir, join(directory, RECORD))
+    renameWithRetry(temporary, join(directory, RECORD), options)
+  } catch (error) {
+    removeTemporary(temporary)
+    throw error
+  }
 }
 
 /**
  * Remove every entry of the directory the current record does not reference.
  *
  * A baseline is replaced, never accumulated: two whole installers on disk buys
- * nothing, because only the build running now can seed a difference.
+ * nothing, because only the build running now can seed a difference. Removal is
+ * best-effort per entry so a stale file locked briefly on Windows does not
+ * roll back an already committed baseline.
  * @param cacheDir - the updater cache directory.
  * @param keep - the key whose two files stay.
+ * @param options - optional test hooks.
  */
-function removeUnreferenced(cacheDir: string, keep: string): void {
+function removeUnreferenced(cacheDir: string, keep: string, options?: FilesystemRetry): void {
   const directory = differentialCacheDir(cacheDir)
-  for (const entry of readdirSync(directory)) {
+  const remove = options?.remove ?? ((targetPath: string) => { rmSync(targetPath, { force: true, recursive: true }) })
+  let entries: string[]
+  try {
+    entries = readdirSync(directory)
+  } catch {
+    return
+  }
+  for (const entry of entries) {
     if (entry === RECORD || entry.startsWith(`${keep}.`)) continue
-    rmSync(join(directory, entry), { force: true, recursive: true })
+    try {
+      remove(join(directory, entry))
+    } catch (_error) {
+      // A stale file still held open on Windows is retried on the next baseline write and must not fail this commit.
+    }
   }
 }
 
@@ -429,6 +555,7 @@ function removeUnreferenced(cacheDir: string, keep: string): void {
  * @returns whether the artifact and its record are committed.
  */
 export async function saveDifferentialBaseline(input: SaveBaselineInput): Promise<BaselineSave> {
+  let temporary: string | undefined
   try {
     if (!await matchesFile(input.sourceFile, input.artifact.sha512, input.artifact.size)) {
       return { kind: 'failed', detail: 'the downloaded file no longer matches the accepted artifact' }
@@ -441,18 +568,21 @@ export async function saveDifferentialBaseline(input: SaveBaselineInput): Promis
     if (previous?.key === key && await matchesFile(artifactPath, input.artifact.sha512, input.artifact.size)) {
       // The same artifact is already kept — the launch after its install saves
       // it again — so only the record is refreshed.
-      writeRecord(input.cacheDir, { ...previous, blockmap: previous.blockmap })
+      writeRecord(input.cacheDir, { ...previous, blockmap: previous.blockmap }, input.retry)
+      removeUnreferenced(input.cacheDir, key, input.retry)
       return { kind: 'saved', artifactPath }
     }
-    const temporary = join(directory, `${key}.artifact.tmp-${String(process.pid)}`)
-    ensurePathContainment(input.cacheDir, temporary)
+    const candidateTemp = join(directory, `${key}.artifact.tmp-${String(process.pid)}`)
+    ensurePathContainment(input.cacheDir, candidateTemp)
     ensurePathContainment(input.cacheDir, artifactPath)
-    copyFileSync(input.sourceFile, temporary)
-    if (!await matchesFile(temporary, input.artifact.sha512, input.artifact.size)) {
-      rmSync(temporary, { force: true })
+    temporary = candidateTemp
+    copyFileWithRetry(input.sourceFile, candidateTemp, input.retry)
+    if (!await matchesFile(candidateTemp, input.artifact.sha512, input.artifact.size)) {
+      removeTemporary(candidateTemp)
       return { kind: 'failed', detail: 'the copy does not match the downloaded artifact' }
     }
-    renameSync(temporary, artifactPath)
+    renameWithRetry(candidateTemp, artifactPath, input.retry)
+    temporary = undefined
     const record: StoredRecord = {
       schemaVersion: SCHEMA_VERSION,
       identity: input.identity,
@@ -462,10 +592,11 @@ export async function saveDifferentialBaseline(input: SaveBaselineInput): Promis
       ...previous?.key === key && previous.blockmap !== undefined ? { blockmap: previous.blockmap } : {},
       key,
     }
-    writeRecord(input.cacheDir, record)
-    removeUnreferenced(input.cacheDir, key)
+    writeRecord(input.cacheDir, record, input.retry)
+    removeUnreferenced(input.cacheDir, key, input.retry)
     return { kind: 'saved', artifactPath }
   } catch (error) {
+    if (temporary !== undefined) removeTemporary(temporary)
     return { kind: 'failed', detail: error instanceof Error ? error.message : String(error) }
   }
 }
@@ -484,6 +615,7 @@ export async function saveDifferentialBaseline(input: SaveBaselineInput): Promis
  * @returns whether the artifact and its record are committed.
  */
 export function keepInstalledArtifact(input: SaveBaselineInput): BaselineSave {
+  let temporary: string | undefined
   try {
     const directory = differentialCacheDir(input.cacheDir)
     mkdirSync(directory, { recursive: true })
@@ -491,18 +623,20 @@ export function keepInstalledArtifact(input: SaveBaselineInput): BaselineSave {
     const artifactPath = join(directory, `${key}.artifact`)
     ensurePathContainment(input.cacheDir, artifactPath)
     const previous = readRecord(input.cacheDir)
-    if (previous?.key !== key || !existsSync(artifactPath)) {
-      const temporary = join(directory, `${key}.artifact.tmp-${String(process.pid)}`)
-      ensurePathContainment(input.cacheDir, temporary)
-      rmSync(temporary, { force: true })
+    if (previous?.key !== key || !hasExpectedSize(artifactPath, input.artifact.size)) {
+      const candidateTemp = join(directory, `${key}.artifact.tmp-${String(process.pid)}`)
+      ensurePathContainment(input.cacheDir, candidateTemp)
+      removeTemporary(candidateTemp)
+      temporary = candidateTemp
       try {
-        linkSync(input.sourceFile, temporary)
+        linkSync(input.sourceFile, candidateTemp)
       } catch {
         // A link is refused across volumes and on some Windows shares; the copy
         // is the same file, only paid for here.
-        copyFileSync(input.sourceFile, temporary)
+        copyFileWithRetry(input.sourceFile, candidateTemp, input.retry)
       }
-      renameSync(temporary, artifactPath)
+      renameWithRetry(candidateTemp, artifactPath, input.retry)
+      temporary = undefined
     }
     writeRecord(input.cacheDir, {
       schemaVersion: SCHEMA_VERSION,
@@ -512,10 +646,11 @@ export function keepInstalledArtifact(input: SaveBaselineInput): BaselineSave {
       artifact: input.artifact,
       ...previous?.key === key && previous.blockmap !== undefined ? { blockmap: previous.blockmap } : {},
       key,
-    })
-    removeUnreferenced(input.cacheDir, key)
+    }, input.retry)
+    removeUnreferenced(input.cacheDir, key, input.retry)
     return { kind: 'saved', artifactPath }
   } catch (error) {
+    if (temporary !== undefined) removeTemporary(temporary)
     return { kind: 'failed', detail: error instanceof Error ? error.message : String(error) }
   }
 }
@@ -581,9 +716,10 @@ export async function prepareDifferentialBase(input: PrepareDifferentialBaseInpu
     ensurePathContainment(input.cacheDir, temporary)
     ensurePathContainment(input.cacheDir, blockmapPath)
     writeFileSync(temporary, bytes)
-    renameSync(temporary, blockmapPath)
-    writeRecord(input.cacheDir, { ...record, blockmap: { sha512: digest, size: bytes.byteLength } })
+    renameWithRetry(temporary, blockmapPath, input.retry)
+    writeRecord(input.cacheDir, { ...record, blockmap: { sha512: digest, size: bytes.byteLength } }, input.retry)
   } catch (error) {
+    removeTemporary(temporary)
     return {
       kind: 'unavailable',
       reason: 'cache-write-failed',

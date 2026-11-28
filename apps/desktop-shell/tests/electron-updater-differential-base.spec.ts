@@ -167,14 +167,48 @@ class MemoryExecutor extends HttpExecutor<FakeRequest> {
       queueMicrotask(() => { request.emit('error', new Error(`no route for ${path}`)) })
       return request
     }
-    const asked = /bytes=(\d+)-(\d*)/u.exec(header)
-    const start = asked === null ? 0 : Number(asked[1])
-    const stop = asked === null || asked[2] === '' ? body.byteLength - 1 : Number(asked[2])
+    const specMatch = /^bytes=(.+)$/u.exec(header.trim())
+    const rangeList = specMatch?.[1]
+    const ranges = rangeList === undefined
+      ? []
+      : rangeList.split(',').map((part) => {
+        const bounds = /^(\d+)-(\d*)$/u.exec(part.trim())
+        if (bounds === null) throw new Error(`unexpected Range header: ${header}`)
+        return {
+          start: Number(bounds[1]),
+          stop: bounds[2] === '' ? body.byteLength - 1 : Number(bounds[2]),
+        }
+      })
+    if (ranges.length > 1) {
+      const boundary = 'DSHBOUNDARY'
+      const chunks: Buffer[] = []
+      for (const { start, stop } of ranges) {
+        chunks.push(Buffer.from(
+          `--${boundary}\r\ncontent-type: application/octet-stream\r\ncontent-range: bytes ${String(start)}-${String(stop)}/${String(body.byteLength)}\r\n\r\n`,
+        ))
+        chunks.push(body.subarray(start, stop + 1))
+        chunks.push(Buffer.from('\r\n'))
+      }
+      chunks.push(Buffer.from(`--${boundary}--\r\n`))
+      const payload = Buffer.concat(chunks)
+      const response = Object.assign(new PassThrough(), {
+        statusCode: 206,
+        headers: {
+          'content-type': `multipart/byteranges; boundary=${boundary}`,
+          'content-length': String(payload.byteLength),
+        },
+      })
+      queueMicrotask(() => { response.end(payload) })
+      callback(response)
+      return request
+    }
+    const start = ranges[0]?.start ?? 0
+    const stop = ranges[0]?.stop ?? body.byteLength - 1
     const response = Object.assign(new PassThrough(), {
-      statusCode: asked === null ? 200 : 206,
+      statusCode: ranges.length === 0 ? 200 : 206,
       headers: {
         'content-length': String(stop - start + 1),
-        ...asked === null ? {} : { 'content-range': `bytes ${String(start)}-${String(stop)}/${String(body.byteLength)}` },
+        ...ranges.length === 0 ? {} : { 'content-range': `bytes ${String(start)}-${String(stop)}/${String(body.byteLength)}` },
       },
     })
     queueMicrotask(() => { response.end(body.subarray(start, stop + 1)) })
@@ -399,5 +433,48 @@ describe('a differential source the caller supplies', () => {
     }, harness.target, provider, 'installer.exe')
 
     expect(fellBack).toBe(true)
+  })
+
+  it('assembles multipart/byteranges Windows differential downloads with non-adjacent changed blocks', async () => {
+    const harness = buildHarness()
+    const oldMulti = Buffer.concat([Buffer.alloc(BLOCK, 1), Buffer.alloc(BLOCK * 2, 7), Buffer.alloc(BLOCK, 2)])
+    const newMulti = Buffer.concat([Buffer.alloc(BLOCK, 8), Buffer.alloc(BLOCK * 2, 7), Buffer.alloc(BLOCK, 9)])
+    writeFileSync(harness.oldFile, oldMulti)
+    writeFileSync(harness.oldBlockmap, blockmapOf(oldMulti))
+    const executor = new MemoryExecutor(new Map([
+      [`/${ARTIFACT}.blockmap`, blockmapOf(newMulti)],
+      [`/${ARTIFACT}`, newMulti],
+    ]))
+    Object.assign(harness.updater, { httpExecutor: executor })
+    const provider = new GenericProvider(
+      { provider: 'generic', url: 'https://feed.invalid/win/' },
+      harness.updater,
+      { platform: 'win32', isUseMultipleRangeRequest: true, executor: providerExecutor() },
+    )
+    const info: UpdateInfo = {
+      version: '0.2.2-rc.1',
+      files: [{ url: ARTIFACT, sha512: digest(newMulti), size: newMulti.byteLength }],
+      path: ARTIFACT,
+      sha512: digest(newMulti),
+      releaseDate: '2026-11-10T00:00:00.000Z',
+    }
+    const fileInfo: ResolvedUpdateFileInfo = {
+      url: new URL(`https://feed.invalid/${ARTIFACT}`),
+      info: { url: ARTIFACT, sha512: digest(newMulti), size: newMulti.byteLength },
+    }
+
+    const fellBack = await harness.updater.attempt(fileInfo, {
+      updateInfoAndProvider: { info, provider },
+      requestHeaders: {},
+      cancellationToken: new CancellationToken(),
+      differentialDownloadBase: { oldFile: harness.oldFile, oldBlockMapFile: harness.oldBlockmap },
+    }, harness.target, provider, 'installer.exe')
+
+    expect(fellBack).toBe(false)
+    expect(readFileSync(harness.target)).toEqual(newMulti)
+    expect(executor.read).toEqual([`/${ARTIFACT}.blockmap`])
+    expect(executor.seen).toEqual([
+      { path: `/${ARTIFACT}`, range: `bytes=0-${String(BLOCK - 1)}, ${String(BLOCK * 3)}-${String(BLOCK * 4 - 1)}` },
+    ])
   })
 })

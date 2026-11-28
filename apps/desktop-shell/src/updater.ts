@@ -76,7 +76,7 @@
 
 import { onPermittedQuit, setInstallDecisionPending } from './quit-effects.ts'
 import { execFileSync } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, Menu, shell, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron'
 import { load } from 'js-yaml'
@@ -97,7 +97,7 @@ import {
   readStagedArtifact, sweepInstalledBuildPending,
 } from './pending-cache.ts'
 import {
-  keepInstalledArtifact, prepareDifferentialBase, saveDifferentialBaseline, sha512OfFile, type PreparedDifferentialBase,
+  keepInstalledArtifact, prepareDifferentialBase, sha512OfFile, type PreparedDifferentialBase,
 } from './differential-cache.ts'
 import { discardPart, resumeDownload } from './resumable-download.ts'
 import type { UpdateServiceSpec } from './update-service.ts'
@@ -1147,59 +1147,38 @@ async function differentialBaseFor(host: UpdateHost, offer: UpdateOffer): Promis
 }
 
 /**
- * Keep a downloaded, verified artifact for the next transfer to difference
- * against.
- *
- * This is the target build's whole artifact, saved while the build that runs
- * now is still the one being replaced: it becomes usable only after the install
- * lands and the next launch reports that same identity. Failing to keep it
- * costs the next transfer a full download and nothing else, so it is reported
- * and never turned into a download failure.
- * @param host - logging and quit coordination from the main process.
- * @param offer - the candidate that was just verified.
- * @param downloadedFile - the file the library wrote.
- */
-async function keepDownloadedBaseline(host: UpdateHost, offer: UpdateOffer, downloadedFile: unknown): Promise<void> {
-  if (typeof downloadedFile !== 'string' || downloadedFile === '') return
-  const saved = await saveDifferentialBaseline({
-    cacheDir: updaterCacheDir(),
-    platform: releasePlatform(),
-    arch: releaseArch(),
-    identity: offer.identity,
-    artifact: offer.artifact,
-    sourceFile: downloadedFile,
-  })
-  if (saved.kind === 'failed') {
-    host.log(`[updater] ${buildLabel(offer.identity)} is not kept for a later differential download: ${saved.detail}\n`)
-    return
-  }
-  host.log(`[updater] kept ${offer.artifact.fileName} as the baseline for the next differential download\n`)
-}
-
-/**
  * Keep the artifact an install just landed from, before its launch sweeps it.
  *
  * The launch after an install is the only moment the artifact the installer
  * read is still on disk: the receipt names the build it installs, and `pending`
  * still holds the file. Saving it here is what makes the very next update
- * differential instead of waiting for another full download to seed the cache.
- * A build installed any other way has no such file, and its first update stays
- * a full download.
+ * differential without evicting the running build's baseline while an update is
+ * only downloaded. A build installed any other way has no such file, and its
+ * first update stays a full download.
+ *
+ * When `pending` holds the installed artifact yet keeping it hits a transient
+ * failure (such as a sharing lock on Windows), this returns `retry-later` so the
+ * caller leaves `pending` and the install receipt intact for the next launch.
  * @param host - logging and quit coordination from the main process.
  * @param receipt - what the install wrote: both identities and the artifact it takes.
+ * @returns whether the baseline was saved, nothing remained to save, or the sweep must wait for the next launch.
  */
-function keepInstalledBaseline(host: UpdateHost, receipt: InstallReceipt): void {
+function keepInstalledBaseline(host: UpdateHost, receipt: InstallReceipt): 'kept' | 'nothing-to-keep' | 'retry-later' {
   const cacheDir = updaterCacheDir()
   const staged = readStagedArtifact(cacheDir)
   if (staged === undefined) {
     host.log('[updater] no staged artifact remains to keep for a differential download\n')
-    return
+    return 'nothing-to-keep'
   }
   if (staged.fileName !== receipt.fileName || staged.sha512 !== receipt.sha512) {
     host.log(`[updater] pending holds ${staged.fileName}, not the installed ${receipt.fileName}; it is left for the next update\n`)
-    return
+    return 'nothing-to-keep'
   }
   const sourceFile = join(pendingDir(cacheDir), basename(staged.fileName))
+  if (!existsSync(sourceFile)) {
+    host.log(`[updater] the staged artifact ${staged.fileName} is already absent; nothing to keep for a differential download\n`)
+    return 'nothing-to-keep'
+  }
   try {
     const saved = keepInstalledArtifact({
       cacheDir,
@@ -1210,14 +1189,14 @@ function keepInstalledBaseline(host: UpdateHost, receipt: InstallReceipt): void 
       sourceFile,
     })
     if (saved.kind === 'failed') {
-      host.log(`[updater] the installed artifact is not kept for a differential download: ${saved.detail}\n`)
-      return
+      host.log(`[updater] the installed artifact could not be kept for a differential download yet (${saved.detail}); leaving pending for the next launch\n`)
+      return 'retry-later'
     }
     host.log('[updater] kept the installed artifact as the baseline for the next differential download\n')
+    return 'kept'
   } catch (error) {
-    // Keeping it is an optimization: the sweep below still decides what pending
-    // may lose, and the next update is a full download this time.
-    host.log(`[updater] the installed artifact could not be read back (${describeDownloadError(error)})\n`)
+    host.log(`[updater] the installed artifact could not be read back (${describeDownloadError(error)}); leaving pending for the next launch\n`)
+    return 'retry-later'
   }
 }
 
@@ -1605,7 +1584,6 @@ async function acceptDownloaded(host: UpdateHost, info: DownloadedUpdate): Promi
   let problem: string | undefined
   try {
     problem = await downloadedArtifactProblem(offer, info.downloadedFile)
-    if (problem === undefined) await keepDownloadedBaseline(host, offer, info.downloadedFile)
   } finally {
     verifyingOffer = undefined
   }
@@ -1886,8 +1864,12 @@ function sweepAfterInstall(host: UpdateHost): void {
     host.log('[updater] keeping the last install receipt: this build declares no release identity to confirm it against\n')
     return
   }
-  // Before the sweep, which is the only thing that removes the file it reads.
-  if (isSameBuild(running, receipt.target)) keepInstalledBaseline(host, receipt)
+  // Before the sweep, which is the only thing that removes the file it reads. If
+  // keeping the installed baseline fails transiently, keep `pending` and the
+  // receipt so the next launch can try importing it before sweeping.
+  if (isSameBuild(running, receipt.target)) {
+    if (keepInstalledBaseline(host, receipt) === 'retry-later') return
+  }
   let sweep: InstalledBuildSweep
   try {
     sweep = sweepInstalledBuildPending(updaterCacheDir(), receipt, running)

@@ -11,13 +11,15 @@
  */
 
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  differentialCacheDir, prepareDifferentialBase, saveDifferentialBaseline, MAX_BLOCKMAP_BYTES,
+  differentialCacheDir, keepInstalledArtifact, prepareDifferentialBase, saveDifferentialBaseline, MAX_BLOCKMAP_BYTES,
   type PrepareDifferentialBaseInput, type SaveBaselineInput,
 } from '../src/differential-cache.ts'
 import type { ReleaseIdentity, UpdateOffer } from '../src/release-identity.ts'
@@ -362,6 +364,146 @@ describe('saving a baseline', () => {
 
     expect(statSync(artifact).mtimeMs).toBe(written)
     expect(recordOf(directory)).toEqual(record)
+  })
+
+  it('removes temporary artifact files when rename keeps failing', async () => {
+    const directory = cacheDir()
+    const source = join(directory, 'downloaded.zip')
+    writeFileSync(source, OLD_BYTES)
+    const sleeps: number[] = []
+    const busy = Object.assign(new Error('file locked'), { code: 'EBUSY' })
+
+    const saved = await saveDifferentialBaseline({
+      ...saveInput(directory, source),
+      retry: {
+        delaysMs: [10, 20],
+        sleep: (ms) => { sleeps.push(ms) },
+        rename: () => { throw busy },
+      },
+    })
+
+    expect(saved).toMatchObject({ kind: 'failed', detail: 'file locked' })
+    expect(sleeps).toEqual([10, 20])
+    expect(readdirSync(differentialCacheDir(directory))).toEqual([])
+  })
+
+  it('keeps the committed baseline even when removing a stale entry fails', async () => {
+    const directory = cacheDir()
+    await saveOld(directory, build(RUNNING_BUILD - 1))
+    const source = join(directory, 'downloaded-next.zip')
+    writeFileSync(source, OLD_BYTES)
+
+    const saved = await saveDifferentialBaseline({
+      ...saveInput(directory, source),
+      retry: {
+        remove: () => { throw Object.assign(new Error('stale locked'), { code: 'EBUSY' }) },
+      },
+    })
+
+    expect(saved.kind).toBe('saved')
+    expect(recordOf(directory).identity).toEqual(build(RUNNING_BUILD))
+  })
+})
+
+describe('keeping an installed artifact before pending sweep', () => {
+  it('saves from staged source and skips rewriting when key and size already match', () => {
+    const directory = cacheDir()
+    const source = join(directory, 'staged.zip')
+    writeFileSync(source, OLD_BYTES)
+
+    const first = keepInstalledArtifact(saveInput(directory, source))
+    expect(first.kind).toBe('saved')
+    const key = recordOf(directory).key as string
+    const artifact = join(differentialCacheDir(directory), `${key}.artifact`)
+    const copiedMtime = statSync(artifact).mtimeMs
+
+    const second = keepInstalledArtifact(saveInput(directory, source))
+    expect(second.kind).toBe('saved')
+    expect(statSync(artifact).mtimeMs).toBe(copiedMtime)
+  })
+
+  it('replaces an existing artifact whose size does not match the installed size', () => {
+    const directory = cacheDir()
+    const source = join(directory, 'staged.zip')
+    writeFileSync(source, OLD_BYTES)
+    keepInstalledArtifact(saveInput(directory, source))
+    const key = recordOf(directory).key as string
+    const artifact = join(differentialCacheDir(directory), `${key}.artifact`)
+    // Break any same-volume hard link before mutating the cached baseline file.
+    rmSync(artifact)
+    writeFileSync(artifact, 'short\n')
+
+    const refreshed = keepInstalledArtifact(saveInput(directory, source))
+
+    expect(refreshed.kind).toBe('saved')
+    expect(readFileSync(artifact)).toEqual(OLD_BYTES)
+  })
+
+  it('retries transient Windows sharing errors on rename and cleans up after failure', () => {
+    const directory = cacheDir()
+    const source = join(directory, 'staged.zip')
+    writeFileSync(source, OLD_BYTES)
+    const sleeps: number[] = []
+    let failuresLeft = 2
+
+    const retried = keepInstalledArtifact({
+      ...saveInput(directory, source),
+      retry: {
+        delaysMs: [5, 15, 25],
+        sleep: (ms) => { sleeps.push(ms) },
+        rename: (from, to) => {
+          if (failuresLeft > 0) {
+            failuresLeft -= 1
+            throw Object.assign(new Error('sharing violation'), { code: failuresLeft === 1 ? 'EPERM' : 'EBUSY' })
+          }
+          renameSync(from, to)
+        },
+      },
+    })
+
+    expect(retried.kind).toBe('saved')
+    expect(sleeps).toEqual([5, 15])
+    expect(recordOf(directory).identity).toEqual(build(RUNNING_BUILD))
+
+    const source2 = join(directory, 'staged2.zip')
+    writeFileSync(source2, OLD_BYTES)
+    const exhausted = keepInstalledArtifact({
+      ...saveInput(directory, source2),
+      identity: build(RUNNING_BUILD + 1),
+      retry: {
+        delaysMs: [5],
+        sleep: () => undefined,
+        rename: () => { throw Object.assign(new Error('locked forever'), { code: 'EACCES' }) },
+      },
+    })
+
+    expect(exhausted).toMatchObject({ kind: 'failed', detail: 'locked forever' })
+    const entries = readdirSync(differentialCacheDir(directory))
+    expect(entries.some(entry => entry.includes('.tmp-'))).toBe(false)
+  })
+})
+
+describe('cleaning up temporary blockmaps on failure', () => {
+  it('removes temporary blockmap files when rename fails', async () => {
+    const directory = cacheDir()
+    await saveOld(directory)
+    const record = recordOf(directory)
+    const blockmapBytes = gzipSync(JSON.stringify({ version: '2', files: [] }))
+
+    const prepared = await prepareDifferentialBase({
+      ...prepareInput(directory),
+      fetch: vi.fn(async () => new Response(blockmapBytes, { status: 200 })),
+      retry: {
+        delaysMs: [1],
+        sleep: () => undefined,
+        rename: () => { throw Object.assign(new Error('blockmap locked'), { code: 'EBUSY' }) },
+      },
+    })
+
+    expect(prepared).toMatchObject({ kind: 'unavailable', reason: 'cache-write-failed', detail: 'blockmap locked' })
+    const entries = readdirSync(differentialCacheDir(directory))
+    expect(entries).not.toContain(`${record.key as string}.blockmap`)
+    expect(entries.some(entry => entry.includes('.tmp-'))).toBe(false)
   })
 })
 

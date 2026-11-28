@@ -260,6 +260,48 @@ describe('the install click', () => {
     // target, so nothing could confirm the install against it.
     expect(state().installedUpdate).toBeUndefined()
   })
+
+  it('keeps the running build’s differential baseline intact while an update is only downloaded', async () => {
+    installBuild(identity(FROM_VERSION, 34, FROM_REVISION))
+    const { saveDifferentialBaseline } = await import('../src/differential-cache.ts')
+    const oldBytes = Buffer.from('running build baseline bytes\n')
+    const oldSource = join(fixture.home, 'DSH-Desktop-0.1.0-rc.34-arm64-mac.zip')
+    writeFileSync(oldSource, oldBytes)
+    const saved = await saveDifferentialBaseline({
+      cacheDir: cacheDir(),
+      platform: 'darwin',
+      arch: process.arch === 'arm64' ? 'arm64' : 'x64',
+      identity: identity(FROM_VERSION, 34, FROM_REVISION),
+      artifact: {
+        fileName: 'DSH-Desktop-0.1.0-rc.34-arm64-mac.zip',
+        sha512: createHash('sha512').update(oldBytes).digest('base64'),
+        size: oldBytes.byteLength,
+      },
+      sourceFile: oldSource,
+    })
+    expect(saved.kind).toBe('saved')
+
+    fixture.info = manifest()
+    const { host, updateActions, wait } = await (async () => {
+      const result = sink()
+      const mod = await import('../src/updater.ts')
+      mod.setupUpdates(result.host)
+      return {
+        ...result,
+        updateActions: mod.updateActions,
+        wait: async () => {
+          await vi.waitFor(() => { expect(mod.updateActions(result.host).state().phase).toBe('ready') })
+        },
+      }
+    })()
+
+    updateActions(host).check()
+    await wait()
+
+    const baseline = JSON.parse(readFileSync(join(cacheDir(), 'dsh-differential', 'baseline.json'), 'utf8')) as Record<string, unknown>
+    expect(baseline.identity).toEqual(identity(FROM_VERSION, 34, FROM_REVISION))
+    expect(readFileSync(join(cacheDir(), 'dsh-differential', `${baseline.key as string}.artifact`))).toEqual(oldBytes)
+  })
 })
 
 describe('the first launch after an install', () => {
@@ -315,6 +357,44 @@ describe('the first launch after an install', () => {
 
     expect(existsSync(join(cacheDir(), 'dsh-differential', 'baseline.json'))).toBe(false)
     expect(lines.some(line => line.includes('is left for the next update'))).toBe(true)
+  })
+
+  it('preserves pending and the receipt when keeping the installed baseline fails, then succeeds on the next launch', async () => {
+    installBuild(identity(TO_VERSION, 35, TO_REVISION))
+    stagePending()
+    writeState({
+      installedUpdateV2: {
+        schemaVersion: 2,
+        from: identity(FROM_VERSION, 34, FROM_REVISION),
+        target: identity(TO_VERSION, 35, TO_REVISION),
+        fileName: FILE_NAME,
+        sha512: SHA512,
+      },
+    })
+    // Simulate a transient filesystem blocker on the differential cache directory
+    // during the first launch after installation.
+    writeFileSync(join(cacheDir(), 'dsh-differential'), 'transient lock blocker\n')
+    const first = sink()
+    const { setupUpdates } = await import('../src/updater.ts')
+
+    setupUpdates(first.host)
+
+    expect(existsSync(join(cacheDir(), 'pending', FILE_NAME))).toBe(true)
+    expect(state().installedUpdateV2).toBeDefined()
+    expect(first.lines.some(line => line.includes('leaving pending for the next launch'))).toBe(true)
+
+    // Clear the blocker and start the next launch; pending is imported and swept.
+    rmSync(join(cacheDir(), 'dsh-differential'))
+    vi.resetModules()
+    const second = sink()
+    const reloaded = await import('../src/updater.ts')
+    reloaded.setupUpdates(second.host)
+
+    expect(readdirSync(join(cacheDir(), 'pending'))).toEqual([])
+    expect(state().installedUpdateV2).toBeUndefined()
+    const baseline = JSON.parse(readFileSync(join(cacheDir(), 'dsh-differential', 'baseline.json'), 'utf8')) as Record<string, unknown>
+    expect(baseline.identity).toEqual(identity(TO_VERSION, 35, TO_REVISION))
+    expect(readFileSync(join(cacheDir(), 'dsh-differential', `${baseline.key as string}.artifact`))).toEqual(ARTIFACT)
   })
 
   it('leaves `pending` and the receipt alone while the build that started the install runs again', async () => {
