@@ -248,6 +248,9 @@ export const WITHDRAWN_WEB_BUNDLES: readonly string[] = [
  * layer's own `tool-session-query` row already mounts; both register the same
  * five tool names, so with the bundle switched on the row that mounts second
  * fails with `tool "session_search" is already registered`.
+ * `@deepseek-ai/dsh-office-frame-forwarding-bundle` renders through upstream
+ * Desktop's `@deepseek-ai/dsh-shared-texture` shared-texture renderer, which
+ * this shell does not carry.
  *
  * The Loader and the plugin manager resolve a bundle name from the
  * installation before the profile, so the placeholder is what every lookup
@@ -259,7 +262,7 @@ export const WITHDRAWN_WEB_BUNDLES: readonly string[] = [
  */
 export const PLACEHOLDER_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-experimental-auto-review', '@deepseek-ai/dsh-experimental-inspector-profile',
-  '@deepseek-ai/dsh-experimental-session-search',
+  '@deepseek-ai/dsh-experimental-session-search', '@deepseek-ai/dsh-office-frame-forwarding-bundle',
 ]
 
 /**

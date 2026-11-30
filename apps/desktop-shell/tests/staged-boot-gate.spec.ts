@@ -123,15 +123,16 @@ describe('findWithheldDirectories', () => {
     return root
   }
 
-  it('withholds upstream\'s auto-review, inspector, and session-search bundles and the two plugins only the inspector bundle depends on', () => {
+  it('withholds upstream\'s auto-review, inspector, session-search, and office-frame-forwarding bundles and the four plugins only they depend on', () => {
     expect(WITHHELD_PACKAGES).toEqual([
       '@deepseek-ai/dsh-experimental-auto-review', '@deepseek-ai/dsh-experimental-inspector-profile',
-      '@deepseek-ai/dsh-experimental-session-search',
+      '@deepseek-ai/dsh-experimental-session-search', '@deepseek-ai/dsh-office-frame-forwarding-bundle',
       '@deepseek-ai/dsh-experimental-inspector', '@deepseek-ai/dsh-experimental-session-inspector',
+      '@deepseek-ai/dsh-frame-forwarding', '@deepseek-ai/dsh-client-ui-office-frame-forwarding',
     ])
     expect(PLACEHOLDER_BUNDLES).toEqual([
       '@deepseek-ai/dsh-experimental-auto-review', '@deepseek-ai/dsh-experimental-inspector-profile',
-      '@deepseek-ai/dsh-experimental-session-search',
+      '@deepseek-ai/dsh-experimental-session-search', '@deepseek-ai/dsh-office-frame-forwarding-bundle',
     ])
   })
 
@@ -149,6 +150,7 @@ describe('findWithheldDirectories', () => {
     expect(await findWithheldDirectories(root, WITHHELD_PACKAGES)).toEqual([
       PLACEHELD, 'node_modules/@deepseek-ai/dsh-experimental-inspector-profile',
       'node_modules/@deepseek-ai/dsh-experimental-session-search',
+      'node_modules/@deepseek-ai/dsh-office-frame-forwarding-bundle',
     ])
   })
 

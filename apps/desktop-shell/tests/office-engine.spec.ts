@@ -90,23 +90,23 @@ describe('readEngineRequirement', () => {
     const kit = join(ownerModules, '@deepseek-ai/libreoffice-kit')
     mkdirSync(kit, { recursive: true })
     writeFileSync(join(kit, 'package.json'), JSON.stringify({
-      name: '@deepseek-ai/libreoffice-kit', version: '0.2.3',
-      optionalDependencies: { '@deepseek-ai/libreoffice-kit-darwin-arm64': '0.2.3', '@deepseek-ai/libreoffice-kit-win32-x64': '0.2.3' },
+      name: '@deepseek-ai/libreoffice-kit', version: '0.2.4',
+      optionalDependencies: { '@deepseek-ai/libreoffice-kit-darwin-arm64': '0.2.4', '@deepseek-ai/libreoffice-kit-win32-x64': '0.2.4' },
     }))
     expect(kitManifestPath(modules)).toBe(realpathSync(join(kit, 'package.json')))
     for (const [platform, arch] of [['darwin', 'arm64'], ['win32', 'x64']] as const) {
-      expect(readEngineRequirement(modules, platform, arch)).toMatchObject({ ok: true, requirement: { version: '0.2.3', target: `${platform}-${arch}` } })
+      expect(readEngineRequirement(modules, platform, arch)).toMatchObject({ ok: true, requirement: { version: '0.2.4', target: `${platform}-${arch}` } })
     }
   })
 
   it('reads the engine name and exact version from the kit, and the size and integrity the table records', () => {
-    const modules = serverTree({ '@deepseek-ai/libreoffice-kit-darwin-arm64': '0.2.3', '@deepseek-ai/libreoffice-kit-wasm': '0.2.3' })
+    const modules = serverTree({ '@deepseek-ai/libreoffice-kit-darwin-arm64': '0.2.4', '@deepseek-ai/libreoffice-kit-wasm': '0.2.4' })
     expect(readEngineRequirement(modules, 'darwin', 'arm64')).toEqual({ ok: true, requirement: {
       target: 'darwin-arm64',
       name: '@deepseek-ai/libreoffice-kit-darwin-arm64',
-      version: '0.2.3',
-      downloadBytes: 69_748_594,
-      integrity: 'sha512-0dfiEQR6SqAQjh9hxyY8x77Sj3r+AGC+Xn2A/zF+bag9g40leYPL/c2UirSqYR6xUwE9a/5YgWFIHjw1eOh+3A==',
+      version: '0.2.4',
+      downloadBytes: 69_762_616,
+      integrity: 'sha512-j7ubpGbUrLvQailTkV4c4mwuMweStBsqW//BkIfD65ytW2rLrfRGhzHIO2wcg9Vq4kB+xv2VgQATc+mOVO0DjQ==',
     } })
   })
 
@@ -157,17 +157,17 @@ describe('readEngineRequirement', () => {
   it('records both desktop engines at the workspace kit\'s and each packaged kit\'s version, with their published size and integrity', () => {
     for (const [platform, arch] of [['darwin', 'arm64'], ['win32', 'x64']] as const) {
       expect(readEngineRequirement(SERVER_MODULES, platform, arch)).toMatchObject({
-        ok: true, requirement: { name: `@deepseek-ai/libreoffice-kit-${platform}-${arch}`, version: '0.2.3' },
+        ok: true, requirement: { name: `@deepseek-ai/libreoffice-kit-${platform}-${arch}`, version: '0.2.4' },
       })
     }
     expect(ENGINE_DOWNLOADS).toEqual({
-      '@deepseek-ai/libreoffice-kit-darwin-arm64@0.2.3': {
-        bytes: 69_748_594,
-        integrity: 'sha512-0dfiEQR6SqAQjh9hxyY8x77Sj3r+AGC+Xn2A/zF+bag9g40leYPL/c2UirSqYR6xUwE9a/5YgWFIHjw1eOh+3A==',
+      '@deepseek-ai/libreoffice-kit-darwin-arm64@0.2.4': {
+        bytes: 69_762_616,
+        integrity: 'sha512-j7ubpGbUrLvQailTkV4c4mwuMweStBsqW//BkIfD65ytW2rLrfRGhzHIO2wcg9Vq4kB+xv2VgQATc+mOVO0DjQ==',
       },
-      '@deepseek-ai/libreoffice-kit-win32-x64@0.2.3': {
-        bytes: 74_312_660,
-        integrity: 'sha512-GMW+m/09Ts0m4gRUjIckeRN48OVYgJI7aLG1uoUHcG3LRPDsKnsyeRo+BSQn8rh4CmWtJg5c6qtl0uSW7b9zEg==',
+      '@deepseek-ai/libreoffice-kit-win32-x64@0.2.4': {
+        bytes: 74_335_961,
+        integrity: 'sha512-EbiIjU6pJGO+q2AlVved985IenoPCkIzcM8850nmxarq3BuY8TBAIVUaHlP1cypaQd+mJ3H8gTvANF6Wdptwpg==',
       },
     })
   })

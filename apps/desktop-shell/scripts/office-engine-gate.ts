@@ -44,8 +44,8 @@ export interface DesktopEngineHost {
  * It therefore fits only a repackage that changes nothing outside this shell.
  */
 export const DESKTOP_ENGINE_HOSTS: readonly DesktopEngineHost[] = [
-  { platform: 'darwin', arch: 'arm64', engineVersion: '0.2.3' },
-  { platform: 'win32', arch: 'x64', engineVersion: '0.2.3' },
+  { platform: 'darwin', arch: 'arm64', engineVersion: '0.2.4' },
+  { platform: 'win32', arch: 'x64', engineVersion: '0.2.4' },
 ]
 
 /**
