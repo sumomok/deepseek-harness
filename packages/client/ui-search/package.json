@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-search",
   "description": "Workspace-wide message search panel: cursor-paged Host full-text results with matched-span highlighting",
-  "version": "0.2.3-alpha.2",
+  "version": "0.2.3-alpha.3",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
@@ -48,8 +48,8 @@
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-client-ui-workspace": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "files": [
     "locale/*.json",

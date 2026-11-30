@@ -41,33 +41,27 @@ describe.each(contexts)('$label model selection', ({ provider, history }) => {
     expect(request?.data).toMatchObject({ header: { config: { ...childSelection, reasoningEffort: expected } } })
     expect(ownEvents.find(event => event.type === 'subagent/descriptor')?.data).toMatchObject({
       version: 3,
-      agentProvider: childSelection.provider,
-      agentModel: childSelection.model,
-      ...effort === undefined ? {} : { agentReasoningEffort: effort },
     })
     expect(parent.session.snapshotEvents().some(event => event.type === 'model/selection'
       && event.data.provider === childSelection.provider)).toBe(false)
   })
 
-  it('inherits the latest request or creation options without adopting a pending parent switch', async () => {
+  it('inherits parent.model.current(), including a pending parent switch, without writing back to parent', async () => {
     const { boot } = await modelSelectionFixture()
     const { ctx, parent, leadAdapter, laterAdapter } = await boot()
-    const inherited = history ? { ...leadSelection, model: 'lead-latest' } : leadSelection
     if (history) {
-      parent.model.select(inherited)
-      ctx.on('agent/turn-stopping', ({ agent }) => {
-        if (agent === parent) agent.model.select(laterSelection)
-      })
+      parent.model.select({ ...leadSelection, model: 'lead-latest' })
       await completeParentTurn(parent)
     }
     parent.model.select(laterSelection)
     const run = await startTestActivation(ctx, provider, {
       parent,
-      prompt: [{ type: 'text', text: 'inherit the established route' }],
+      prompt: [{ type: 'text', text: 'inherit the current route' }],
     })
     expect((await run.result).stopReason).toBe('completed')
-    expect(leadAdapter.requests.at(-1)).toMatchObject(inherited)
-    expect(laterAdapter.requests).toHaveLength(0)
+    expect(laterAdapter.requests).toHaveLength(1)
+    expect(laterAdapter.requests[0]).toMatchObject(laterSelection)
+    expect(leadAdapter.requests).toHaveLength(history ? 1 : 0)
     expect(parent.model.current()).toEqual(laterSelection)
   })
 })

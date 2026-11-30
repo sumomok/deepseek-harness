@@ -17,7 +17,8 @@
 - button "コンテキスト注入 skill-catalog"
 - button "コンテキスト注入 time-context"
 - 'button "思考 The user wants me to write a single `run_code` program that:"'
-- button "コード Run bash echo and catch missing file read"
+- button "Run bash echo and catch missing file read ツール呼び出し 2 件" [expanded]
+- button "ソースコード"
 - button "Bash Echo CODE_ROUND_OK" [expanded]
 - text: 完了 workspace echo CODE_ROUND_OK
 - button "コピー"
@@ -38,5 +39,5 @@
 - button "モデルを選択、現在 DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "メッセージを送信" [disabled]
 - button "1ターン 2ステップ · {{throughput}} tok/s": 1ターン 2ステップ{{throughput}} tok/s
-- button "17.5K tok · キャッシュヒット 52%": 17.5K tokキャッシュヒット 52%
+- button "17.5K tok · キャッシュヒット 52%"
 - button "コンテキストの7%を使用中": 7%

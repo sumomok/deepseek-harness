@@ -1,16 +1,19 @@
 - banner:
   - navigation "Session hierarchy": Read notes.txt and summarize it.
   - text: Standard mode
+  - button "Session panel"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+  - button "More conversation views"
 - text: {{long-prompt}}{{clock}}
 - button "Copy"
 - status: Completed
 - button "Completed in {{duration}}"
-- button "compact Compacted 3 history items (~{{tokens}} tokens)"
+- paragraph: step 0 step 1 step 2 step 3 step 4 step 5 step 6 step 7 step 8 step 9 step 10 step 11 step 12 step 13 step 14 step 15 step 16 step 17 step 18 step 19 step 20 step 21 step 22 step 23 step 24 step 25 step 26 step 27 step 28 step 29 step 30 step 31 step 32 step 33 step 34 step 35 step 36 step 37 step 38 step 39
+- button "compact Compacted 4 history items (~{{tokens}} tokens) View compaction summary in the sidebar"
 - paragraph: notes.txt says event sourcing stores changes as events.
 - button "Copy"
 - button "Good response"
@@ -23,6 +26,6 @@
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "1 turns 2 steps · {{throughput}} tok/s"
+- button "1 turns 2 steps · {{throughput}} tok/s": 1 turns 2 steps{{throughput}} tok/s
 - button "6K tok · Cache hit 0%"
 - button "2% of context used": 2%

@@ -17,14 +17,13 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
   ConnectionIndicator, Tooltip, useModalLayer,
   IconAgentPresetOutlineMedium, IconCloseOutlineRegular, IconDataOutlineMedium,
   IconPersonalizationOutlineMedium, IconQuestionOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ConnectionIndicatorState } from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { ConnectionIndicatorState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SettingsRootComponentProps, SettingsSectionRow } from './shell-contract.ts'
 import { groupNavRows, type SettingsNavGroupKey } from './nav-groups.ts'
 import css from './SettingsRoot.module.css'
@@ -64,9 +63,10 @@ type PanelProps = {
 }
 
 /**
- * Body-portaled modal layer: full-viewport mask + centered panel. Close paths: the
- * header button, a mask click, and document-level Escape (mounted only while
- * open, so the listener lifetime is the panel's).
+ * Modal layer the root places in the application document's body: full-viewport
+ * mask + centered panel. Close paths: the header button, a mask click, and
+ * document-level Escape (mounted only while open, so the listener lifetime is
+ * the panel's).
  */
 function SettingsPanel({ rows, renderSlot, renderFactorySlot, t, activeId, onSelect, onClose }: PanelProps) {
   // Entries can unmount underneath the requested id, so the render-time
@@ -82,8 +82,7 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, t, activeId, onSel
   // Portalled beside #root like the Modal primitive: a covering surface mounted
   // inside the root would precede the columns' chrome in document order, so a
   // chrome row that declares window drag after it would override its subtraction.
-  // Beside the root, base.css's `body > :not(#root)` rule subtracts it instead.
-  return createPortal((
+  return (
     <div className={css.overlay} role="presentation">
       <div className={css.mask} aria-hidden="true" onClick={onClose} />
       <div ref={panel} tabIndex={-1} data-shortcut-modal="settings" className={css.panel} role="dialog" aria-modal="true" aria-labelledby={titleId}>
@@ -134,7 +133,7 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, t, activeId, onSel
         </div>
       </div>
     </div>
-  ), document.body)
+  )
 }
 
 /**
@@ -145,8 +144,9 @@ function SettingsPanel({ rows, renderSlot, renderFactorySlot, t, activeId, onSel
 export function SettingsRoot(props: SettingsRootComponentProps) {
   const {
     wide, reconnect, useConnectionState, useSections, useOnboardingSteps, useSessions, renderSlot, renderFactorySlot, t,
-    useDesktopUpdate, openDesktopUpdate, useStore, actions, useShortcuts,
+    useDesktopUpdate, openDesktopUpdate, useStore, actions, useShortcuts, useDocumentPortal,
   } = props
+  const Portal = useDocumentPortal()
   const { open, activeId } = useStore(state => state)
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'settings.open'))
   const { close, openSection } = actions
@@ -286,15 +286,17 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
         </div>
       </div>
       {open && (
-        <SettingsPanel
-          rows={rows}
-          renderSlot={renderSlot}
-          renderFactorySlot={renderFactorySlot}
-          t={t}
-          activeId={activeId}
-          onSelect={actions.select}
-          onClose={close}
-        />
+        <Portal>
+          <SettingsPanel
+            rows={rows}
+            renderSlot={renderSlot}
+            renderFactorySlot={renderFactorySlot}
+            t={t}
+            activeId={activeId}
+            onSelect={actions.select}
+            onClose={close}
+          />
+        </Portal>
       )}
       {/* Dialog chrome and `#root` inert ownership live inside each step's
           visible branch. A step still deciding (private facts loading)

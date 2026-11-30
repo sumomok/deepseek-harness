@@ -3,12 +3,12 @@
 import { Profiler } from 'react'
 import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ReadBlock } from '../src/ReadBlock.tsx'
-import { useCodeHighlighter } from '../src/code-highlighting.ts'
-import { CodeBlock } from '../src/markdown/CodeBlock.tsx'
+import { ReadBlock } from '../src/client/ReadBlock.tsx'
+import { useCodeHighlighter } from '../src/client/code-highlighting.ts'
+import { CodeBlock } from '../src/client/markdown/CodeBlock.tsx'
 import {
   highlightLines, loadedGrammarCount, subscribeGrammars,
-} from '../src/markdown/highlight.ts'
+} from '../src/client/markdown/highlight.ts'
 import { markdownLabels, readBlockLabels } from './labels.client.ts'
 
 afterEach(() => {

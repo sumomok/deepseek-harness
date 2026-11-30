@@ -1095,7 +1095,7 @@ describe('runCheck', () => {
   it('agrees when an unclaimed path is a generator output', (test) => {
     const fixture = repository(test)
     fixture.write('pnpm-lock.yaml', 'lock\n')
-    fixture.write('packages/extensions/tool-cordis/src/api-catalog.ts', 'export {}\n')
+    fixture.write('packages/extensions/cordis-host-runner/src/api-catalog.ts', 'export {}\n')
     fixture.write('snapshots/web/case/ui.expected.md', 'expected\n')
     fixture.write('apps/web/tests/expected/case.md', 'expected\n')
     fixture.record('registry\n\nPatch: alpha-seam')

@@ -23,6 +23,7 @@
   - text: .
 - button "Called tools" [expanded]
 - 'button "Tool call exit_plan_mode · # Add `--greeting` flag to CLI"'
+- button "System prompt update plan:status"
 - 'button "Think The plan was approved. The user''s last instruction says: \"Once the plan is approved, reply with the single word DONE and stop.\" So I should just reply with DONE and stop."'
 - paragraph: DONE
 - 'button "Open plan: Add `--greeting` flag to CLI"': "Add `--greeting` flag to CLI Plan · Markdown Open"
@@ -36,6 +37,6 @@
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "1 turns 2 steps · {{throughput}} tok/s"
+- button "1 turns 2 steps · {{throughput}} tok/s": 1 turns 2 steps{{throughput}} tok/s
 - button "10.6K tok · Cache hit 51%"
 - button "4% of context used": 4%

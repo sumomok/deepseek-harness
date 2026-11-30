@@ -1,5 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { NS } from './locales.ts'
 import type { SearchIndexProgress, SearchPanelState, SearchResultRow } from './state.ts'
 import css from './SearchPanel.module.css'

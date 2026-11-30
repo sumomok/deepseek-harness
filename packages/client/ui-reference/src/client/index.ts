@@ -31,8 +31,8 @@ import type { ISessions, ReferentRef } from '@deepseek-ai/dsh-api-session-contro
 import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type { IWorkspaces, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
-import { relativeTime } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { relativeTime } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UserTextNodeProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
   FileReference, FolderReference, type FileReferenceInjected, type PathPresenceInjected,

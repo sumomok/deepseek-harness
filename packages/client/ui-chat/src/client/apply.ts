@@ -12,7 +12,7 @@ import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import type { GroupKey } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type { MarkdownProseReferents } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MarkdownProseReferents } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -294,10 +294,10 @@ export function apply(ctx: Context): void {
       getSnapshot: () => tabs.get('browser') !== undefined,
       subscribe: listener => tabs.subscribe(listener),
     }
-    scope.slots.inject('settings.general.item', () => scope.slots.register({
-      name: 'settings.general.item',
+    scope.slots.inject('settings.general.group.interaction.item', () => scope.slots.register({
+      name: 'settings.general.group.interaction.item',
       id: 'link-opening',
-      order: 17,
+      order: 10,
       locale: NS,
       inject: (): LinkOpeningRowInjected => ({
         hooks: { linkOpening, browserAvailable },
@@ -317,12 +317,12 @@ export function apply(ctx: Context): void {
     const accepted = chatSettings.getSnapshot().value?.[BUSY_COMPACTION_FIELD]
     if (accepted !== undefined) busyCompaction.set(accepted)
   }))
-  // Next to the composer's busy-Enter row (order 20): both answer what input
-  // does while a turn runs.
-  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-    name: 'settings.general.item',
+  // Next to the composer's busy-Enter row (order 0 in interaction group):
+  // both answer what input does while a turn runs.
+  ctx.slots.inject('settings.general.group.interaction.item', () => ctx.slots.register({
+    name: 'settings.general.group.interaction.item',
     id: 'busy-compaction',
-    order: 21,
+    order: 5,
     locale: NS,
     inject: (): BusyCompactionRowInjected => ({
       hooks: { busyCompaction },
@@ -345,8 +345,8 @@ export function apply(ctx: Context): void {
     children: { 'conversation.chat.user.images': { kind: 'single', scope: 'session' } },
   }, UserContent)
 
-  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-    name: 'settings.general.item',
+  ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+    name: 'settings.general.group.display.item',
     id: 'performance-usage',
     order: 30,
     locale: NS,
@@ -356,8 +356,8 @@ export function apply(ctx: Context): void {
     }),
   }, PerformanceUsageRow))
 
-  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-    name: 'settings.general.item',
+  ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+    name: 'settings.general.group.display.item',
     id: 'transcript-view',
     order: 12,
     locale: NS,
@@ -525,9 +525,9 @@ export function apply(ctx: Context): void {
           forkAt: (seq) => {
             const turn = [...chat.getSnapshot().timeline.turns.values()].find(turn => turn.end?.seq === seq)
             const messageId = turn?.data.get('turn-tail')?.closing?.finalNode.messageId
-            ctx.sessions.fork({ sessionId, atSeq: seq, increaseTitle: true, onCreated: (childId) => {
+            ctx.uiWorkspace.forkSession(sessionId, (childId) => {
               ctx.get('productAnalytics')?.track('branch_session_click', { session_id: childId, parent_session_id: sessionId, ...messageId === undefined ? {} : { parent_message_id: messageId }, click_position: 'footer' })
-            } })
+            }, { atSeq: seq })
               .then((childId) => { ctx.uiWorkspace.openSession(childId) })
               .catch(() => {
                 // Fork or child-title failure leaves the source view unchanged.
