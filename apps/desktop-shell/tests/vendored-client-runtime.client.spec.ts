@@ -58,6 +58,9 @@ import type {
 import { orderByModuleGraph } from '@deepseek-ai/dsh-client-modules'
 import { getStaticModules } from '../../../packages/client/web/tests/source-static-modules.client.ts'
 import { SlotTestRuntime, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
+import * as uiDockkit from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import * as uiPrimitives from '@deepseek-ai/dsh-client-ui-primitives/client'
+import * as uiSlots from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import * as gatewayClient from '@deepseek-ai/dsh-api-gateway/client'
 import * as typertRegistryClient from '@deepseek-ai/dsh-typert-registry/client'
@@ -202,7 +205,12 @@ function moduleSystem(rows: readonly BuiltinRow[]): ClientModuleSystem {
   ;(globalThis as { __ModuleLoader__?: ClientModuleLoaderTarget }).__ModuleLoader__ = target
   return target.create({
     boot: graph,
-    staticModules: getStaticModules(),
+    staticModules: [
+      ...getStaticModules(),
+      { id: '@deepseek-ai/dsh-client-ui-slots', factory: () => uiSlots },
+      { id: '@deepseek-ai/dsh-client-ui-primitives', factory: () => uiPrimitives },
+      { id: '@deepseek-ai/dsh-client-ui-dockkit', factory: () => uiDockkit },
+    ],
     loadBundle: (url) => {
       const code = bundles.get(url)
       if (code === undefined) throw new Error(`vendored client runtime: no bundle for ${url}`)

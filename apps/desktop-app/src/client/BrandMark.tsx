@@ -3,7 +3,7 @@
  * than the size the sidebar asks for.
  * @module @deepseek-ai/dsh-desktop-app/client/BrandMark
  */
-import { FishLogo } from '@deepseek-ai/dsh-client-ui-primitives'
+import { FishLogo } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SidebarBrandMarkOwnerProps } from '@deepseek-ai/dsh-client-ui-sidebar/client'
 
 /**

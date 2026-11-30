@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 // Type-only: pulls the Context.slots merge (`ctx.slots`).
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-// Type-only: pulls the 'settings.general.item' SlotMap entry.
+// Type-only: pulls the 'settings.general.group.updates.item' SlotMap entry.
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: pulls the 'sidebar.brand.mark' and 'sidebar.brand.name' SlotMap entries.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
@@ -21,7 +21,7 @@ import { DesktopBrandMark } from './BrandMark.tsx'
 import { DesktopBrandName } from './BrandName.tsx'
 import { en, NS, zh, type DesktopBrandKey } from './locales.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The desktop product name. */
     'desktop-brand': DesktopBrandKey
@@ -85,8 +85,8 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('sidebar.brand.name', () => ctx.slots.register({
     name: 'sidebar.brand.name', locale: NS,
   }, DesktopBrandName))
-  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-    name: 'settings.general.item', id: CURRENT_VERSION_ROW_ID, priority: CURRENT_VERSION_SHADOW_PRIORITY,
+  ctx.slots.inject('settings.general.group.updates.item', () => ctx.slots.register({
+    name: 'settings.general.group.updates.item', id: CURRENT_VERSION_ROW_ID, priority: CURRENT_VERSION_SHADOW_PRIORITY,
   }, HiddenCurrentVersionRow))
   ctx.slots.inject('plugins.add.actions', () => ctx.slots.register({
     name: 'plugins.add.actions', id: CREATE_PLUGIN_ACTION_ID, priority: CREATE_PLUGIN_SHADOW_PRIORITY,

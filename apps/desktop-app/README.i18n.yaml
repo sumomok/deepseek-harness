@@ -3,5 +3,5 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write apps/desktop-app/README.md
 /deepseek-ai-dsh-desktop-app:
-  en: 030b2ad75b7e7875
-  zh: 0af2fe82d26d0cf2
+  en: 4c24404acc5c9f70
+  zh: 1fe0be547824febe

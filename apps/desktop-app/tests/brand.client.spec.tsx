@@ -13,12 +13,14 @@ import { resolve } from 'node:path'
 import { act } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '@deepseek-ai/dsh-client-ui-primitives'
+import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import * as localeClient from '@deepseek-ai/dsh-client-locale/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SlotTestRuntime, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { CurrentVersionRow } from '@deepseek-ai/dsh-client-ui-settings-general/src/client/CurrentVersionRow.tsx'
+import type { DesktopChannelSnapshot } from '@deepseek-ai/dsh-client-ui-settings-general/src/client/desktop-channel-source.ts'
 import { en as settingsEn, zh as settingsZh } from '@deepseek-ai/dsh-client-ui-settings-general/src/client/locales.ts'
-import { apply, HiddenCreatePluginAction, inject } from '../src/client/index.ts'
+import { apply, HiddenCreatePluginAction, HiddenCurrentVersionRow, inject } from '../src/client/index.ts'
 
 /** Stand-in for ui-agent-preset's create-plugin action, registered under its id at its default priority. */
 function CreatePluginStandIn(): ReactElement {
@@ -39,15 +41,19 @@ async function page() {
   await runtime.declare({
     'sidebar.brand.mark': { kind: 'single', scope: 'root' },
     'sidebar.brand.name': { kind: 'single', scope: 'root' },
-    'settings.general.item': { kind: 'list', scope: 'root' },
+    'settings.general.group.updates.item': { kind: 'list', scope: 'root' },
     'plugins.add.actions': { kind: 'list', scope: 'root' },
   })
   // ui-settings-general's own current-version row as it registers it, beside
   // one other row; the brand half mounts after both, as it may in the page.
   runtime.ctx.slots.register({
-    name: 'settings.general.item', id: 'current-version', order: 100, locale: 'settings',
+    name: 'settings.general.group.updates.item',
+    id: 'current-version',
+    order: 101,
+    locale: 'settings',
+    inject: () => ({ hooks: { channel: createSnapshotStore<DesktopChannelSnapshot>({ failed: false }) } }),
   }, CurrentVersionRow)
-  runtime.ctx.slots.register({ name: 'settings.general.item', id: 'other-row', order: 10 }, () => <div>other row</div>)
+  runtime.ctx.slots.register({ name: 'settings.general.group.updates.item', id: 'other-row', order: 10 }, () => <div>other row</div>)
   // ui-agent-preset's create-plugin action as it registers it, beside one
   // other add-plugin action.
   runtime.ctx.slots.register({ name: 'plugins.add.actions', id: 'create-plugin' }, CreatePluginStandIn)
@@ -63,7 +69,7 @@ async function page() {
   // ui-sidebar asks for 24 in both the expanded row and the collapsed rail.
   const mark = runtime.renderSlot('sidebar.brand.mark', { size: 24 })
   const view = runtime.renderSlot('sidebar.brand.name', {})
-  const general = runtime.renderSlot('settings.general.item', {})
+  const general = runtime.renderSlot('settings.general.group.updates.item', {})
   const addActions = runtime.renderSlot('plugins.add.actions', { onDismiss: () => {} })
   const setLocale = (id: string) => { act(() => { runtime.ctx.locale.setLocale(id) }) }
   return { runtime, brand, mark, view, general, addActions, setLocale }
@@ -102,13 +108,14 @@ describe('desktop brand occupants', () => {
 
   it('renders no current-version row and no element in its place in Settings → General', async () => {
     vi.stubEnv('DSH_CLIENT_VERSION', '0.1.7-rc.2')
-    const { general, setLocale } = await page()
+    const { runtime, general, setLocale } = await page()
     setLocale('zh')
-    // The locale runtime contributes its own language row to the same list.
-    const rows = [...general.container.children].map(row => row.textContent)
-    expect(rows).toHaveLength(2)
-    expect(rows).toContain('other row')
-    expect(general.container.textContent).toBe(rows.join(''))
+    const live = runtime.slots.entriesOfSlot('settings.general.group.updates.item').find(entry => entry.options.id === 'current-version')
+    expect(live?.component).toBe(HiddenCurrentVersionRow)
+    // ui-renderer wraps every list item in a display:contents [data-slot-item] anchor; the shadowed entry renders no element inside it.
+    const rows = [...general.container.children].flatMap(anchor => [...anchor.children].map(row => row.textContent))
+    expect(rows).toEqual(['other row'])
+    expect(general.container.textContent).toBe('other row')
     expect(general.container.textContent).not.toContain('当前版本')
     expect(general.container.textContent).not.toContain('0.1.7-rc.2')
   })
@@ -126,7 +133,7 @@ describe('desktop brand occupants', () => {
     // owners' sources, so an id an upstream sync renames fails here.
     const source = (owner: string): string =>
       readFileSync(resolve(import.meta.dirname, '../../../packages/client', owner, 'src/client/index.ts'), 'utf8')
-    expect(source('ui-settings-general')).toMatch(/name: 'settings\.general\.item',\s+id: 'current-version',/)
+    expect(source('ui-settings-general')).toMatch(/name: 'settings\.general\.group\.updates\.item',\s+id: 'current-version',/)
     expect(source('ui-agent-preset')).toMatch(/name: 'plugins\.add\.actions',\s+id: 'create-plugin',/)
   })
 

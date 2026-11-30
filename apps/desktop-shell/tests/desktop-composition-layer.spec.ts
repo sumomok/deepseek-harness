@@ -50,6 +50,7 @@ import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as ToolSessionQuery from '@deepseek-ai/dsh-tool-session-query'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { Config as DeepSeekConfig } from '@deepseek-ai/dsh-llm-deepseek'
 import { PluginManager } from '@deepseek-ai/dsh-plugin-manager'
 import { apply as applyPluginManagerTool, inject as pluginManagerToolInject } from '@deepseek-ai/dsh-plugin-manager/tools'
@@ -279,12 +280,7 @@ describe('the session tools in composed sessions', () => {
     root.systemPrompt.variable('cwd', () => '/workspace')
     root.systemPrompt.variable('model', () => 'deepseek-flash')
     await root.plugin(ToolRuntime)
-    root.tools.setExecutor({
-      describe: tools => ({
-        schemas: tools.map(tool => ({ name: tool.name, description: tool.description, parameters: tool.parameters })),
-      }),
-      execute: () => Promise.resolve({ results: [], additionalContexts: [], concluded: true }),
-    })
+    root.tools.setRoot(new NativeToolRegistry())
     await root.plugin(AgentRegistry)
     root.provide('sessionQuery', {})
     await root.plugin(ToolSessionQuery, entry(desktop, 'tool-session-query').config ?? {})
@@ -296,7 +292,7 @@ describe('the session tools in composed sessions', () => {
 
   /** @returns the session tools one scope's model sees, in registration order. */
   function sessionTools(root: Context, scope: Scope): string[] {
-    return root.tools.schemas(keyOf(scope)).map(schema => schema.name).filter(name => SESSION_TOOLS.includes(name))
+    return root.tools.getAll(keyOf(scope)).map(tool => tool.name).filter(name => SESSION_TOOLS.includes(name))
   }
 
   it.each(['preset-standard', 'preset-ptc', 'preset-cordis'])('gives a %s session the five tools and their guidance', async (presetId) => {
