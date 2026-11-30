@@ -15,7 +15,7 @@ import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError } from '@deepseek-ai/dsh-llm'
 import type { LlmCallConfig, Message, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
+import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-agent'
 // Type-only: the `ctx.systemPrompt` Context merge behind the declared injection.
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
@@ -74,6 +74,23 @@ function completeRoute(route: { provider?: string; model?: string } | undefined)
   if (route?.provider === undefined || route.provider.length === 0
     || route.model === undefined || route.model.length === 0) return undefined
   return { provider: route.provider, model: route.model }
+}
+
+/**
+ * The header a step on a newly selected route will request under, or undefined
+ * when the selection keeps the latest durable route. The previous reasoning
+ * effort never carries over; a previous output cap carries over only when the
+ * caller set it, so the destination adapter materializes its own defaults.
+ */
+function switchedHeader(previous: EpochHeader | undefined, selection: Readonly<ModelSelection>): EpochHeader | undefined {
+  if (previous === undefined || completeRoute(previous.config) === undefined) return undefined
+  if (previous.config.provider === selection.provider && previous.config.model === selection.model) return undefined
+  const config: LlmCallConfig = { ...previous.config, ...selection }
+  if (selection.reasoningEffort === undefined) delete config.reasoningEffort
+  if (previous.adapterDefaults?.maxTokens === true) delete config.maxTokens
+  const header: EpochHeader = { ...previous, config }
+  delete header.adapterDefaults
+  return header
 }
 
 /** Resolve the exact provider/model durably routed for the latest request. */
@@ -280,9 +297,11 @@ export class BasicCompactionEngine extends CompactionEngine {
   }
 
   /**
-   * Register automatic between-step pressure and model-request overflow
-   * recovery. `compactIfNeeded` stays dynamically dispatched so subclass
-   * overrides are honored at event time.
+   * Register automatic between-step pressure, model-switch pressure, and
+   * request-overflow recovery. Pressure and overflow dispatch through
+   * `compactIfNeeded` (kept dynamically dispatched so subclass overrides are
+   * honored at event time); a model switch prices the step's selected route
+   * at pre-step, before the claimed input is committed to the step.
    */
   private _registerAutomaticCompaction(): void {
     const { ctx } = this
@@ -295,13 +314,34 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
 
     ctx.on('agent/pre-step', async (
-      { agent, signal },
+      { agent, signal, modelSelection },
       next,
     ): Promise<PreStepDecision> => {
+      if (signal.aborted) return next()
+      const switched = switchedHeader(agent.session.requestHeader(), modelSelection)
+      if (switched !== undefined) {
+        // The step's route is fixed here, and the claimed input is still
+        // recoverable: a failure returns it to the queue instead of losing it
+        // behind `step/start`. The previous route summarizes the history.
+        try {
+          const result = await this.compactForModelSwitch(agent, switched, signal)
+          if (result !== null) logResult(result, 'model switch')
+        } catch (error: unknown) {
+          signal.throwIfAborted()
+          const message = error instanceof Error ? error.message : String(error)
+          throw new LlmError(
+            `Cannot switch to ${modelSelection.provider}/${modelSelection.model}: context compaction failed: ${message}. `
+            + 'The previous request model is preserved; retry or select a model with a larger context window.',
+            'MODEL_SWITCH_COMPACTION_FAILED',
+            { cause: error },
+          )
+        }
+        return next()
+      }
       // The live switch gates only this pressure path: overflow recovery is
       // the last defense against a request the provider already refused, and
       // a user who turned automatic compaction off did not ask to lose it.
-      if (!signal.aborted && ctx.get('compactionPolicy')?.isEnabled() !== false) {
+      if (ctx.get('compactionPolicy')?.isEnabled() !== false) {
         try {
           const result = await this.compactIfNeeded(agent, 'pressure', signal)
           if (result !== null) logResult(result, 'step pressure')
@@ -316,7 +356,6 @@ export class BasicCompactionEngine extends CompactionEngine {
       }
       return next()
     })
-
     ctx.on('agent/status', ({ agent, status }) => {
       if (status === 'idle') this.overflowRetries.delete(agent)
     })
@@ -328,30 +367,6 @@ export class BasicCompactionEngine extends CompactionEngine {
       const agent = this.overflowAgents.get(session)
       if (agent !== undefined) this.overflowRetries.delete(agent)
     })
-
-    // Prepend wraps routing listeners: await their final selection while the
-    // committed header still identifies the model that can summarize the history.
-    ctx.on('agent/request', async ({ agent, signal }, next) => {
-      const config = await next()
-      const previous = agent.session.requestHeader()
-      if (signal.aborted || previous === undefined || config.provider === '' || config.model === ''
-        || routedTarget(agent.session) === undefined
-        || (previous.config.provider === config.provider && previous.config.model === config.model)) return config
-      try {
-        const result = await this.compactForModelSwitch(agent, { ...previous, config }, signal)
-        if (result !== null) logResult(result, 'model switch')
-      } catch (error: unknown) {
-        signal.throwIfAborted()
-        const message = error instanceof Error ? error.message : String(error)
-        throw new LlmError(
-          `Cannot switch to ${config.provider}/${config.model}: context compaction failed: ${message}. `
-          + 'The previous request model is preserved; retry or select a model with a larger context window.',
-          'MODEL_SWITCH_COMPACTION_FAILED',
-          { cause: error },
-        )
-      }
-      return config
-    }, { prepend: true })
 
     ctx.on('agent/request-error', async (
       { agent, failure, signal },

@@ -9,7 +9,7 @@ import {
   SlotTestRuntime, stubConfigForm, usePinnedBrowserLanguages,
 } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -87,7 +87,8 @@ async function bench() {
     'main': { kind: 'keyed', scope: 'root' },
     'shell.overlay': { kind: 'list', scope: 'root' },
     'conversation.approval.detail': { kind: 'keyed', scope: 'session' },
-    'settings.general.item': { kind: 'list', scope: 'root' },
+    'settings.general.group.display.item': { kind: 'list', scope: 'root' },
+    'settings.general.group.interaction.item': { kind: 'list', scope: 'root' },
   }, (_props: { renderSlot?: unknown }) => null)
   const conversation = await runtime.mount({
     inject: [...injectConversation],
@@ -147,8 +148,10 @@ describe('Chat apply wiring', () => {
       .toMatchObject({ kind: 'keyed', scope: 'session' })
     expect(b.runtime.slots.entries('conversation.composer.dock').map(row => row.options.id))
       .toEqual(['activity', 'usage'])
-    expect(b.runtime.slots.entries('settings.general.item').map(row => row.options.id))
-      .toEqual(['transcript-view', 'link-opening', 'composer-enter', 'busy-compaction', 'performance-usage'])
+    expect(b.runtime.slots.entries('settings.general.group.display.item').map(row => row.options.id))
+      .toEqual(['transcript-view', 'performance-usage'])
+    expect(b.runtime.slots.entries('settings.general.group.interaction.item').map(row => row.options.id))
+      .toEqual(['composer-enter', 'busy-compaction', 'link-opening'])
     expect(b.runtime.slots.entries('conversation.approval.detail').map(row => row.options.key))
       .toEqual(['bash', 'pwsh', 'terminal_send'])
     expect(b.runtime.slots.spec('conversation.chat.markdown.fence')).toMatchObject({ kind: 'hoc', scope: 'session' })
@@ -241,7 +244,7 @@ describe('Chat apply wiring', () => {
     }
     const b = await bench()
     onTestFinished(() => b.runtime.dispose())
-    const row = b.runtime.slots.entries('settings.general.item')
+    const row = b.runtime.slots.entries('settings.general.group.display.item')
       .find(entry => entry.options.id === 'transcript-view')!
     const face = (row.inject as unknown as () => TranscriptViewRowInjected)()
 
@@ -258,9 +261,9 @@ describe('Chat apply wiring', () => {
 
   it('mirrors the Host busy-state compaction timing into its Settings row next to busy Enter', async () => {
     const b = await bench()
-    const row = b.runtime.slots.entries('settings.general.item')
+    const row = b.runtime.slots.entries('settings.general.group.interaction.item')
       .find(entry => entry.options.id === 'busy-compaction')!
-    expect(row.options.order).toBe(21)
+    expect(row.options.order).toBe(5)
     const injected = row.inject?.() ?? {}
     const face: BusyCompactionRowInjected = {
       hooks: injected['hooks'] as BusyCompactionRowInjected['hooks'],
@@ -284,7 +287,7 @@ describe('Chat apply wiring', () => {
   it('restores saved collapse timing when the Chat plugin remounts', async () => {
     const b = await bench()
     try {
-      const row = b.runtime.slots.entries('settings.general.item')
+      const row = b.runtime.slots.entries('settings.general.group.display.item')
         .find(entry => entry.options.id === 'transcript-view')!
       const face = row.inject!()
       const hooks = face.hooks as TranscriptViewRowInjected['hooks']
@@ -296,13 +299,13 @@ describe('Chat apply wiring', () => {
       b.chatSettings.publish({ status: 'ready', value: { linkOpening: 'sidebar', transcriptView: 'standard', performanceUsage: 'detailed', busyCompaction: 'turn-end', collapseTiming: 'next-input' }, revision: 1, writable: true })
       expect(hooks.transcriptView.getSnapshot()).toBe('standard')
       expect(hooks.collapseTiming.getSnapshot()).toBe('next-input')
-      expect(b.runtime.slots.entries('settings.general.item').map(entry => entry.options.id))
-        .toEqual(['transcript-view', 'link-opening', 'composer-enter', 'busy-compaction', 'performance-usage'])
+      expect(b.runtime.slots.entries('settings.general.group.display.item').map(entry => entry.options.id))
+        .toEqual(['transcript-view', 'performance-usage'])
 
       await b.chat.dispose()
-      expect(b.runtime.slots.entries('settings.general.item').some(entry => entry.options.id === 'transcript-view')).toBe(false)
+      expect(b.runtime.slots.entries('settings.general.group.display.item').some(entry => entry.options.id === 'transcript-view')).toBe(false)
       await b.runtime.mount({ inject: [...injectChat], apply: applyChat })
-      const remountedRow = b.runtime.slots.entries('settings.general.item')
+      const remountedRow = b.runtime.slots.entries('settings.general.group.display.item')
         .find(entry => entry.options.id === 'transcript-view')!
       const remounted = remountedRow.inject!()
       const remountedHooks = remounted.hooks as TranscriptViewRowInjected['hooks']
@@ -310,8 +313,8 @@ describe('Chat apply wiring', () => {
       expect(remountedHooks.collapseTiming.getSnapshot()).toBe('next-input')
       expect(remountedHooks.transcriptView.getSnapshot()).toBe('standard')
       expect(b.chatSettings.set).toHaveBeenCalledExactlyOnceWith('collapseTiming', 'next-input')
-      expect(b.runtime.slots.entries('settings.general.item').map(entry => entry.options.id))
-        .toEqual(['transcript-view', 'link-opening', 'composer-enter', 'busy-compaction', 'performance-usage'])
+      expect(b.runtime.slots.entries('settings.general.group.display.item').map(entry => entry.options.id))
+        .toEqual(['transcript-view', 'performance-usage'])
     } finally {
       await b.runtime.dispose()
     }
@@ -319,7 +322,7 @@ describe('Chat apply wiring', () => {
 
   it('shares the accepted performance preference with settings, composer, and turn tails', async () => {
     const b = await bench()
-    const row = b.runtime.slots.entries('settings.general.item').find(entry => entry.options.id === 'performance-usage')!
+    const row = b.runtime.slots.entries('settings.general.group.display.item').find(entry => entry.options.id === 'performance-usage')!
     const face = (row.inject as unknown as () => PerformanceUsageRowInjected)()
     expect(face.hooks.performanceUsage.getSnapshot()).toBe('detailed')
     face.setPerformanceUsage('compact')

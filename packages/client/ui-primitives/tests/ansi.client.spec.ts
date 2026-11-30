@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_REPLAY_COLUMNS, parseAnsiLines } from '../src/ansi.ts'
+import { MAX_REPLAY_COLUMNS, parseAnsiLines } from '../src/client/ansi.ts'
 
 const ESC = '\u001b'
 const BS = '\u0008'

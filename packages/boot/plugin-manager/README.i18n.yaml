@@ -15,8 +15,8 @@
   en: 87679c51aa3693f5
   zh: 11684a48a5806afb
 /deepseek-ai-dsh-plugin-manager/use-this-package:
-  en: c03cb9ae47bcf5a4
-  zh: a68ca8e438dcc6b8
+  en: 2e4c1163b42da92d
+  zh: 3151f9210c791cb8
 /deepseek-ai-dsh-plugin-manager/use-this-package/version-compatibility-and-exemptions:
   en: 483285658e267dd5
   zh: 846bec2daac59a96
@@ -47,9 +47,21 @@
 /deepseek-ai-dsh-plugin-manager/model-experience/management-tool/kv-cache-effect:
   en: c29f60be7f3edc1a
   zh: d9b9388b96ef95cc
+/deepseek-ai-dsh-plugin-manager/model-experience/plugin-references:
+  en: 4df89f1fd74b0103
+  zh: 5d44e686e7250bf8
+/deepseek-ai-dsh-plugin-manager/model-experience/plugin-references/what-the-model-sees:
+  en: d6127a74592911cd
+  zh: c70ace1450a90dd9
+/deepseek-ai-dsh-plugin-manager/model-experience/plugin-references/token-effect:
+  en: 545a4c0b0964cbf7
+  zh: dd0f53e1e439369a
+/deepseek-ai-dsh-plugin-manager/model-experience/plugin-references/kv-cache-effect:
+  en: 749f36747c9e0f91
+  zh: d8f3920a3da2947d
 /deepseek-ai-dsh-plugin-manager/known-limitations-and-deferred-work:
-  en: b3717a8d5d52f46a
-  zh: 24b6685fd5ce3162
+  en: 316cd49237cab8f4
+  zh: 19e06502de4c3948
 /deepseek-ai-dsh-plugin-manager/known-limitations-and-deferred-work/failure-behavior:
   en: 230b57dc122304f6
   zh: 165a33560395b490
