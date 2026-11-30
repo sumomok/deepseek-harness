@@ -176,12 +176,14 @@ configuration(): Array<{ entry: Entry; inherited: Record<string, unknown>; overr
 async edit( entry: Entry, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown>, ): Promise<void>
 
 /** Persist and reconcile a row's next config whether or not its plugin runs. An active plugin validates the config
- * as {@link edit} requires. A row that is switched off or failed stores the config as given, and its plugin
- * validates it when the row next starts. A row that is switched on must be active after the reconciliation, so a
- * row that fails again, or that waits for a service, rejects the write.
+ * as {@link edit} requires, and the same Loader expression guard applies before validation or persistence. A row that
+ * is switched off or failed stores the config as given, and its plugin validates it when the row next starts. A row
+ * that is switched on must be active after the reconciliation, so a row that fails again, or that waits for a
+ * service, rejects the write.
  * @param entry Current Loader entry, also used to detect replacement during the write.
  * @param change Derive a raw config from the current entry and its inherited layer.
  * @returns Fulfillment after Loader reconciliation completes.
+ * @throws ConfigExpressionRejectedError when the next config adds or changes an expression; nothing is written or reconciled.
  * @throws When the entry is gone, an active plugin rejects the config, a higher layer overrides the stored config, or
  * a row that is switched on does not start. In the last case the file gets its prior content back, and the Loader is
  * reconciled with the prior patches.

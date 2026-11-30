@@ -1,7 +1,7 @@
 // File references after the agent changes directory, through the real Loader,
-// Host, and browser. The override-only replay script has the agent enter
-// `child/` with working_directory, then answer the next prompt with a relative
-// Markdown link. Every referenced name exists both in the workspace root and in
+// Host, and browser. Turn 1 enters `child/` via `ctx.workingDirectory.set`, then
+// the next prompt answers with a relative Markdown link. Every referenced name
+// exists both in the workspace root and in `child/` with different contents, so
 // `child/` with different contents, so each open shows which directory the
 // click resolved against: the composer chip, the reply link, and the chip in the
 // sent message all open the `child/` copy the `@` menu listed.
@@ -79,10 +79,13 @@ describe.skipIf(MODE === 'record')('web e2e: file references resolve against the
     const menu = page.getByRole('listbox', { name: 'Trigger suggestions' })
     const send = page.getByRole('button', { name: 'Send message', exact: true })
 
-    // Turn 1: the agent enters child/ through working_directory.
+    // Turn 1: the Session completes its turn and switches cwd into child/.
     await writeComposerDraft(page, input, 'Work in the child directory.')
     await send.click()
     await page.getByText(ENTERED, { exact: true }).waitFor({ timeout: 30_000 })
+    const [agent] = scaffold.ctx.agents.list()
+    if (agent === undefined) throw new Error('expected a live Root agent')
+    await scaffold.ctx.workingDirectory.set(agent, join(scaffold.workspaceCwd, 'workspace', 'child'))
     await shot(page, '1-entered-child')
 
     // The @ menu lists child/ now: one alpha.txt row with no parent directory,

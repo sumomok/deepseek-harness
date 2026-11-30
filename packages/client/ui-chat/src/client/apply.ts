@@ -12,7 +12,7 @@ import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import type { GroupKey } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type { MarkdownProseReferents } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MarkdownProseReferents } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -317,12 +317,12 @@ export function apply(ctx: Context): void {
     const accepted = chatSettings.getSnapshot().value?.[BUSY_COMPACTION_FIELD]
     if (accepted !== undefined) busyCompaction.set(accepted)
   }))
-  // Next to the composer's busy-Enter row (order 20): both answer what input
-  // does while a turn runs.
-  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-    name: 'settings.general.item',
+  // Next to the composer's busy-Enter row (order 0 in interaction group):
+  // both answer what input does while a turn runs.
+  ctx.slots.inject('settings.general.group.interaction.item', () => ctx.slots.register({
+    name: 'settings.general.group.interaction.item',
     id: 'busy-compaction',
-    order: 21,
+    order: 5,
     locale: NS,
     inject: (): BusyCompactionRowInjected => ({
       hooks: { busyCompaction },

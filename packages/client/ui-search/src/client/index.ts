@@ -12,14 +12,14 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { SearchPanel } from './SearchPanel.tsx'
 import type { SearchPanelInjected } from './SearchPanel.tsx'
 import { NS, de, en, es, fr, ja, pt, ru, zh, type SearchKey } from './locales.ts'
 import { IDLE_STATE, type SearchCursor, type SearchPanelState, type SearchResultRow } from './state.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Message search panel copy. */
     'search': SearchKey

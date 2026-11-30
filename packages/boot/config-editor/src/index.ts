@@ -23,7 +23,7 @@ function flatten(rows: EntryOptions[]): EntryOptions[] {
 
 /**
  * Refusal of a config edit that adds or changes a Loader expression. Loader evaluates every object
- * carrying a `__jsExpr` key on the host, whatever the key's value and whatever other keys the object has;
+ * carrying a string `__jsExpr` key on the host, whatever other keys the object has;
  * an edit may carry such an object only where the current or inherited config already holds an identical one
  * at the same path. The message names the entry and the path, never the expression text.
  */

@@ -113,9 +113,15 @@ it('refuses an expression key beside other keys, which the editor stores as a pl
   await expectRefused(ctx, profile, () => ctx.settings.update('first', { label: { __jsExpr: "'mixed'", other: 1 } }), ['label'], 'mixed')
 })
 
-it('refuses an expression key whose value is not a string', async () => {
+it('refuses a non-string __jsExpr object through config validation without mutating the patch', async () => {
   const { ctx, profile } = await boot()
-  await expectRefused(ctx, profile, () => ctx.settings.update('first', { value: { __jsExpr: 7 } }), ['value'], '7')
+  const before = readFileSync(profile.patchPath, 'utf8')
+  const raw: unknown = structuredClone(first(ctx).options.config)
+  const live = state(ctx)
+  await expect(ctx.settings.update('first', { value: { __jsExpr: 7 } })).rejects.toThrow('invalid config')
+  expect(readFileSync(profile.patchPath, 'utf8')).toBe(before)
+  expect(first(ctx).options.config).toEqual(raw)
+  expect(state(ctx)).toEqual(live)
 })
 
 it('refuses a root expression and one planted into the change arguments', async () => {

@@ -1,11 +1,21 @@
 - dialog "设置":
   - text: 设置
   - navigation:
-    - button "通用设置"
-    - button "模型"
-    - button "插件管理"
-    - button "Agent 预设"
-    - button "远程连接"
+    - group "通用":
+      - text: 通用
+      - button "通用设置"
+    - group "模型":
+      - text: 模型
+      - button "提供方与模型"
+    - group "智能体":
+      - text: 智能体
+      - button "Agent 预设"
+    - group "扩展":
+      - text: 扩展
+      - button "插件管理"
+    - group "其他":
+      - text: 其他
+      - button "远程连接"
   - button "打开配置文件"
   - button "关闭"
   - heading "通用设置" [level=2]
@@ -40,6 +50,8 @@
     - heading "交互与快捷键" [level=3]
     - text: 繁忙时的发送行为 智能体运行时 Enter 键和发送按钮的行为；Cmd/Ctrl+Enter 使用另一行为
     - button "排队发送"
+    - text: 繁忙时的压缩行为 智能体运行时输入 /compact 的处理方式：立即打断在当前步骤结束后压缩，排队等候在本轮结束后压缩
+    - button "排队等候"
     - text: 快捷键
     - paragraph: 查看和编辑当前可用的快捷键和输入操作
     - button "编辑快捷键"

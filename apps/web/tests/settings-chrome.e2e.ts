@@ -86,7 +86,8 @@ describe('web e2e: settings modal and General preferences', () => {
     const optionsBox = await dialog.locator('[class*="_options"]').boundingBox()
     const firstSectionBox = await dialog.getByRole('navigation').getByRole('button').first().boundingBox()
     expect(optionsBox!.y - panelBox!.y).toBe(54)
-    expect(firstSectionBox!.y - panelBox!.y).toBe(64)
+    // Grouped settings sidebar renders a 40px group header above the first section button.
+    expect(firstSectionBox!.y - panelBox!.y).toBe(104)
     const lastSection = dialog.getByRole('navigation').getByRole('button').last()
     await lastSection.focus()
     await page.keyboard.press('Tab')

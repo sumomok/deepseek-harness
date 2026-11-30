@@ -23,6 +23,7 @@ function bundle(name: string, title?: { en: string; zh?: string }, description?:
     availability: 'profile',
     installed: true,
     optional: false,
+    shipped: false,
     removable: true,
     enabled: true,
     rows: [],

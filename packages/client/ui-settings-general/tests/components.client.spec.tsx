@@ -195,7 +195,7 @@ describe('GeneralSection', () => {
 
   it('renders the page title without group headings when the ledger is empty', () => {
     const { renderSlot } = mount([])
-    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('General')
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('General settings')
     expect(screen.queryByRole('heading', { level: 3 })).toBeNull()
     expect(renderSlot).not.toHaveBeenCalled()
   })

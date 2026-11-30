@@ -66,11 +66,11 @@ const fileVersionScenarios = new Set([
   'agent-instructions', 'agent-instructions-budget', 'agent-instructions-budget-chains', 'agent-instructions-group-failure',
   'apply-patch-rejected', 'apply-patch-update', 'complete-prompt-in-history', 'deepseek-messages-system-prompt',
   'deepseek-protocol-system-prompt', 'dsh-doc-load', 'dynamic-tool-prompt-updates', 'dynamic-tool-updates',
-  'fs-delete-recreate', 'fs-edit', 'fs-read', 'fs-read-window', 'fs-same-mode-empty-justification',
+  'fs-delete-recreate', 'fs-edit', 'fs-read', 'fs-read-window', 'fs-same-mode-empty-justification', 'fs-weaker-mode',
   'fs-write-overwrite', 'fs-write-overwrite-bounded', 'in-history-series-start', 'parallel-tool-calls',
   'persona-section-overrides', 'pi-ai-conversation-updates', 'ptc-node-workspace', 'ptc-node-workspace-scoped',
   'ptc-workspace-context', 'ptc-workspace-context-scoped', 'scoped-section-overrides', 'subagent-archive-lineage',
-  'system-prompt-in-history', 'worktree',
+  'subagent-durable-model-selection', 'system-prompt-in-history', 'worktree',
 ])
 
 type SnapshotMode = 'replay' | 'record' | 'refresh'

@@ -1,6 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { createMessage, createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -58,7 +58,7 @@ async function mount(): Promise<{ ctx: Context; parent: Session; child: Session;
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(Query)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(ToolSessionQuery)
@@ -140,7 +140,7 @@ describe('fork authorization boundary', () => {
     await second.plugin(SessionProjectionRegistry)
     await second.plugin(SystemPrompt)
     await second.plugin(ToolRuntime)
-    await second.plugin(NativeToolExecutor)
+    await second.plugin(NativeToolRegistry)
     await second.plugin(Query)
     await second.plugin(AgentRegistry)
     await second.plugin(ToolSessionQuery)

@@ -1,14 +1,24 @@
 - dialog "Settings":
   - text: Settings
   - navigation:
-    - button "General"
-    - button "Models"
-    - button "Plugins"
-    - button "Agent presets"
-    - button "Remote connection"
+    - group "General":
+      - text: General
+      - button "General settings"
+    - group "Models":
+      - text: Models
+      - button "Providers & models"
+    - group "Agent":
+      - text: Agent
+      - button "Agent presets"
+    - group "Extensions":
+      - text: Extensions
+      - button "Plugins"
+    - group "Other":
+      - text: Other
+      - button "Remote connection"
   - button "Open configuration file"
   - button "Close"
-  - heading "General" [level=2]
+  - heading "General settings" [level=2]
   - region "Preferences":
     - heading "Preferences" [level=3]
     - text: Language
@@ -39,6 +49,8 @@
   - region "Interaction and shortcuts":
     - heading "Interaction and shortcuts" [level=3]
     - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
+    - button "Queue"
+    - text: "Compaction while busy What /compact does while the agent is running: Interrupt compacts after the current step, Queue after the current turn"
     - button "Queue"
     - text: Keyboard shortcuts
     - paragraph: View and edit available shortcuts and input actions

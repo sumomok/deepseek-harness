@@ -222,7 +222,7 @@ async function exportsAllowed(
     request.signal.throwIfAborted()
     return undefined
   }
-  const ids = lineageIds(descendants)
+  const ids = lineageIds(descendants, new Set([query.sessionId]))
   return ids.length === 0 || allowed(ids) ? { sessionId: query.sessionId, descendantIds: ids } : undefined
 }
 
@@ -231,11 +231,16 @@ async function exportsAllowed(
  * @param nodes - descendants of the requested root, in catalog order.
  * @returns every descendant id, parent before its own descendants.
  */
-function lineageIds(nodes: readonly SessionLineageNode[]): SessionId[] {
+function lineageIds(nodes: readonly SessionLineageNode[], seen = new Set<SessionId>()): SessionId[] {
   const ids: SessionId[] = []
   for (const node of nodes) {
-    ids.push(node.session.header.id)
-    ids.push(...lineageIds(node.descendants))
+    // Side conversations and ordinary forks are separate conversations, never
+    // subagent logs bundled with an owner export.
+    const id = node.session.header.id
+    if (node.session.header.origin !== 'subagent' || seen.has(id)) continue
+    seen.add(id)
+    ids.push(id)
+    ids.push(...lineageIds(node.descendants, seen))
   }
   return ids
 }
@@ -255,7 +260,7 @@ async function sessionLineageIds(
   const sessionQuery = deps.sessionQuery
   if (sessionQuery === undefined) throw new Error('session log export is unavailable: missing session-query service')
   const lineage = await sessionQuery.traceSession(sessionId, signal)
-  return lineageIds(lineage.descendants)
+  return lineageIds(lineage.descendants, new Set([sessionId]))
 }
 
 function connectionOf(ctx: Context): SessionLogConnection {

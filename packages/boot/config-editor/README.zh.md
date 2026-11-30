@@ -71,7 +71,7 @@ kind: "package-reference"
 - 编辑写入当前 profile patch。Home patch 和命令行 overlay 参与优先级解析，但不作为写入目标。
 - 完整配置覆盖保留普通字段，但会在 profile 层固定其当前原始值。
 - 仅可编辑 profile 根 Include 拥有且可唯一定位的条目。
-- Loader 表达式指任何带 `__jsExpr` 键的对象，不论该键的值是什么、对象是否另有其他键。只有当前配置或继承配置的同一路径上已有完全相同的对象时，编辑才能携带它；否则 `edit()` 与 `editRow()` 在验证前抛出 `ConfigExpressionRejectedError`，表达式不会被求值，文件不变。设置表单原样写回已有表达式不受影响。
+- Loader 表达式指任何带字符串类型 `__jsExpr` 键的对象，不论对象是否另有其他键。只有当前配置或继承配置的同一路径上已有完全相同的对象时，编辑才能携带它；否则 `edit()` 与 `editRow()` 在验证前抛出 `ConfigExpressionRejectedError`，表达式不会被求值，文件不变。设置表单原样写回已有表达式不受影响。
 - 数组下标属于该路径，因此删除位于含表达式元素之前的数组元素会使表达式移位，该编辑被拒绝。
 - `remove()` 只接受 profile patch 的 `insert` 项直接列出的行。位于被插入的 group 内的行，以及由组合包或更高层添加的行，无法移除。移除被插入的 group 时，profile patch 中以其嵌套行为目标、或向该 group 插入行的项会留在文件中，这些项不再生效。
 - `insert()` 与 `editRow()` 无法为等待服务的行保存配置，因为写入的行未停用时必须在写入后处于激活状态。

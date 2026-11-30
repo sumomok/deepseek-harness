@@ -1,7 +1,7 @@
 /** General Settings row for when `/compact` runs while the agent is running a turn. */
 
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ManualCompactionWhileBusy } from '@deepseek-ai/dsh-compaction/types'
 import type { ChatKey } from '../locale.ts'
 import { PreferenceRow } from './PreferenceRow.tsx'
@@ -18,7 +18,7 @@ export interface BusyCompactionRowInjected {
 
 /** Full Settings-row props. */
 export type BusyCompactionRowProps =
-  PropsRuntime<'settings.general.item'>
+  PropsRuntime<'settings.general.group.interaction.item'>
   & PropsLocale<'chat'>
   & InjectFace<BusyCompactionRowInjected>
 

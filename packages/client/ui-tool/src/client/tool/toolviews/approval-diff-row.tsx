@@ -1,8 +1,8 @@
 /** Approval-time preview of the change a pending file-mutation call will make. @module */
 import { useMemo } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import { DiffBlock, type DiffHunk } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { DiffBlock, type DiffHunk } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChatNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-approval/client'
 import { abbreviateHomePath, relativizeToCwd } from '@deepseek-ai/dsh-util-workspace-path'

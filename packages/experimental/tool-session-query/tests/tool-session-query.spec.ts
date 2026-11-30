@@ -307,7 +307,7 @@ describe('registration and schemas', () => {
       })
     expect(mounted.ctx.tools.get('session_event_read')?.presentCall?.({ seq: 4 }))
       .toEqual({ card: 'generic', kind: 'read', title: 'Read event 4', rawInput: { seq: 4 } })
-    const readSchema = mounted.ctx.tools.schemas().find(schema => schema.name === 'session_event_read')
+    const readSchema = mounted.ctx.tools.getAll().find(schema => schema.name === 'session_event_read')
     expect(JSON.stringify(readSchema).length).toBeLessThanOrEqual(1_800)
     expect(readSchema?.description.length).toBeLessThanOrEqual(220)
     expect(mounted.ctx.tools.get('session_event_read')?.presentCall?.({ seq: 4, offset: 20, maxChars: 100 }))

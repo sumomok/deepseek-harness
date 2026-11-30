@@ -19,8 +19,11 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
 const sid = (value: string): SessionId => value as SessionId
 
-function header(id: string): SessionHeader {
-  return { version: SESSION_FORMAT_VERSION, id: sid(id), createdAt: 1, isSeeded: false, cwd: '/workspace', delegationDepth: 0 }
+function header(id: string, origin?: SessionHeader['origin']): SessionHeader {
+  return {
+    version: SESSION_FORMAT_VERSION, id: sid(id), createdAt: 1, isSeeded: false, cwd: '/workspace', delegationDepth: 0,
+    ...origin === undefined ? {} : { origin },
+  }
 }
 
 /** Subagent children per Session in the fixture corpus. */
@@ -65,9 +68,9 @@ async function mount(options: {
       traceSession: async (id: SessionId) => {
         traceReads++
         if (id === UNTRACEABLE) throw new Error('fixture lineage is unreadable')
-        const tree = (current: string): FixtureLineage => ({
-          session: { header: header(current) },
-          descendants: (options.children?.(current, traceReads) ?? CHILDREN[current] ?? []).map(tree),
+        const tree = (current: string, isRoot = true): FixtureLineage => ({
+          session: { header: header(current, isRoot ? undefined : 'subagent') },
+          descendants: (options.children?.(current, traceReads) ?? CHILDREN[current] ?? []).map(child => tree(child, false)),
         })
         return tree(String(id))
       },
