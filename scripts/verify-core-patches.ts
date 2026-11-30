@@ -111,7 +111,7 @@ export const GENERATED_PATHSPECS = [
   'docs/persistence-schema.json',
   'packages/extensions/cordis-client-runner/src/client/slot-catalog.ts',
   'packages/extensions/cordis-client-runner/src/client/api-catalog.ts',
-  'packages/extensions/tool-cordis/src/api-catalog.ts',
+  'packages/extensions/cordis-host-runner/src/api-catalog.ts',
   'snapshots/**/*.expected.md',
   'apps/web/tests/expected/**',
 ] as const
