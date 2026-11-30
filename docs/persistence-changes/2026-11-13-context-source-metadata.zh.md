@@ -27,20 +27,20 @@ id: 2026-11-13-context-source-metadata
 baseline: false
 changes:
   - root: "event:agent/inbox/spliced"
-    previous: "2026-11-05-timeline-priority-notice"
-    after: "45208004157e7eb092cf2cd1db29732a1165ad0ac22a78e89ce84c4bdced4651"
+    previous: "2026-11-24-todo-reminder-source"
+    after: "fe54648acc714735972c4087413cfe5a58a2bf89116b4a16d6a1a6c4c4eef982"
     decision: same-version
   - root: "event:developer/message"
-    previous: "2026-11-05-timeline-priority-notice"
-    after: "37f582f240a1c71ec6610d172676798eb3152028cae7fca9b504aaec3d052c99"
+    previous: "2026-11-24-todo-reminder-source"
+    after: "31b0cb779cfde7b6d764c13b68f38a949ec29b66474bb632e806290d9739c895"
     decision: same-version
   - root: "event:session/title-llm-request"
-    previous: "2026-11-05-timeline-priority-notice"
-    after: "807451bab51cb00fb2a583a3c65c8efc1a811dfe72c50bfd28ea7e206f4ba79f"
+    previous: "2026-11-24-todo-reminder-source"
+    after: "d28afd5ea00e831c4d2623b89c15acdf84cd602dc93585c6daf558884d0a7732"
     decision: same-version
   - root: "event:user/message"
-    previous: "2026-11-05-timeline-priority-notice"
-    after: "0d6956551d91064b61b658d877e0366f37183562fa5f80fb27157b3aaa30c8f8"
+    previous: "2026-11-24-todo-reminder-source"
+    after: "6de39839dd7aba60a0d1acbe446c4f5a6cdbeef07c0e79b9c25c46f4fbf4c04f"
     decision: same-version
 ```
 
