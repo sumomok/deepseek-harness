@@ -32,10 +32,10 @@ import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow, crashReporter, dialog, ipcMain, Notification, powerMonitor, session, shell, systemPreferences, type DownloadItem } from 'electron'
 import { appBootCss, restateAppBootPage } from './app-boot-text.ts'
 import { desktopKeybindings } from './keybindings.ts'
-import { installKeyboard } from './keyboard.ts'
+import { createShortcutBridge } from './keyboard.ts'
 import { SHORTCUT_CHANNELS } from './shortcut-channels.ts'
 import { THEME_CHANNEL } from './theme-channels.ts'
-import type { ShortcutConfigSnapshot, ShortcutDefinition, ShortcutEdit, ShortcutPlatform, ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
+import type { ShortcutDefinition, ShortcutEdit, ShortcutPlatform, ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { pinAppIdentity } from './app-identity.ts'
 import { KEPT_CRASH_DUMPS, KEPT_REPORTS, LOG_ROTATE_BYTES, pruneCrashDumps, pruneReports, rotateLog } from './log-retention.ts'
 import { BOOT_RELOAD_URL, bootPage } from './boot-page.ts'
@@ -1212,13 +1212,6 @@ function attachDownloadHandling(window: BrowserWindow): void {
   window.once('closed', () => { windowSession.off('will-download', onWillDownload) })
 }
 
-/** The window whose page owns the keybinding table, while it exists. */
-let shortcutWindow: BrowserWindow | undefined
-/** Identity of the accepted keybinding configuration; absent until the page reads one. */
-let shortcutRevision: ShortcutRevision | undefined
-/** Whether the process-wide keybinding IPC handlers are already installed. */
-let shortcutIpcInstalled = false
-
 /** Platform token the shared client stores its per-OS defaults under. */
 function shortcutPlatform(): ShortcutPlatform {
   if (process.platform === 'darwin') return 'macos'
@@ -1227,41 +1220,36 @@ function shortcutPlatform(): ShortcutPlatform {
 }
 
 /**
+ * Window-scoped shortcut coordinator: the store lives in the main process so
+ * preferences survive reloads, while process-wide IPC handlers always dispatch
+ * to whichever product window is currently attached (e.g. after macOS Dock reopen).
+ */
+const shortcutBridge = createShortcutBridge({
+  createStore: publish => desktopKeybindings(app.getPath('userData'), shortcutPlatform(), publish),
+  ipc: {
+    handleGet: (listener) => {
+      ipcMain.handle(SHORTCUT_CHANNELS.get, async (event, definitions: readonly ShortcutDefinition[]) =>
+        await listener(event.sender, definitions))
+    },
+    handleEdit: (listener) => {
+      ipcMain.handle(SHORTCUT_CHANNELS.edit, async (event, edit: ShortcutEdit, revision: ShortcutRevision) =>
+        await listener(event.sender, edit, revision))
+    },
+    handleCloseWindow: (listener) => {
+      ipcMain.handle(SHORTCUT_CHANNELS.closeWindow, (event, revision: ShortcutRevision) => {
+        listener(event.sender, revision)
+      })
+    },
+  },
+})
+
+/**
  * Serve the window's keybinding preferences and forward its key presses.
- *
- * The store lives here rather than in the page so the configuration survives a
- * reload and a second window reads the same file. The handlers are installed
- * once and route to whichever window is current: macOS recreates the window
- * through the Dock, and a handler registered per window would collide.
  * @param window - product window to serve.
  * @returns disposer releasing this window's input forwarding.
  */
 function attachShortcuts(window: BrowserWindow): () => void {
-  shortcutWindow = window
-  shortcutRevision = undefined
-  const store = desktopKeybindings(app.getPath('userData'), shortcutPlatform(), (snapshot: ShortcutConfigSnapshot): void => {
-    shortcutRevision = snapshot.revision
-    if (!window.isDestroyed()) window.webContents.send(SHORTCUT_CHANNELS.changed, snapshot)
-  })
-  if (!shortcutIpcInstalled) {
-    shortcutIpcInstalled = true
-    ipcMain.handle(SHORTCUT_CHANNELS.get, async (_event, definitions: readonly ShortcutDefinition[]) => {
-      store.setDefinitions(definitions)
-      return await store.readCurrent()
-    })
-    ipcMain.handle(SHORTCUT_CHANNELS.edit,
-      async (_event, edit: ShortcutEdit, revision: ShortcutRevision) => await store.edit(edit, revision))
-    ipcMain.handle(SHORTCUT_CHANNELS.closeWindow, (_event, revision: ShortcutRevision) => {
-      if (shortcutRevision !== revision) return
-      shortcutWindow?.close()
-    })
-  }
-  const stopInput = installKeyboard(window, () => shortcutRevision)
-  return () => {
-    stopInput()
-    store.dispose()
-    if (shortcutWindow === window) shortcutWindow = undefined
-  }
+  return shortcutBridge.attach(window)
 }
 
 /** The window whose page reports the palette it paints, while it exists. */
@@ -1338,17 +1326,10 @@ function createBootWindow(receipt?: string): BootView {
   })
   const stopShortcuts = attachShortcuts(window)
   attachThemeSync(window)
-  // Prefer `close` so the keyboard disposer can detach while webContents still
-  // exists; `closed` is the fallback if something destroyed the window without
-  // a close (the disposer itself no-ops once destroyed).
-  let shortcutsStopped = false
-  const endShortcuts = (): void => {
-    if (shortcutsStopped) return
-    shortcutsStopped = true
-    stopShortcuts()
-  }
-  window.once('close', endShortcuts)
-  window.once('closed', endShortcuts)
+  // Tear down on `closed` rather than `close`: Windows tray minimization calls
+  // `event.preventDefault()` on `close` to hide the live window, and
+  // `installKeyboard`'s disposer is safe once `webContents` has been destroyed.
+  window.once('closed', stopShortcuts)
   window.webContents.setWindowOpenHandler((details) => {
     void shell.openExternal(details.url)
     return { action: 'deny' }
