@@ -62,6 +62,7 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
   const setPreference = useCallback((value: ZoomPreference): void => {
     actions.zoom(tab.id, value)
   }, [actions, tab.id])
+  const retry = useCallback(() => { setAttempt(value => value + 1) }, [])
 
   useEffect(() => { retainTab(tab.id, tab.signal) }, [retainTab, tab.id, tab.signal])
   useEffect(() => {
@@ -86,7 +87,7 @@ export function PdfBody(props: PdfBodyProps & { readonly loading: ReactNode }): 
   if (load.kind === 'failed') {
     return <div className={css.status} role="alert">
       <span>{failureText(load.error, t)}</span>
-      <Button size="sm" onClick={() => { setAttempt(value => value + 1) }}>{t('retry')}</Button>
+      <Button size="sm" onClick={retry}>{t('retry')}</Button>
     </div>
   }
   const pages = <section className={css.body} data-pdf-preview>
@@ -123,6 +124,7 @@ function PdfPage({ document, page, requested: initiallyRequested, onVisible, sig
   const [state, setState] = useState<'loading' | 'ready'>('loading')
   const [failure, setFailure] = useState<{ readonly error: unknown }>()
   const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => { setAttempt(value => value + 1) }, [])
   useEffect(() => {
     // A zoomed canvas can remain visible after its narrower page wrapper has
     // scrolled out horizontally. Observe the displayed page once it is ready.
@@ -217,7 +219,7 @@ function PdfPage({ document, page, requested: initiallyRequested, onVisible, sig
       : <div className={placeholderClass} style={placeholderStyle} />)}
     {failure !== undefined && <div className={css.status} role="alert">
       <span>{failureText(failure.error, t)}</span>
-      <Button size="sm" onClick={() => { setAttempt(value => value + 1) }}>{t('retry')}</Button>
+      <Button size="sm" onClick={retry}>{t('retry')}</Button>
     </div>}
     <div className={`${css.surface} ${zoomSurfaceClass}`} data-document-zoom-surface
       style={{ '--document-zoom-width': `${size?.width ?? 0}px` } as CSSProperties}

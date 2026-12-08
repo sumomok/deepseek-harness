@@ -2,14 +2,16 @@ import { imageOffloadProjection } from '@deepseek-ai/dsh-compaction-image-offloa
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { type ToolCallId, createMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ToolResultMessage } from '@deepseek-ai/dsh-llm'
 import {
-  Session,
   type SessionId,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session-store'
 import type { SurfaceEvent } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import ToolResultPruner, {
@@ -34,17 +36,24 @@ const SMALL: ToolResultPruneConfig = {
   tailChars: 3,
 }
 
-function service(config: ToolResultPruneConfig = SMALL): ToolResultPruner {
+/** Per-use service Context with an explicit in-memory provider for independent fixtures. */
+function serviceContext(): Context {
   const ctx = new Context()
   // Service constructors self-register, so `ctx.tokenMeter` resolves for the
   // shadow-price pricing without a full plugin boot.
+  new MemorySessionDataService(ctx)
   new SessionProjectionRegistry(ctx)
   void new TokenMeter(ctx)
+  return ctx
+}
+
+function service(config: ToolResultPruneConfig = SMALL, ctx: Context = serviceContext()): ToolResultPruner {
   return new ToolResultPruner(ctx, config)
 }
 
 /** Pricing oracle mirroring the service's estimator for expectations. */
 const METER_CTX = new Context()
+new PersistedSessionDataService(METER_CTX)
 new SessionProjectionRegistry(METER_CTX)
 const METER = new TokenMeter(METER_CTX)
 
@@ -87,8 +96,9 @@ function appendToolStep(
 }
 
 describe('tool-result pruning configuration', () => {
-  it('preserves a logged image offload when pruning the same result later', () => {
-    const session = Session.create(brandString<SessionId>('prune-offloaded'), undefined, undefined, undefined, [imageOffloadProjection])
+  it('preserves a logged image offload when pruning the same result later', async () => {
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('prune-offloaded'), projections: [imageOffloadProjection] })
     const seq = appendToolStep(session, 1, 'shot', [
       { type: 'text', text: 'x'.repeat(200) },
       { type: 'image', attachment: {
@@ -101,7 +111,7 @@ describe('tool-result pruning configuration', () => {
     const replacement = session.snapshotEvents().at(-1)!
     expect(replacement.type).toBe('tool/result')
     expect(JSON.stringify(session.deriveEventMessage(replacement))).toContain('"offloaded":true')
-    expect(JSON.stringify(Session.create(brandString<SessionId>('restored-offloaded'), session.snapshotEvents(), undefined, undefined, [imageOffloadProjection]).deriveMessages())).toContain('"offloaded":true')
+    expect(JSON.stringify((await createUnpublishedSession(ctx, { id: brandString<SessionId>('restored-offloaded'), seed: session.snapshotEvents(), projections: [imageOffloadProjection] })).deriveMessages())).toContain('"offloaded":true')
     expect(JSON.stringify(session.eventAt(SessionSeq(seq)))).not.toContain('offloaded')
   })
 
@@ -191,8 +201,9 @@ describe('ToolResultPruner content transform', () => {
 })
 
 describe('ToolResultPruner session transaction', () => {
-  it('prunes a stable snapshot, preserves all data, and cites the replaced result', () => {
-    const session = Session.create(brandString<SessionId>('preserve'))
+  it('prunes a stable snapshot, preserves all data, and cites the replaced result', async () => {
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('preserve') })
     const originalSeq = appendToolStep(session, 1, 'one', [{
       type: 'text',
       text: 'x'.repeat(100),
@@ -257,8 +268,9 @@ describe('ToolResultPruner session transaction', () => {
     })
   })
 
-  it('prunes multiple results, skips short ones, and converges in one pass', () => {
-    const session = Session.create(brandString<SessionId>('multiple'))
+  it('prunes multiple results, skips short ones, and converges in one pass', async () => {
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('multiple') })
     appendToolStep(session, 1, 'a', [{ type: 'text', text: 'A'.repeat(100) }])
     appendToolStep(session, 2, 'b', [{ type: 'text', text: 'short' }])
     appendToolStep(session, 3, 'c', [{ type: 'text', text: 'C'.repeat(80) }])
@@ -275,14 +287,15 @@ describe('ToolResultPruner session transaction', () => {
     expect(second).toEqual({ pruned: [], charsRemoved: 0 })
   })
 
-  it('replays to the identical pruned model messages', () => {
-    const session = Session.create(brandString<SessionId>('replay'))
+  it('replays to the identical pruned model messages', async () => {
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('replay') })
     appendToolStep(session, 1, 'a', [{ type: 'text', text: 'A'.repeat(100) }])
     session.append('turn/start', {
       turn: 2,
     })
     service().pruneSession(session)
-    const replay = Session.create(session.id, session.snapshotEvents())
+    const replay = await createUnpublishedSession(ctx, { id: session.id, seed: session.snapshotEvents() })
     expect(replay.deriveMessages()).toEqual(session.deriveMessages())
     expect(replay.surface.replaceGeneration).toBe(session.surface.replaceGeneration)
   })
@@ -336,7 +349,8 @@ describe('ToolResultPruner recovery addresses', () => {
   }
 
   it('addresses the original log event by default and writes nothing', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-session-address'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-session-address') })
     const originalSeq = appendToolStep(session, 1, 'big', [{ type: 'text', text: 'x'.repeat(2000) }])
     const store = new FakeSpillStore()
     const result = await service(RECOVERY).pruneSessionWithRecovery(session, { spillStore: store })
@@ -361,7 +375,8 @@ describe('ToolResultPruner recovery addresses', () => {
       { kind: 'exact', count: 1234 },
       { locator: SpillLocator('/tmp/spill/kept.txt'), retrievalHint: 'Use read with offset/limit, or grep this path to search within it.' },
     )
-    const session = Session.create(brandString<SessionId>('recovery-existing-spill'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-existing-spill') })
     const originalSeq = appendToolStep(session, 1, 'spilled', [{
       type: 'text',
       text: `${'x'.repeat(3000)}\n\n${notice}`,
@@ -378,7 +393,8 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('saves complete text once in spill mode and reuses the cache on a second pass', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-spill-save'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-spill-save') })
     const originalSeq = appendToolStep(session, 1, 'big', [{ type: 'text', text: 'y'.repeat(2000) }])
     const store = new FakeSpillStore()
     const pruner = service(RECOVERY)
@@ -402,7 +418,8 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('follows consecutive replacements and intervening events to the original result', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-chain'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-chain') })
     const originalSeq = appendToolStep(session, 1, 'big', [{ type: 'text', text: 'z'.repeat(2000) }])
     const first = appendReplacement(session, originalSeq, 'a'.repeat(2000))
     session.append('user/message', createUserMessage({
@@ -418,7 +435,8 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('covers a large read result through the same session address', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-read'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-read') })
     const originalSeq = appendToolStep(session, 1, 'read-file', [{
       type: 'text',
       text: 'r'.repeat(2000),
@@ -428,7 +446,8 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('falls back to the session address when a forced spill fails', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-failed-save'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-failed-save') })
     appendToolStep(session, 1, 'big', [{ type: 'text', text: 'q'.repeat(2000) }])
     const store = new FakeSpillStore(new Error('no space left'))
     const result = await service(RECOVERY).pruneSessionWithRecovery(session, { address: 'spill', spillStore: store })
@@ -442,14 +461,16 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('falls back to the session address when no spill backend is available', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-no-store'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-no-store') })
     const originalSeq = appendToolStep(session, 1, 'big', [{ type: 'text', text: 'n'.repeat(2000) }])
     const result = await service(RECOVERY).pruneSessionWithRecovery(session, { address: 'spill' })
     expect(result.pruned[0]!.recovery).toMatchObject({ kind: 'session', seq: originalSeq })
   })
 
   it('keeps an image-bearing result unchanged when no address can be produced', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-image-unavailable'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-image-unavailable') })
     const image: ContentBlock = {
       type: 'image',
       attachment: {
@@ -473,7 +494,8 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('previews a concrete replacement message, then applies it once', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-preview-apply'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-preview-apply') })
     const originalSeq = appendToolStep(session, 1, 'big', [{ type: 'text', text: 'p'.repeat(2000) }])
     const original = session.deriveEventMessage(session.eventAt(originalSeq)!) as ToolResultMessage
     const pruner = service(RECOVERY)
@@ -500,7 +522,8 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('keeps a non-text result out of preview instead of pricing it heuristically', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-preview-non-text'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-preview-non-text') })
     const image: ContentBlock = {
       type: 'image',
       attachment: {
@@ -524,7 +547,8 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('marks a deferred spill candidate as not previewable and writes nothing', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-preview-deferred'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-preview-deferred') })
     const originalSeq = appendToolStep(session, 1, 'big', [{ type: 'text', text: 'd'.repeat(2000) }])
     const store = new FakeSpillStore()
     const before = session.snapshotEvents().length
@@ -536,7 +560,8 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('skips preview entries whose seq a summary replacement shadowed', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-preview-shadowed'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-preview-shadowed') })
     const originalSeq = appendToolStep(session, 1, 'big', [{ type: 'text', text: 'm'.repeat(2000) }])
     const pruner = service(RECOVERY)
     const preview = pruner.previewSessionPrune(session)
@@ -555,7 +580,8 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('leaves the result untouched when its recovery notice cannot fit the budget', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-notice-too-large'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-notice-too-large') })
     const originalSeq = appendToolStep(session, 1, 'big', [{ type: 'text', text: 'w'.repeat(2000) }])
     const result = await service(SMALL).pruneSessionWithRecovery(session)
     expect(result.pruned).toHaveLength(0)
@@ -566,7 +592,8 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('writes nothing when the result is below the pruning threshold', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-below-threshold'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-below-threshold') })
     appendToolStep(session, 1, 'small', [{ type: 'text', text: 's'.repeat(100) }])
     const store = new FakeSpillStore()
     const result = await service(RECOVERY).pruneSessionWithRecovery(session, { address: 'spill', spillStore: store })
@@ -575,7 +602,8 @@ describe('ToolResultPruner recovery addresses', () => {
   })
 
   it('writes nothing when the notice cannot fit, even in spill mode', async () => {
-    const session = Session.create(brandString<SessionId>('recovery-notice-too-large-spill'))
+    const ctx = serviceContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('recovery-notice-too-large-spill') })
     const originalSeq = appendToolStep(session, 1, 'big', [{ type: 'text', text: 'v'.repeat(2000) }])
     const store = new FakeSpillStore()
     const result = await service(SMALL).pruneSessionWithRecovery(session, { address: 'spill', spillStore: store })

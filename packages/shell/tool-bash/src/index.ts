@@ -1,10 +1,15 @@
 /**
  * Model-facing Consumer of the `ctx.shell` capability seam. While a job
- * registry is composed, every call registers its process with `ctx.jobs` as
+ * registry is composed, every local call registers its process with `ctx.jobs` as
  * it starts: `run_in_background` returns the id at once, and a foreground call
  * waits on its job until the command finishes or the wait times out, at which
  * point it returns the same id. Without a registry the tool is foreground-only
- * and the executor's deadline kills the command.
+ * and the executor's deadline kills the command. A call that targets a
+ * non-local execution environment runs there through `./environment.ts`: in the
+ * foreground until the command exits or times out, or, with
+ * `run_in_background`, as a job bound to the target the call named. The
+ * sandbox policy resolved here, or the mode an escalation approved here,
+ * travels with the run and that machine enforces it.
  *
  * TODO(permissions): deployment policy belongs in `tools/pre-execute` and
  * sandboxing executors; see docs/architecture.md § Where new behavior goes.
@@ -17,12 +22,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { isAbsolute, sep } from 'node:path'
 import { defineTool, TOOL_ABORTED, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
-import type { GenericCallView, TerminalCallView, ToolDefinition, ToolExecution, ToolResult, ToolResultView } from '@deepseek-ai/dsh-tools'
+import type { GenericCallView, TerminalCallView, ToolDefinition, ToolEnvironmentTarget, ToolExecution, ToolResult, ToolResultView } from '@deepseek-ai/dsh-tools'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
-import type { JobId, JobRegistry, JobView } from '@deepseek-ai/dsh-jobs'
+import type { JobId, JobRegistry, JobSpec, JobView } from '@deepseek-ai/dsh-jobs'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-shell-env'
-import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
+import type { EscalationEnvironment, SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { ESCALATION_TARGETS, approveEscalation, sandboxPermissionsDescription, validateEscalationArgs } from '@deepseek-ai/dsh-sandbox'
 import { subprocessSpawnFailure } from '@deepseek-ai/dsh-subprocess'
 import type { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
@@ -31,6 +36,7 @@ import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } 
 import { processJob, processOutcome, processSources, ringDelta } from './background.ts'
 import type { ProcessJobHooks } from './background.ts'
 import { parseExitStatus, renderJobRead, renderPromoted, renderResult } from './render.ts'
+import { environmentBashRunners, withEscalationHint } from './environment.ts'
 
 export const name = 'tool-bash'
 export const inject = ['tools', 'shell', 'systemPrompt', 'shellEnv', 'workingDirectory']
@@ -89,6 +95,25 @@ function leadingSleepSeconds(command: string): number | undefined {
   return unit === 'm' ? value * 60 : unit === 'h' ? value * 3600 : value
 }
 
+/**
+ * Reject a leading foreground `sleep` long enough to hold the turn instead of
+ * handing control back while waiting.
+ * @param args - the call's command, background flag, and timeout deadline.
+ */
+function rejectLeadingForegroundSleep(
+  args: { command: string; run_in_background?: boolean; timeoutMs?: number },
+): void {
+  // A foreground sleep holds the turn for its whole duration; the same wait
+  // belongs to a background job, which yields the turn and reports back.
+  const sleepSeconds = args.run_in_background === true ? undefined : leadingSleepSeconds(args.command)
+  // A deadline shorter than the sleep already bounds the wait, so it is not holding the turn.
+  const boundedByDeadline = args.timeoutMs !== undefined && args.timeoutMs < (sleepSeconds ?? 0) * 1000
+  if (sleepSeconds !== undefined && sleepSeconds >= LEADING_SLEEP_LIMIT_SECONDS && !boundedByDeadline) {
+    throw new Error(`blocked: a leading sleep of ${String(sleepSeconds)} seconds holds the turn. `
+      + 'Start the command with `run_in_background: true` and continue with other work; its completion reaches you as a notice.')
+  }
+}
+
 /** Which optional argument groups the registered schema advertises in this composition. */
 interface AdvertisedArgs {
   /** `sandbox_permissions` and `justification`; advertised only with a sandboxing executor. */
@@ -117,7 +142,8 @@ function rejectUnadvertisedArgs(
   }
 }
 
-function validateBashArgs(args: BashToolArgs, effectiveMode: SandboxMode | undefined, advertised: AdvertisedArgs): void {
+/** Check the value constraints of the arguments every call carries, local or in an environment. */
+function validateCommandArgs(args: BashToolArgs): void {
   if (args.command.trim().length === 0) {
     throw new ToolArgsError(['invalid command: expected a non-empty string'])
   }
@@ -127,6 +153,10 @@ function validateBashArgs(args: BashToolArgs, effectiveMode: SandboxMode | undef
   if (args.timeoutMs !== undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) {
     throw new ToolArgsError([`invalid timeoutMs: expected a positive number, got ${JSON.stringify(args.timeoutMs)}`])
   }
+}
+
+function validateBashArgs(args: BashToolArgs, effectiveMode: SandboxMode | undefined, advertised: AdvertisedArgs): void {
+  validateCommandArgs(args)
   rejectUnadvertisedArgs(args, advertised)
   if (args.sandbox_permissions !== undefined && args.sandbox_permissions === effectiveMode) return
   const justification = args.sandbox_permissions === undefined && args.justification?.trim() === ''
@@ -246,6 +276,27 @@ function launchFailure(error: unknown, signal: AbortSignal): unknown {
   return signal.aborted && error === signal.reason ? error : subprocessSpawnFailure(error, 'bash')
 }
 
+/** The failure of a background call in a composition without a job registry. */
+const BACKGROUND_UNAVAILABLE = 'background jobs unavailable: load @deepseek-ai/dsh-jobs and @deepseek-ai/dsh-tool-jobs'
+
+/**
+ * The registration fields of a call's job, local or in an environment: the command as its label, the call that created
+ * it, the calling agent's Session as its owner, and its completion notification mode.
+ */
+function jobIdentity(
+  args: BashToolArgs, exec: ToolExecution,
+): Pick<JobSpec, 'kind' | 'label' | 'toolCall' | 'owner' | 'notify'> {
+  return {
+    kind: 'bash',
+    label: args.command,
+    toolCall: { callId: exec.callId, rootCallId: exec.rootCallId },
+    ...exec.agent ? { owner: exec.agent.id } : {},
+    // A call that fired work off does not want its turn reopened; a
+    // foreground call promoted on timeout is work the caller was waiting on.
+    notify: args.notify ?? (args.run_in_background === true ? 'quiet' : 'wake'),
+  }
+}
+
 /** A registered command: its id, the process once the starter spawned it, and the reason an outside kill gave. */
 interface StartedJob {
   readonly id: JobId
@@ -292,10 +343,11 @@ export function apply(ctx: Context, config: Config = {}): void {
     justification: string,
     exec: ToolExecution,
     standingPolicy: SandboxExecutionPolicy | undefined,
+    environment?: EscalationEnvironment,
   ): Promise<SandboxMode> => {
     const effectiveMode = (standingPolicy as SandboxExecutionPolicy).mode
     return approveEscalation(
-      { requestedMode: mode, justification, effectiveMode, subject: 'command' },
+      { requestedMode: mode, justification, effectiveMode, subject: 'command', ...environment === undefined ? {} : { environment } },
       {
         approver: ctx.get('approval'),
         agent: exec.agent,
@@ -315,9 +367,59 @@ export function apply(ctx: Context, config: Config = {}): void {
   })
 
   /**
-   * One registration of the `bash` tool. With a registry, every call
-   * registers its process as a job at its start; without one the tool is
-   * foreground-only and the executor's deadline kills the command.
+   * Run a call that targets a non-local environment, with no local sandbox. A
+   * foreground call takes the executor's resolved timeout and output cap; a
+   * background call takes the output cap, no timeout, and the target this call
+   * names, so a later host switch leaves the job where it started. The standing
+   * `ctx.sandboxPolicy`, or the mode an escalation granted, travels with the
+   * call, so the target machine enforces that policy itself, or refuses a
+   * command it cannot confine. An escalation is approved on this host before
+   * anything reaches that machine, and its prompt names the environment.
+   */
+  const environmentBash = environmentBashRunners(ctx, escalationModes)
+  const executeInEnvironment = async (
+    args: BashToolArgs, exec: ToolExecution, target: ToolEnvironmentTarget, jobs: JobRegistry | undefined,
+  ) => {
+    const standingPolicy = resolveSandboxPolicy(exec)
+    validateBashArgs(args, standingPolicy?.mode, { escalation: escalationModes.length > 0, background: backgroundEnabled })
+    rejectLeadingForegroundSleep(args)
+    const approvedMode = args.sandbox_permissions !== undefined && args.justification !== undefined
+      ? await approveBashEscalation(
+        args.sandbox_permissions, args.justification, exec, standingPolicy,
+        await environmentBash.escalationEnvironment(target, exec.signal),
+      )
+      : undefined
+    const resolved = approvedMode === undefined
+      ? standingPolicy
+      : { ...(standingPolicy as SandboxExecutionPolicy), mode: approvedMode }
+    if (args.run_in_background === true) {
+      if (jobs === undefined) throw new ToolContextUnavailableError(BACKGROUND_UNAVAILABLE)
+      // The caller owns cancellation until ctx.jobs commits detached ownership.
+      if (exec.signal.aborted) throw toolAborted()
+      const { stdoutMaxBytes } = ctx.shell.resolve({ command: args.command, onExpiry: 'none' })
+      const job = environmentBash.start(target, {
+        command: args.command, workdir: args.workdir, maxBytes: stdoutMaxBytes, sandboxPolicy: resolved,
+      })
+      return { kind: 'background' as const, jobId: jobs.start({ ...jobIdentity(args, exec), run: job.run }), cwd: job.cwd }
+    }
+    const spec = ctx.shell.resolve({ command: args.command, ...args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {} })
+    try {
+      const request = {
+        command: args.command, workdir: args.workdir, timeoutMs: spec.timeoutMs, maxBytes: spec.stdoutMaxBytes,
+        sandboxPolicy: resolved,
+      }
+      return await environmentBash.run(target, exec.signal, request)
+    } catch (error) {
+      if (exec.signal.aborted) throw toolAborted()
+      throw withEscalationHint(error, escalationModes)
+    }
+  }
+
+  /**
+   * One registration of the `bash` tool. With a registry, every local call
+   * registers its process as a job at its start, and an environment background call
+   * registers its run; without one the tool is foreground-only and the
+   * executor's deadline kills the command.
    */
   const bashTool = (jobs: JobRegistry | undefined): ToolDefinition => {
     const background = jobs !== undefined
@@ -328,13 +430,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       let stopped: string | undefined
       let hooks: ProcessJobHooks | undefined
       const id = registry.start({
-        kind: 'bash',
-        label: args.command,
-        toolCall: { callId: exec.callId, rootCallId: exec.rootCallId },
-        ...exec.agent ? { owner: exec.agent.id } : {},
-        // A call that fired work off does not want its turn reopened; a
-        // foreground call promoted on timeout is work the caller was waiting on.
-        notify: args.notify ?? (args.run_in_background === true ? 'quiet' : 'wake'),
+        ...jobIdentity(args, exec),
         output: processSources(() => proc),
         run: () => {
           const job = processJob(
@@ -532,37 +628,37 @@ export function apply(ctx: Context, config: Config = {}): void {
                     denied: { type: 'boolean', required: true },
                     enforcement: { type: 'string' },
                     runnerFailed: { type: 'boolean' },
+                    remote: { type: 'boolean' },
                   },
                 },
               },
             },
           ],
         },
-        render: (args, value) => [{
-          type: 'text',
-          text: value.kind === 'background'
-            ? (args.notify ?? 'quiet') === 'wake'
-              ? `started background job ${value.jobId}. Its completion will reopen your turn — do not poll it; job_output reads what it has produced so far.`
-              : `started background job ${value.jobId}. It will not reopen your turn — do not wait for it; job_output reads what it has produced so far.`
-            : value.kind === 'promoted'
-              ? renderPromoted(value)
-              : renderResult(value as { kind: 'foreground' } & ShellRunResult, escalationModes),
-        }],
+        render: (args, value) => {
+          if (value.kind === 'background') {
+            return [{
+              type: 'text',
+              text: (args.notify ?? 'quiet') === 'wake'
+                ? `started background job ${value.jobId}. Its completion will reopen your turn — do not poll it; job_output reads what it has produced so far.`
+                : `started background job ${value.jobId}. It will not reopen your turn — do not wait for it; job_output reads what it has produced so far.`,
+            }]
+          }
+          if (value.kind === 'promoted') return [{ type: 'text', text: renderPromoted(value) }]
+          return [{
+            type: 'text',
+            text: renderResult(value as { kind: 'foreground' } & ShellRunResult, escalationModes),
+          }]
+        },
         presentationMeta: (_args, value) => ({ cwd: value.cwd }),
       },
+      environment: 'bound',
       async execute(args: BashToolArgs, exec) {
+        if (exec.environment !== undefined) return executeInEnvironment(args, exec, exec.environment, jobs)
         // Description is display metadata; workdir defaults to the caller's session.
         const standingPolicy = resolveSandboxPolicy(exec)
         validateBashArgs(args, standingPolicy?.mode, { escalation: escalationModes.length > 0, background: backgroundEnabled })
-        // A foreground sleep holds the turn for its whole duration; the same wait
-        // belongs to a background job, which yields the turn and reports back.
-        const sleepSeconds = args.run_in_background === true ? undefined : leadingSleepSeconds(args.command)
-        // A deadline shorter than the sleep already bounds the wait, so it is not holding the turn.
-        const boundedByDeadline = args.timeoutMs !== undefined && args.timeoutMs < (sleepSeconds ?? 0) * 1000
-        if (sleepSeconds !== undefined && sleepSeconds >= LEADING_SLEEP_LIMIT_SECONDS && !boundedByDeadline) {
-          throw new Error(`blocked: a leading sleep of ${String(sleepSeconds)} seconds holds the turn. `
-            + 'Start the command with `run_in_background: true` and continue with other work; its completion reaches you as a notice.')
-        }
+        rejectLeadingForegroundSleep(args)
         const approvedMode = args.sandbox_permissions !== undefined && args.justification !== undefined
           ? await approveBashEscalation(args.sandbox_permissions, args.justification, exec, standingPolicy)
           : undefined
@@ -580,9 +676,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           ...policy !== undefined ? { sandboxPolicy: policy } : {},
         }
         if (args.run_in_background === true) {
-          if (jobs === undefined) {
-            throw new ToolContextUnavailableError('background jobs unavailable: load @deepseek-ai/dsh-jobs and @deepseek-ai/dsh-tool-jobs')
-          }
+          if (jobs === undefined) throw new ToolContextUnavailableError(BACKGROUND_UNAVAILABLE)
           // The caller owns cancellation until ctx.jobs commits detached ownership.
           if (exec.signal.aborted) throw toolAborted()
           const spec = ctx.shell.resolve({ ...request, onExpiry: 'none' })

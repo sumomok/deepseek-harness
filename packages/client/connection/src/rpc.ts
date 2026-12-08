@@ -194,7 +194,11 @@ export interface ConnectionFetchRoute {
   readonly path: string
   /** Methods this route owns. Other methods continue through normal shared-channel dispatch. */
   readonly methods: readonly ConnectionFetchMethod[]
-  /** Buffered requests obey the configured JSON cap; streaming requests arrive with backpressure and no aggregate cap. */
+  /**
+   * Buffered requests obey the configured JSON cap; streaming requests arrive
+   * with backpressure and no aggregate cap. GET and HEAD requests never carry
+   * a request body in either mode.
+   */
   readonly requestBody: ConnectionRequestBodyMode
   /**
    * Handle one request from an owner Peer after the physical carrier has

@@ -261,6 +261,28 @@ function isENOENT(error: unknown): boolean {
 }
 
 /**
+ * Select the numerically highest canonical generation of one encoding in a Session directory.
+ * @param dir - the Session directory.
+ * @param names - entry names inside the directory.
+ * @param compression - the encoding whose generation filenames count.
+ * @returns the generation path and version, or `undefined` when none exists.
+ */
+function latestGeneration(
+  dir: string,
+  names: readonly string[],
+  compression: JsonlCompression,
+): { readonly path: string; readonly version: number } | undefined {
+  let latest: { readonly path: string; readonly version: number } | undefined
+  for (const name of names) {
+    const version = parseGenerationLogFilename(name, compression)
+    if (version !== undefined && (latest === undefined || version > latest.version)) {
+      latest = { path: join(dir, name), version }
+    }
+  }
+  return latest
+}
+
+/**
  * Run `task` over `items` through the backend's shared listing limiter and
  * settle every call. Callers consume the outcomes in input order, so the first
  * failure they report matches a sequential loop whatever the completion order.
@@ -1472,15 +1494,17 @@ export class JsonlSessionPersistence extends SessionPersistence {
    * traversal after the directories of the projects before it.
    * @param task - per-directory operation; must not wait on the listing limiter.
    * @param signal - optional cancellation for directory listings.
+   * @param knownProjectDirs - optional pre-listed project directories from root initialization.
    * @returns per-directory results in traversal order.
    */
   private async mapSessionDirectories<R>(
     task: (dir: string) => Promise<R>,
     signal?: AbortSignal,
+    knownProjectDirs?: readonly string[],
   ): Promise<R[]> {
     const limit = this.listLimit
     // The root read counts against the same bound as every other listing read.
-    const projectDirs = await limit(() => this.listProjectDirs(signal))
+    const projectDirs = knownProjectDirs ?? await limit(() => this.listProjectDirs(signal))
     const projects = await settleLimited(limit, projectDirs, project => this.listSessionDirs(project, signal))
     const dirs: string[] = []
     let projectFailure: PromiseRejectedResult | undefined
@@ -1524,9 +1548,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
     revisions: Array<readonly [string, string]>
   }> {
     signal?.throwIfAborted()
-    await this.ensureRootEncoding()
-    signal?.throwIfAborted()
-    const generations = await this.listGenerations(signal)
+    const generations = await this.listCheckedGenerations(signal)
     const previous = this.listedHeaders
     const listed = new Map<string, ListedHeader>()
     const headers = await settleLimited(this.listLimit, generations, async (selected) => {
@@ -1945,34 +1967,14 @@ export class JsonlSessionPersistence extends SessionPersistence {
     }
   }
 
-  /** Select the numerically highest canonical generation in one Session directory. */
-  private async resolveGenerationInDirectory(
+  /** Reject an opposite-encoding generation in `dir` and return the selected generation, if any. */
+  private selectGeneration(
     dir: string,
-    signal?: AbortSignal,
-  ): Promise<ResolvedJsonlGeneration | undefined> {
-    signal?.throwIfAborted()
-    let entries: Dirent[]
-    try {
-      entries = await readdir(dir, { withFileTypes: true })
-    } catch (error: unknown) {
-      if (isENOENT(error)) return undefined
-      throw error
-    }
-    signal?.throwIfAborted()
-    const generations: Array<{ readonly path: string; readonly version: number }> = []
-    const opposite: string[] = []
-    for (const entry of entries) {
-      const version = parseGenerationLogFilename(entry.name, this.compression)
-      if (version !== undefined) {
-        generations.push({ path: join(dir, entry.name), version })
-        continue
-      }
-      if (parseGenerationLogFilename(entry.name, this.oppositeCompression()) !== undefined) {
-        opposite.push(join(dir, entry.name))
-      }
-    }
-    if (opposite.length > 0) throw this.encodingMismatch(opposite[0] as string)
-    const latest = generations.sort((left, right) => right.version - left.version)[0]
+    names: readonly string[],
+  ): ResolvedJsonlGeneration | undefined {
+    const incompatible = latestGeneration(dir, names, this.oppositeCompression())
+    if (incompatible !== undefined) throw this.encodingMismatch(incompatible.path)
+    const latest = latestGeneration(dir, names, this.compression)
     if (latest === undefined) return undefined
     return {
       sourcePath: latest.path,
@@ -1982,6 +1984,14 @@ export class JsonlSessionPersistence extends SessionPersistence {
         generationLogFilename(sessionFormatCatalog.currentVersion, this.compression),
       ),
     }
+  }
+
+  /** Select the numerically highest canonical generation in one Session directory. */
+  private async resolveGenerationInDirectory(
+    dir: string,
+    signal?: AbortSignal,
+  ): Promise<ResolvedJsonlGeneration | undefined> {
+    return this.selectGeneration(dir, await this.entryNames(dir, signal))
   }
 
   /** Find the unique authoritative generation for an id across project directories. */
@@ -2080,18 +2090,23 @@ export class JsonlSessionPersistence extends SessionPersistence {
     }
   }
 
-  /** The human-readable project directories under the configured root. */
-  private async listProjectDirs(signal?: AbortSignal): Promise<string[]> {
+  /** Direct entries of the configured root; an absent root has none. */
+  private async readRootEntries(): Promise<Dirent[]> {
     try {
-      signal?.throwIfAborted()
-      const entries = await readdir(this.root, { withFileTypes: true })
-      signal?.throwIfAborted()
-      return entries.filter(e => e.isDirectory()).map(e => join(this.root, e.name))
-    } catch (error) {
+      return await readdir(this.root, { withFileTypes: true })
+    } catch (error: unknown) {
       // Only an absent root means no sessions; rethrow every other I/O failure.
       if (isENOENT(error)) return []
       throw error
     }
+  }
+
+  /** The human-readable project directories under the configured root. */
+  private async listProjectDirs(signal?: AbortSignal): Promise<string[]> {
+    signal?.throwIfAborted()
+    const entries = await this.readRootEntries()
+    signal?.throwIfAborted()
+    return entries.filter(e => e.isDirectory()).map(e => join(this.root, e.name))
   }
 
   /** List session-owned directories and reject the obsolete flat-file layout. */
@@ -2111,26 +2126,73 @@ export class JsonlSessionPersistence extends SessionPersistence {
    * backend's first operation; relocation recovery never rejects.
    */
   private ensureRootEncoding(): Promise<void> {
-    this.rootEncodingCheck ??= this.initializeRoot()
-    return this.rootEncodingCheck
+    return this.rootEncodingCheck ?? this.startRootInitialization().checked
   }
 
-  private async initializeRoot(): Promise<void> {
+  /**
+   * Start the one root initialization pass. Its single root traversal settles
+   * crashed relocations, discards pre-intent remainders, checks encoding, and
+   * returns the selected generations so a cold listing reuses that walk.
+   * @returns the check promise and the selected generations.
+   */
+  private startRootInitialization(): {
+    readonly checked: Promise<void>
+    readonly generations: Promise<ResolvedJsonlGeneration[]>
+  } {
+    const generations = this.initializeRoot()
+    this.rootEncodingCheck = generations.then(() => {})
+    return { checked: this.rootEncodingCheck, generations }
+  }
+
+  private async initializeRoot(): Promise<ResolvedJsonlGeneration[]> {
     const warn = (message: string): void => {
       this.ctx.logger.warn(`${name}: ${message}`)
     }
-    await this.relocation.sweep(this.root, this.compression, warn)
-    await this.relocation.discardRemainders(this.root, await this.checkRootEncoding(), warn)
+    let rootEntries = await this.listLimit(() => this.readRootEntries())
+    let rootNames = rootEntries.map(entry => entry.name)
+    if (await this.relocation.sweep(this.root, this.compression, warn, rootNames)) {
+      rootEntries = await this.listLimit(() => this.readRootEntries())
+      rootNames = rootEntries.map(entry => entry.name)
+    }
+    const projectDirs = rootEntries
+      .filter(entry => entry.isDirectory())
+      .map(entry => join(this.root, entry.name))
+    const scanned = await this.mapSessionDirectories(async (dir) => {
+      const names = await this.entryNames(dir)
+      return {
+        directory: { dir, names } satisfies JsonlSessionDirectory,
+        generation: this.selectGeneration(dir, names),
+      }
+    }, undefined, projectDirs)
+    await this.relocation.discardRemainders(
+      this.root,
+      scanned.map(item => item.directory),
+      warn,
+      rootNames,
+    )
+    return scanned
+      .map(item => item.generation)
+      .filter(generation => generation !== undefined)
   }
 
-  /** Reject a root holding the other encoding's generations, and return every session directory with its entry names. */
-  private async checkRootEncoding(): Promise<JsonlSessionDirectory[]> {
-    return this.mapSessionDirectories(async (dir) => {
-      const names = await this.entryNames(dir)
-      const incompatible = this.oppositeGeneration(dir, names)
-      if (incompatible !== undefined) throw this.encodingMismatch(incompatible)
-      return { dir, names }
-    })
+  /**
+   * Select every Session directory's generation once the root encoding check
+   * passes. A listing that starts the check returns the check's traversal,
+   * which ignores `signal`; later listings traverse again, so no result
+   * predates its listing's pending-Session snapshot.
+   * @param signal - optional cancellation.
+   * @returns the selected generations in traversal order.
+   */
+  private async listCheckedGenerations(signal?: AbortSignal): Promise<ResolvedJsonlGeneration[]> {
+    if (this.rootEncodingCheck !== undefined) {
+      await this.rootEncodingCheck
+      signal?.throwIfAborted()
+      return await this.listGenerations(signal)
+    }
+    const { checked, generations } = this.startRootInitialization()
+    await checked
+    signal?.throwIfAborted()
+    return await generations
   }
 
   private async rejectLegacyFlatArtifact(
@@ -2155,28 +2217,21 @@ export class JsonlSessionPersistence extends SessionPersistence {
 
   /** Return the highest canonical generation encoded with the other configured suffix. */
   private async findOppositeGenerationInDirectory(dir: string): Promise<string | undefined> {
-    return this.oppositeGeneration(dir, await this.entryNames(dir))
+    return latestGeneration(dir, await this.entryNames(dir), this.oppositeCompression())?.path
   }
 
   /** Entry names of one directory; an absent directory has none. */
-  private async entryNames(dir: string): Promise<string[]> {
+  private async entryNames(dir: string, signal?: AbortSignal): Promise<string[]> {
+    signal?.throwIfAborted()
+    let names: string[]
     try {
-      return await readdir(dir)
+      names = await readdir(dir)
     } catch (error: unknown) {
       if (isENOENT(error)) return []
       throw error
     }
-  }
-
-  /** The highest generation among `names` encoded with the other configured suffix, as a path in `dir`. */
-  private oppositeGeneration(dir: string, names: readonly string[]): string | undefined {
-    const generations: Array<{ readonly name: string; readonly version: number }> = []
-    for (const name of names) {
-      const version = parseGenerationLogFilename(name, this.oppositeCompression())
-      if (version !== undefined) generations.push({ name, version })
-    }
-    const latest = generations.sort((left, right) => right.version - left.version)[0]
-    return latest === undefined ? undefined : join(dir, latest.name)
+    signal?.throwIfAborted()
+    return names
   }
 
   private oppositeCompression(): JsonlCompression {

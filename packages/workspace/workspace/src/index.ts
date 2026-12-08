@@ -9,6 +9,8 @@ import { randomUUID } from 'node:crypto'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { mkdir, stat } from 'node:fs/promises'
 import { Context, Service } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import pLimit, { type LimitFunction } from 'p-limit'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { DomainGlobal, KvTable } from '@deepseek-ai/dsh-storage-domain'
@@ -80,6 +82,30 @@ export class WorkspaceArchivedSessionPinError extends Error {
   constructor(readonly sessionId: SessionId) {
     super(`cannot pin session '${sessionId}': the session is archived`)
     this.name = 'WorkspaceArchivedSessionPinError'
+  }
+}
+
+/** One active member that refused {@link WorkspaceRegistry.archiveAllSessions}. */
+export interface ActiveWorkspaceSession {
+  readonly sessionId: SessionId
+  /** Activity the `workspace/session-activity` providers reported, in listener order. */
+  readonly activity: readonly SessionActivity[]
+}
+
+/**
+ * An archiveAllSessions request found at least one member that a
+ * `workspace/session-activity` listener reported active. Nothing was written;
+ * `sessions` lists every active member with what must stop first.
+ */
+export class WorkspaceActiveSessionsError extends Error {
+  /**
+   * @param workspaceId - The Workspace whose Sessions were requested.
+   * @param sessions - Every active member, in Workspace order.
+   */
+  constructor(readonly workspaceId: WorkspaceId, readonly sessions: readonly ActiveWorkspaceSession[]) {
+    super(`cannot archive the sessions of workspace '${workspaceId}': `
+      + `${String(sessions.length)} session(s) are active (${sessions.map(entry => entry.sessionId).join(', ')})`)
+    this.name = 'WorkspaceActiveSessionsError'
   }
 }
 
@@ -168,10 +194,51 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** Default maximum Session cwd resolutions in flight while indexing headers. */
+const DEFAULT_INDEX_CONCURRENCY = 4
+
+/** Workspace registry deployment policy. */
+export interface Config {
+  /**
+   * Maximum Session cwd resolutions (`realpath` and `stat`) in flight while the
+   * registry indexes Session headers. Defaults to 4.
+   */
+  readonly indexConcurrency?: number
+}
+
 interface BootstrapGroup {
   readonly path: string
   readonly headers: SessionHeader[]
   readonly newestAt: number
+}
+
+/** How a header's cwd enters the header index. */
+type SessionCwd =
+  | { readonly status: 'directory'; readonly path: string }
+  | { readonly status: 'invalid'; readonly reason: string; readonly missing: boolean }
+
+/** The index entry of a header without a cwd. */
+const NO_CWD: SessionCwd = { status: 'invalid', reason: 'header has no cwd', missing: false }
+
+/**
+ * Canonicalize one Session cwd. Resolution never rejects: a fully qualified
+ * cwd that fails with `ENOENT` is `missing`, which keeps an existing account.
+ */
+async function resolveSessionCwd(cwd: string): Promise<SessionCwd> {
+  try {
+    const path = await realpathNormalize(cwd)
+    if (!(await stat(path)).isDirectory()) {
+      return { status: 'invalid', reason: `cwd '${cwd}' is not a directory`, missing: false }
+    }
+    return { status: 'directory', path }
+  } catch (error) {
+    return {
+      status: 'invalid',
+      reason: `cwd '${cwd}' does not resolve`,
+      missing: fullyQualifiedWorkspacePath(cwd)
+        && error instanceof Error && 'code' in error && error.code === 'ENOENT',
+    }
+  }
 }
 
 const sameIds = (left: readonly WorkspaceId[], right: readonly WorkspaceId[]): boolean =>
@@ -191,9 +258,15 @@ const compareHeaders = (left: SessionHeader, right: SessionHeader): number =>
 export class WorkspaceRegistry extends Service {
   static inject = ['storageDomain', 'sessionPersistence']
 
+  static Config: z<Config, Required<Config>> = z.object({
+    indexConcurrency: z.natural().min(1).default(DEFAULT_INDEX_CONCURRENCY),
+  })
+
   private table?: KvTable<WorkspaceId, WorkspaceRecord>
   private global?: DomainGlobal<WorkspaceDomainState>
   private state?: WorkspaceDomainState
+  /** Bounds Session cwd resolutions across concurrent header indexing. */
+  private readonly indexLimit: LimitFunction
   private readonly entities = new Map<WorkspaceId, WorkspaceEntity>()
   private readonly headers = new Map<SessionId, SessionHeader>()
   private readonly sessionPaths = new Map<SessionId, string>()
@@ -225,8 +298,13 @@ export class WorkspaceRegistry extends Service {
     enqueue: operation => this.enqueueOperation(operation),
   }
 
-  constructor(ctx: Context) {
+  /**
+   * @param ctx - the owning plugin context.
+   * @param config - header indexing deployment policy.
+   */
+  constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'workspaceRegistry')
+    this.indexLimit = pLimit(WorkspaceRegistry.Config(config).indexConcurrency)
   }
 
   /** Open the domain, re-resolve stored paths, finish bootstrap when required, and rebuild the ordered cache. */
@@ -423,11 +501,47 @@ export class WorkspaceRegistry extends Service {
         pinnedSessionIds: state.pinnedSessionIds.filter(id => id !== sessionId),
       })
       if (options.stopActivity === true) await this.stopSessionActivity(sessionId)
-      try {
-        await this.ctx.parallel('workspace/session-archived', { sessionId })
-      } catch (error) {
-        this.ctx.logger.warn('Session archived, but archive follow-up admission failed: %s', error)
+      await this.admitArchiveFollowUp(sessionId)
+    })
+  }
+
+  /**
+   * Archive every unarchived Session the Workspace accounts, in one durable
+   * write that also drops those Sessions' pins. Archived members, the Workspace
+   * itself, and every accounting slot stay as they are, so each Session can be
+   * unarchived individually back to its position. The
+   * `workspace/session-activity` waterfall is asked once per candidate; when
+   * any candidate is active the call rejects with
+   * {@link WorkspaceActiveSessionsError} and writes nothing. A later Workspace
+   * deletion leaves the archive set unchanged.
+   * @param workspaceId - The Workspace whose Sessions are archived.
+   * @returns the newly archived Session ids in Workspace order (empty when none
+   *   remained), or `undefined` when no Workspace has that id.
+   */
+  archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[] | undefined> {
+    return this.enqueueOperation(async () => {
+      const entity = this.entities.get(workspaceId)
+      if (entity === undefined) return undefined
+      const archived = new Set(this.requireState().archivedSessionIds)
+      const candidates = entity.sessionIds.filter(id => !archived.has(id))
+      if (candidates.length === 0) return []
+      const active: ActiveWorkspaceSession[] = []
+      for (const sessionId of candidates) {
+        const activity = await this.ctx.waterfall(
+          'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
+        )
+        if (activity.length > 0) active.push({ sessionId, activity })
       }
+      if (active.length > 0) throw new WorkspaceActiveSessionsError(workspaceId, active)
+      const state = this.requireState()
+      const added = new Set(candidates)
+      await this.setState({
+        ...state,
+        archivedSessionIds: [...state.archivedSessionIds, ...candidates],
+        pinnedSessionIds: state.pinnedSessionIds.filter(id => !added.has(id)),
+      })
+      await Promise.all(candidates.map(sessionId => this.admitArchiveFollowUp(sessionId)))
+      return candidates
     })
   }
 
@@ -522,6 +636,15 @@ export class WorkspaceRegistry extends Service {
     if (this.headers.has(id)) return true
     await this.indexHeaders(await this.listStoredHeaders())
     return this.headers.has(id)
+  }
+
+  /** Dispatch `workspace/session-archived` for a newly archived Session; a listener failure is logged without undoing archival. */
+  private async admitArchiveFollowUp(sessionId: SessionId): Promise<void> {
+    try {
+      await this.ctx.parallel('workspace/session-archived', { sessionId })
+    } catch (error) {
+      this.ctx.logger.warn('Session archived, but archive follow-up admission failed: %s', error)
+    }
   }
 
   /** Request every provider's stop; a failing provider is logged, never a reason to keep the session visible. */
@@ -1010,48 +1133,46 @@ export class WorkspaceRegistry extends Service {
     await this.indexHeaders(headers)
   }
 
+  /**
+   * Index headers in order. Each distinct cwd resolves once per call, so the
+   * index observes one filesystem state per directory; nothing is retained
+   * after the call.
+   */
   private async indexHeaders(headers: readonly SessionHeader[]): Promise<void> {
-    for (const header of headers) await this.indexHeader(header)
+    const resolutions = new Map<string, Promise<SessionCwd>>()
+    const resolutionOf = (cwd: string): Promise<SessionCwd> => {
+      let resolution = resolutions.get(cwd)
+      if (resolution === undefined) {
+        resolution = this.indexLimit(() => resolveSessionCwd(cwd))
+        resolutions.set(cwd, resolution)
+      }
+      return resolution
+    }
+    const indexed = await Promise.all(headers.map(async header =>
+      [header, header.cwd === undefined ? NO_CWD : await resolutionOf(header.cwd)] as const))
+    for (const [header, cwd] of indexed) this.indexHeader(header, cwd)
   }
 
   /**
-   * Index one header and resolve its cwd. While a relocation of the session
+   * Index one header with its resolved cwd. While a relocation of the session
    * waits for its queued move, only that event's header is indexed: any other
    * header was listed before the event, because after startup every indexing
    * call runs in a mutation-queue slot and the move runs after the slot the
-   * event landed in. The path outcome is recorded only while the index still
-   * holds this header: a relocation that replaces it during the file-system
-   * reads keeps its own entry.
+   * event landed in.
    */
-  private async indexHeader(header: SessionHeader): Promise<void> {
+  private indexHeader(header: SessionHeader, cwd: SessionCwd): void {
     const pending = this.relocations.get(header.id)
     if (pending !== undefined && pending !== header) return
     this.headers.set(header.id, header)
     this.sessionPaths.delete(header.id)
     this.missingSessionPaths.delete(header.id)
-    if (header.cwd === undefined) {
-      this.invalidSessionPaths.set(header.id, 'header has no cwd')
+    if (cwd.status === 'directory') {
+      this.sessionPaths.set(header.id, cwd.path)
+      this.invalidSessionPaths.delete(header.id)
       return
     }
-    let path: string | undefined
-    let invalid: string | undefined
-    let missing = false
-    try {
-      path = await realpathNormalize(header.cwd)
-      if (!(await stat(path)).isDirectory()) invalid = `cwd '${header.cwd}' is not a directory`
-    } catch (error) {
-      missing = fullyQualifiedWorkspacePath(header.cwd)
-        && error instanceof Error && 'code' in error && error.code === 'ENOENT'
-      invalid = `cwd '${header.cwd}' does not resolve`
-    }
-    if (this.headers.get(header.id) !== header) return
-    if (invalid === undefined) {
-      this.sessionPaths.set(header.id, path as string)
-      this.invalidSessionPaths.delete(header.id)
-    } else {
-      if (missing) this.missingSessionPaths.add(header.id)
-      this.invalidSessionPaths.set(header.id, invalid)
-    }
+    if (cwd.missing) this.missingSessionPaths.add(header.id)
+    this.invalidSessionPaths.set(header.id, cwd.reason)
   }
 
   /**
@@ -1081,8 +1202,9 @@ export class WorkspaceRegistry extends Service {
   private async moveRelocatedSession(header: SessionHeader): Promise<void> {
     // The superseding event's own queued move runs after this one.
     if (this.relocations.get(header.id) !== header) return
-    await this.indexHeader(header)
+    const cwd = header.cwd === undefined ? NO_CWD : await this.indexLimit(() => resolveSessionCwd(header.cwd as string))
     if (this.relocations.get(header.id) !== header) return
+    this.indexHeader(header, cwd)
     this.relocations.delete(header.id)
     const path = this.sessionPaths.get(header.id)
     if (path === undefined) {

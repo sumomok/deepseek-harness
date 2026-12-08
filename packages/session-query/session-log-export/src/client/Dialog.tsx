@@ -1,10 +1,11 @@
 /** Root overlay showing one Session export at a time in initiation order. */
+import { useCallback } from 'react'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Button, Modal, fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { SessionLogDownloadState } from './controller.ts'
+import type { SessionLogDownloadEntry, SessionLogDownloadState, SessionLogDownloadStatus } from './controller.ts'
 import css from './Dialog.module.css'
 import { NS } from './locales.ts'
 import type { SessionExportProgress } from './progress.ts'
@@ -21,6 +22,29 @@ export type SessionLogDownloadDialogProps =
   PropsRuntime<'shell.overlay'>
   & PropsLocale<typeof NS>
   & InjectFace<SessionLogDownloadDialogInjected>
+
+function dialogTitle(status: SessionLogDownloadStatus, t: SessionLogDownloadDialogProps['t']): string {
+  switch (status) {
+    case 'downloading': return t('dialog.preparingTitle')
+    case 'success': return t('dialog.successTitle')
+    case 'error': return t('dialog.errorTitle')
+  }
+}
+
+function dialogDescription(entry: SessionLogDownloadEntry, t: SessionLogDownloadDialogProps['t']): string {
+  switch (entry.status) {
+    case 'downloading':
+      // Preparing is only true until the Host answers; after that the archive is
+      // on its way and the received-byte count is moving.
+      return entry.progress.receivedBytes > 0
+        ? t('dialog.transferringDescription')
+        : t('dialog.preparingDescription')
+    case 'success':
+      return t('dialog.successDescription')
+    case 'error':
+      return entry.error || t('dialog.commandFailed')
+  }
+}
 
 /**
  * Bar and received size for one export, determinate once the Host announces
@@ -55,6 +79,44 @@ function SessionExportProgressBar({ progress, t }: {
 }
 
 /**
+ * Show one Session export, with its dismissal or cancellation bound to the session that started it.
+ * @param props - the exporting session, its copy, progress state, and the owner dismissal and cancellation.
+ * @returns the export modal.
+ */
+function DownloadDialog({
+  sessionId, title, description, downloading, status, progress, dismiss, cancel, t,
+}: {
+  readonly sessionId: SessionId
+  readonly title: string
+  readonly description: string
+  readonly downloading: boolean
+  readonly status: SessionLogDownloadStatus
+  readonly progress: SessionExportProgress
+  readonly dismiss: SessionLogDownloadDialogInjected['dismiss']
+  readonly cancel: SessionLogDownloadDialogInjected['cancel']
+  readonly t: SessionLogDownloadDialogProps['t']
+}) {
+  const close = useCallback((): void => { dismiss(sessionId) }, [dismiss, sessionId])
+  const primaryAction = useCallback((): void => {
+    if (downloading) cancel(sessionId)
+    else dismiss(sessionId)
+  }, [cancel, dismiss, downloading, sessionId])
+  const action = downloading ? t('dialog.cancel') : t('dialog.close')
+  return (
+    <Modal
+      open
+      onClose={close}
+      title={title}
+      description={description}
+      closeLabel={t('dialog.close')}
+      footer={<Button variant="primary" onClick={primaryAction}>{action}</Button>}
+    >
+      {status !== 'error' && <SessionExportProgressBar progress={progress} t={t} />}
+    </Modal>
+  )
+}
+
+/**
  * Show the earliest open export independently of the displayed conversation.
  * @param props - root runtime, bound controller state, dismissal, cancellation, and localized copy.
  * @returns one modal, or null when all exports are dismissed.
@@ -69,36 +131,22 @@ export function SessionLogDownloadDialog({
   if (pending === undefined) return null
   const [id, entry] = pending
   const sessionId = id as SessionId
-  const { status } = entry
+  const { status, progress } = entry
   const downloading = status === 'downloading'
-  const progress = entry.progress
-  const title = downloading
-    ? t('dialog.preparingTitle')
-    : status === 'success' ? t('dialog.successTitle') : t('dialog.errorTitle')
-  // Preparing is only true until the Host answers; after that the archive is
-  // on its way and the received-byte count is moving.
-  const inFlight = progress.receivedBytes > 0
-    ? t('dialog.transferringDescription')
-    : t('dialog.preparingDescription')
-  const description = `${t('dialog.session', { sessionId })} ${downloading
-    ? inFlight
-    : status === 'success' ? t('dialog.successDescription') : entry.error || t('dialog.commandFailed')}`
-  const action = downloading ? t('dialog.cancel') : t('dialog.close')
+  const title = dialogTitle(status, t)
+  const description = `${t('dialog.session', { sessionId })} ${dialogDescription(entry, t)}`
 
   return (
-    <Modal
-      open
-      onClose={() => { dismiss(sessionId) }}
+    <DownloadDialog
+      sessionId={sessionId}
       title={title}
       description={description}
-      closeLabel={t('dialog.close')}
-      footer={(
-        <Button variant="primary" onClick={() => { if (downloading) cancel(sessionId); else dismiss(sessionId) }}>
-          {action}
-        </Button>
-      )}
-    >
-      {status !== 'error' && <SessionExportProgressBar progress={progress} t={t} />}
-    </Modal>
+      downloading={downloading}
+      status={status}
+      progress={progress}
+      dismiss={dismiss}
+      cancel={cancel}
+      t={t}
+    />
   )
 }

@@ -36,7 +36,7 @@ With the default settings you get four behaviors: automatic condensation as the 
 Mount session storage, token measurement, the optional pruner, this backend, and optionally the on-demand command:
 
 ```yaml
-- name: '@deepseek-ai/dsh-session'
+- name: '@deepseek-ai/dsh-session-store'
 - name: '@deepseek-ai/dsh-session-projection'
 - name: '@deepseek-ai/dsh-token-meter'
 - name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
@@ -238,7 +238,9 @@ The summarizer receives the logged system head and selected conversation with th
 ```markdown
 You are now acting as a compaction engine for this AI coding assistant. Condense the conversation ABOVE into a structured checkpoint that lets another model resume the work with no loss of essential context.
 
-Output the Markdown structure below, in order. Use terse bullets and "(none)" for empty sections; never drop a section.
+First write an <analysis> block: walk the conversation in order and note every user instruction, correction, decision, and open thread, then check the draft below against it. The <analysis> block is discarded and never reaches the next model, so nothing you want kept may live there alone.
+
+Then output the Markdown structure below, in order. Use terse bullets and "(none)" for empty sections; never drop a section.
 
 ## Primary Request and Intent
 - [the user's original and evolving goals; quote verbatim where the exact wording matters]
@@ -252,6 +254,9 @@ Output the Markdown structure below, in order. Use terse bullets and "(none)" fo
 ## Errors and Fixes
 - [error: how it was resolved, plus any related user feedback]
 
+## All User Messages
+- [every message the user wrote, in order, condensed to one line each but never merged or skipped; quote any instruction, constraint, correction, or preference word for word]
+
 ## Pending Jobs
 - [explicitly requested work not yet completed]
 
@@ -264,16 +269,12 @@ Output the Markdown structure below, in order. Use terse bullets and "(none)" fo
 ## Critical Context
 - [decisions and their rationale, constraints, user preferences, open questions, data needed to continue]
 
-## Rules and Conventions
-- [every rule, convention, checklist, or decision standard the user and assistant agreed on, quoted word for word, each with the scope it governs]
-
 Rules:
 - Write concise prose in the primary language of user messages, including headings. Preserve exact paths, commands, errors, identifiers, numbers, signatures, and syntax.
 - Capture user feedback and explicit instructions faithfully, especially corrections.
 - Do NOT mention this summarization request or that the context was compacted.
-- Output only the checkpoint text: do not call any tool or take any other action.
+- Output only the analysis block and the checkpoint text: do not call any tool or take any other action.
 - Reconcile Pending Jobs, Current Work, Next Step, and Critical Context with the latest messages: remove completed or duplicated items; use "(none)" when awaiting the user.
-- Copy every agreed rule into Rules and Conventions word for word. Never replace a rule with the file or line where it also lives, and never paraphrase it: the reader has no way to tell a paraphrase from the rule the user actually agreed to.
 - If the conversation already contains a <compacted-summary> block, it is a PRIOR checkpoint. Do not copy it forward verbatim: preserve still-true facts, drop stale ones, and merge newer information into a single consolidated summary under the same structure.
 ```
 
