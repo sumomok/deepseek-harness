@@ -353,11 +353,14 @@ export function cloudRoots(input: {
  */
 export function tempRoots(input: { platform: NodeJS.Platform; env: NodeJS.ProcessEnv; tmpdir: string }): string[] {
   const { platform, env, tmpdir } = input
-  const roots = platform === 'darwin'
-    ? [tmpdir, '/tmp', '/private/tmp', '/private/var/folders']
-    : platform === 'win32'
-      ? [env['TEMP'] ?? '', env['TMP'] ?? '', tmpdir]
-      : [tmpdir, '/tmp', '/var/tmp']
+  let roots: string[]
+  if (platform === 'darwin') {
+    roots = [tmpdir, '/tmp', '/private/tmp', '/private/var/folders']
+  } else if (platform === 'win32') {
+    roots = [env['TEMP'] ?? '', env['TMP'] ?? '', tmpdir]
+  } else {
+    roots = [tmpdir, '/tmp', '/var/tmp']
+  }
   return [...new Set(roots.map(root => root.trim()).filter(root => root.length > 0))]
 }
 

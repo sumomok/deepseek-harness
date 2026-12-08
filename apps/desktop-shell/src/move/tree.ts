@@ -260,7 +260,11 @@ export interface PrintEntry {
  */
 export function printOf(entries: readonly PrintEntry[]): string {
   const hash = createHash('sha256')
-  const sorted = [...entries].sort((a, b) => a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0)
+  const sorted = [...entries].sort((a, b) => {
+    if (a.rel < b.rel) return -1
+    if (a.rel > b.rel) return 1
+    return 0
+  })
   for (const entry of sorted) {
     hash.update(`${entry.rel}\0${String(entry.size)}\0${String(entry.mtimeNs)}\0${String(entry.ctimeNs)}\0${String(entry.ino)}\n`)
   }

@@ -522,6 +522,17 @@ function unlinkIfPresent(path: string): void {
 }
 
 /**
+ * Classify a trimmed marker value against this move's expected identifier.
+ * @param value - trimmed marker text, or `undefined` when absent.
+ * @param expected - identifier owned by this move.
+ * @returns `'none'`, `'ours'`, or `'other'`.
+ */
+function classifyMarker(value: string | undefined, expected: string): 'none' | 'ours' | 'other' {
+  if (value === undefined) return 'none'
+  return value === expected ? 'ours' : 'other'
+}
+
+/**
  * What is at one directory of the move.
  * @param fs - the directory operations.
  * @param path - the directory.
@@ -535,11 +546,11 @@ function dirFacts(fs: MoveFs, path: string, journal: MoveJournal): DirFacts {
   const state = fs.readText(join(path, MOVE_STATE_FILENAME))?.trim()
   return {
     exists: true,
-    dataId: id === undefined ? 'none' : id === journal.dataId ? 'ours' : 'other',
+    dataId: classifyMarker(id, journal.dataId),
     movedId: fs.readText(join(path, MOVED_ID_FILENAME)) !== undefined,
     retired: fs.readText(join(path, RETIRED_FILENAME)) !== undefined,
     generation: parseGeneration(fs.readText(join(path, GENERATION_FILENAME))),
-    state: state === undefined ? 'none' : state === journal.moveId ? 'ours' : 'other',
+    state: classifyMarker(state, journal.moveId),
     empty: meaningfulNames(fs.readdir(path)).length === 0,
   }
 }
@@ -1093,7 +1104,10 @@ function finish(dir: string, journal: MoveJournal, outcome: MoveResult['outcome'
   const { fs } = effects
   const now = effects.now()
   const renamed = journal.unusedCopy !== undefined && facts.unusedCopy?.exists === true ? journal.unusedCopy : undefined
-  const unused = outcome === 'failed' ? journal.retiredInPlace ? journal.target : renamed : undefined
+  let unused: string | undefined
+  if (outcome === 'failed') {
+    unused = journal.retiredInPlace ? journal.target : renamed
+  }
   const abandoned = outcome === 'failed' && journal.targetAbandoned && unused === undefined ? journal.target : undefined
   let kept: string | undefined
   if (outcome === 'moved' && journal.keepOriginal && !journal.sameVolume) {

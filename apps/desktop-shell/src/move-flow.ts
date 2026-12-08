@@ -138,9 +138,12 @@ async function askAfterLostLock(
   log(`[desktop] data move: stopped: the move lock is not this move's: ${detail}\n`)
   const journal = readJournal(request.dir)
   if (journal === undefined) return { kind: 'quit' }
-  const way: LostLockWay | undefined = ABANDONABLE_PHASES.has(journal.phase)
-    ? { kind: 'abandon' }
-    : WITHDRAWABLE_PHASES.has(journal.phase) ? { kind: 'roll-back', copy: rollBackCopyOf(journal, NODE_MOVE_FS) } : undefined
+  let way: LostLockWay | undefined
+  if (ABANDONABLE_PHASES.has(journal.phase)) {
+    way = { kind: 'abandon' }
+  } else if (WITHDRAWABLE_PHASES.has(journal.phase)) {
+    way = { kind: 'roll-back', copy: rollBackCopyOf(journal, NODE_MOVE_FS) }
+  }
   if (way === undefined) return { kind: 'quit' }
   // Read again: the worker's message names only where, and a lock that reads as this move's now could not be read then.
   const now = await checkOwnLock(lockExpectedNow(NODE_MOVE_FS, journal), request.lockSelf, deps.lockProbes)

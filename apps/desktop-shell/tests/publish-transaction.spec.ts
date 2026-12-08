@@ -71,7 +71,11 @@ async function fixture(): Promise<Fixture> {
       throw new Error(`unexpected Git command ${args.join(' ')}`)
     },
     fetch: async (input) => {
-      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+      let href: string
+      if (typeof input === 'string') href = input
+      else if (input instanceof URL) href = input.href
+      else href = input.url
+      const url = new URL(href)
       const path = join(remote, decodeURIComponent(url.pathname.replace(/^\/feed\//u, '')))
       return new Response(await readFile(path, 'utf8'))
     },
@@ -101,7 +105,15 @@ async function fixture(): Promise<Fixture> {
     const notesPath = join(dist, 'notes.md')
     await writeFile(manifestPath, JSON.stringify(manifest))
     await writeFile(notesPath, 'Release notes\n')
-    return { dist, manifest, argv: ['--release-manifest', manifestPath, '--notes', notesPath, '--channel', platforms.length === 2 ? 'all' : platforms[0] === 'darwin' ? 'mac' : 'win', '--no-tag', '--no-prune'] }
+    let channel: string
+    if (platforms.length === 2) channel = 'all'
+    else if (platforms[0] === 'darwin') channel = 'mac'
+    else channel = 'win'
+    return {
+      dist,
+      manifest,
+      argv: ['--release-manifest', manifestPath, '--notes', notesPath, '--channel', channel, '--no-tag', '--no-prune'],
+    }
   }
   return { root, remote, commands, options, build }
 }

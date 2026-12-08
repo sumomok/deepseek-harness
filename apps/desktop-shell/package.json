@@ -9,7 +9,7 @@
     "lib"
   ],
   "scripts": {
-    "build:ts": "tsc -b",
+    "build:ts": "tsc-compat -b",
     "gen-icons": "node scripts/gen-desktop-icons.mjs",
     "render-smoke": "electron scripts/render-smoke.mjs",
     "package": "tsx scripts/package.ts"

@@ -42,8 +42,13 @@ function localDay(date: Date): string {
  */
 export function keptFolderName(locale: NameLocale, kind: KeptFolderKind, date: Date, attempt: number): string {
   const day = localDay(date)
-  const base = locale === 'zh'
-    ? `DSH-Data（${kind === 'unused' ? '未使用的副本' : '原来的数据'} ${day}）`
-    : `DSH-Data (${kind === 'unused' ? 'unused copy' : 'original data'} ${day})`
+  let base: string
+  if (locale === 'zh') {
+    const label = kind === 'unused' ? '未使用的副本' : '原来的数据'
+    base = `DSH-Data（${label} ${day}）`
+  } else {
+    const label = kind === 'unused' ? 'unused copy' : 'original data'
+    base = `DSH-Data (${label} ${day})`
+  }
   return attempt <= 1 ? base : `${base} (${String(attempt)})`
 }

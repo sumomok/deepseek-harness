@@ -1222,9 +1222,12 @@ function describeLiveRead(read: LiveRead): string {
     case 'present': {
       const feed = read.feed
       const build = feed.identity === undefined ? '' : `, build ${String(feed.identity.dshRelease.buildSequence)}`
-      const minimum = feed.minimumBuildSequence === undefined
-        ? feed.minimumVersion === undefined ? '' : `, minimumVersion ${feed.minimumVersion}`
-        : `, minimumBuildSequence ${String(feed.minimumBuildSequence)}`
+      let minimum = ''
+      if (feed.minimumBuildSequence !== undefined) {
+        minimum = `, minimumBuildSequence ${String(feed.minimumBuildSequence)}`
+      } else if (feed.minimumVersion !== undefined) {
+        minimum = `, minimumVersion ${feed.minimumVersion}`
+      }
       return `${feed.version}${build}${minimum}`
     }
   }
@@ -1323,6 +1326,9 @@ function parseCli(argv: string[]): Cli {
     }
     minimumBuildSequence = parsed
   }
+  let prune: Cli['prune'] = 'report'
+  if (values['no-prune']) prune = 'skip'
+  else if (values.prune) prune = 'apply'
   return {
     releaseManifest: values['release-manifest'],
     notes: values.notes,
@@ -1331,7 +1337,7 @@ function parseCli(argv: string[]): Cli {
     minimumVersion: values['minimum-version'],
     minimumBuildSequence,
     republish: values.republish,
-    prune: values['no-prune'] ? 'skip' : values.prune ? 'apply' : 'report',
+    prune,
     tag: !values['no-tag'],
     dryRun: values['dry-run'],
   }
@@ -1916,12 +1922,9 @@ async function applyReleaseTag(
     console.log(`publish: pushed ${plan.tag} to origin`)
     return 'tagged'
   } catch (error) {
-    const fetching = plan.action === 'fetch-existing'
-    const manual = fetching
-      ? `git fetch origin tag ${plan.tag}`
-      : created
-        ? `git push origin ${plan.tag}`
-        : `git tag -a ${plan.tag} -F ${notesPath} && git push origin ${plan.tag}`
+    let manual = `git tag -a ${plan.tag} -F ${notesPath} && git push origin ${plan.tag}`
+    if (plan.action === 'fetch-existing') manual = `git fetch origin tag ${plan.tag}`
+    else if (created) manual = `git push origin ${plan.tag}`
     console.log(`publish: the feed is published — ${describeIdentity(identity)} is serving; only the release tag failed: ${firstLine(error)}`)
     console.log(`publish: finish the tag by hand: ${manual}`)
     console.log('publish: do NOT rebuild or re-upload the artifacts — the feed already serves these bytes, and the file names are immutable.')
@@ -2168,7 +2171,9 @@ async function readReleaseHistory(ctx: PublishContext): Promise<ReleaseHistory> 
       if (name === `${prefix}.json`) identities.push(identity)
       else {
         const manifest = parseReleaseManifest(parsed)
-        const platform = name === `${prefix}-darwin.inventory.json` ? 'darwin' : name === `${prefix}-win32.inventory.json` ? 'win32' : undefined
+        let platform: ReleasePlatform | undefined
+        if (name === `${prefix}-darwin.inventory.json`) platform = 'darwin'
+        else if (name === `${prefix}-win32.inventory.json`) platform = 'win32'
         if (platform === undefined || manifest.platforms[platform].artifacts.length === 0
           || FEED_CHANNELS.some(channel => channel.platform !== platform && manifest.platforms[channel.platform].artifacts.length > 0)) {
           throw refuse(name, 'record identity or platform differs from its file name')

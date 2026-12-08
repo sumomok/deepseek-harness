@@ -97,7 +97,7 @@ describe('desktop client title check', () => {
 
 describe('the builds after the repository build', () => {
   it('bundle the desktop-app package first, then build the shell', () => {
-    expect(DESKTOP_BUILD_STEPS.map(step => step.name)).toEqual(['desktop-app bundle', 'desktop tsc'])
+    expect(DESKTOP_BUILD_STEPS.map(step => step.name)).toEqual(['desktop-app bundle', 'desktop build:ts'])
     expect(DESKTOP_BUILD_STEPS[0]?.args).toEqual(DESKTOP_APP_BUNDLE_ARGS)
     expect(DESKTOP_APP_BUNDLE_ARGS).toEqual(['--filter', '@deepseek-ai/dsh-desktop-app', 'run', 'bundle'])
   })

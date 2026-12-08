@@ -105,7 +105,10 @@ export function watchAccountLogin(origin: string, host: AccountLoginHost): () =>
       })
       socket.on('message', (data) => {
         try {
-          const bytes = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data)
+          let bytes: Buffer
+          if (Array.isArray(data)) bytes = Buffer.concat(data)
+          else if (Buffer.isBuffer(data)) bytes = data
+          else bytes = Buffer.from(data)
           const frame = parseRemoteStreamServerMessage(bytes.toString('utf8'))
           if (frame.streamId !== streamId) throw new Error('desktop account: unexpected stream')
           if (frame.type !== 'item') {

@@ -278,7 +278,12 @@ export async function resumeDownload(target: ResumableTarget, options: ResumeOpt
       // Where in the artifact this answer's body begins: a 200 is the whole
       // file, and a 206 is trusted for nothing its `Content-Range` does not
       // say.
-      const start = response.status === 200 ? 0 : range === null ? undefined : Number(range[1])
+      let start: number | undefined
+      if (response.status === 200) {
+        start = 0
+      } else if (range !== null) {
+        start = Number(range[1])
+      }
       // Two starts can be used: the offset this transfer stopped at, which
       // continues the `.part` file, and zero, which replaces it. A body from
       // anywhere else is a fragment of the artifact. Writing it from zero would

@@ -206,7 +206,10 @@ let answersRead = 0
 
 const realFetch = globalThis.fetch
 vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-  const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  let href: string
+  if (typeof input === 'string') href = input
+  else if (input instanceof URL) href = input.href
+  else href = input.url
   const path = new URL(href).pathname
   if (init?.method === 'POST') posted.push(path)
   const response = await realFetch(input, init)

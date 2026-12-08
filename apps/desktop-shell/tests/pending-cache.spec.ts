@@ -325,5 +325,9 @@ describe('the sweep after an install', () => {
 
 /** The order the sweep removes entries in: directory order, with the record last. */
 function sortRecordLast(left: string, right: string): number {
-  return Number(left === 'update-info.json') - Number(right === 'update-info.json') || (left < right ? -1 : left > right ? 1 : 0)
+  const byRecord = Number(left === 'update-info.json') - Number(right === 'update-info.json')
+  if (byRecord !== 0) return byRecord
+  if (left < right) return -1
+  if (left > right) return 1
+  return 0
 }

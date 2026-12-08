@@ -99,9 +99,11 @@ vi.mock('electron', () => ({
     getName: (): string => 'DSH Desktop',
     getAppPath: (): string => fixture.appPath,
     // The executable sits in a signed bundle, which is what lets macOS install in place.
-    getPath: (name: string): string => name === 'exe'
-      ? join(fixture.home, 'DSH Desktop.app', 'Contents', 'MacOS', 'DSH Desktop')
-      : name === 'userData' ? fixture.userData : join(fixture.home, name),
+    getPath: (name: string): string => {
+      if (name === 'exe') return join(fixture.home, 'DSH Desktop.app', 'Contents', 'MacOS', 'DSH Desktop')
+      if (name === 'userData') return fixture.userData
+      return join(fixture.home, name)
+    },
     getLocale: (): string => 'zh-CN',
     on: (event: string, listener: (event: { defaultPrevented: boolean }) => void): void => {
       if (event === 'before-quit') fixture.beforeQuit.push(() => { listener({ defaultPrevented: false }) })

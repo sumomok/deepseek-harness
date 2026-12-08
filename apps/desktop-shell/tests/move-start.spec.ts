@@ -76,7 +76,10 @@ async function setup(snapshot: TerminalSnapshot = SNAPSHOT, isAlive = (): boolea
     snapshotTerminal: async () => snapshot,
     readTerminal: async () => ({ kind: 'unset' }),
     lock: {
-      startTimeOf: async pid => pid === process.pid ? 'Mon Sep 28 09:00:00 2026' : isAlive() ? 'Mon Sep 28 08:00:00 2026' : undefined,
+      startTimeOf: async (pid) => {
+        if (pid === process.pid) return 'Mon Sep 28 09:00:00 2026'
+        return isAlive() ? 'Mon Sep 28 08:00:00 2026' : undefined
+      },
       now: () => request.now,
     },
   }

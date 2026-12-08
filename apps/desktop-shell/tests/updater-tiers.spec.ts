@@ -757,12 +757,16 @@ describe('a build that cannot install where it stands', () => {
       if (signature === 'thrown probe') {
         signatureProbe.mockImplementation(() => { throw new Error('codesign could not start') })
       } else {
+        let stderr = 'Authority=DSH Desktop Signing\n'
+        if (signature === 'ad-hoc') {
+          stderr = 'Authority=DSH Desktop Signing\nSignature=adhoc\nSealed Resources version=2\n'
+        } else if (signature === 'no authority') {
+          stderr = 'TeamIdentifier=EXAMPLE\nSealed Resources version=2\n'
+        }
         signatureProbe.mockReturnValue({
           status: signature === 'failed display' ? 1 : 0,
           stdout: '',
-          stderr: signature === 'ad-hoc'
-            ? 'Authority=DSH Desktop Signing\nSignature=adhoc\nSealed Resources version=2\n'
-            : signature === 'no authority' ? 'TeamIdentifier=EXAMPLE\nSealed Resources version=2\n' : 'Authority=DSH Desktop Signing\n',
+          stderr,
         })
       }
       serveFeed()

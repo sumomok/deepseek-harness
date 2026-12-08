@@ -250,7 +250,9 @@ export const WITHDRAWN_WEB_BUNDLES: readonly string[] = [
  * fails with `tool "session_search" is already registered`.
  * `@deepseek-ai/dsh-office-frame-forwarding-bundle` renders through upstream
  * Desktop's `@deepseek-ai/dsh-shared-texture` shared-texture renderer, which
- * this shell does not carry.
+ * this shell does not carry. `@deepseek-ai/dsh-session-auto-resume` marks and
+ * restarts interrupted Sessions alongside upstream's recovery card, duplicating
+ * `@haoran/dsh-crash-resume`.
  *
  * The Loader and the plugin manager resolve a bundle name from the
  * installation before the profile, so the placeholder is what every lookup
@@ -263,6 +265,7 @@ export const WITHDRAWN_WEB_BUNDLES: readonly string[] = [
 export const PLACEHOLDER_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-experimental-auto-review', '@deepseek-ai/dsh-experimental-inspector-profile',
   '@deepseek-ai/dsh-experimental-session-search', '@deepseek-ai/dsh-office-frame-forwarding-bundle',
+  '@deepseek-ai/dsh-session-auto-resume',
 ]
 
 /**
@@ -1811,7 +1814,10 @@ function retireSeededPermissionRowsIn(profileDir: string, report: SeedReport): v
   for (const what of kept) {
     report.skipped.push(`${PROFILE_PATCH_FILENAME}: ${what} is not the one this shell wrote; left exactly as it is`)
   }
-  recordPermissionPatch(markerPath, marker, cut.length > 0 ? 'removed' : kept.length > 0 ? 'kept' : 'absent', report)
+  let permissionStatus: 'removed' | 'kept' | 'absent' = 'absent'
+  if (cut.length > 0) permissionStatus = 'removed'
+  else if (kept.length > 0) permissionStatus = 'kept'
+  recordPermissionPatch(markerPath, marker, permissionStatus, report)
 }
 
 /**

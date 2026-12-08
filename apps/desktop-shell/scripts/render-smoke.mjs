@@ -213,9 +213,12 @@ async function sessionSite(hangingImage) {
     }
     const hung = path === '/login' && hangingImage !== undefined ? `<img src="${hangingImage}" alt="">` : ''
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-    response.end(path === NESTED.page
-      ? NESTED_PAGE
-      : `<!doctype html><meta charset="utf-8"><title>${signedIn ? 'issues' : 'sign in'}</title><p>${path}${hung}`)
+    if (path === NESTED.page) {
+      response.end(NESTED_PAGE)
+      return
+    }
+    const title = signedIn ? 'issues' : 'sign in'
+    response.end(`<!doctype html><meta charset="utf-8"><title>${title}</title><p>${path}${hung}`)
   })
   await new Promise((resolve, reject) => {
     server.once('error', reject)

@@ -587,7 +587,12 @@ function excludedDirectoriesFrom(section: Record<string, unknown>, marker: Setti
 
   const names: string[] = []
   for (const rule of rules) {
-    const exact = typeof rule === 'string' ? rule : isRecord(rule) && rule['kind'] === 'exact' && typeof rule['pattern'] === 'string' ? rule['pattern'] : undefined
+    let exact: string | undefined
+    if (typeof rule === 'string') {
+      exact = rule
+    } else if (isRecord(rule) && rule['kind'] === 'exact' && typeof rule['pattern'] === 'string') {
+      exact = rule['pattern']
+    }
     if (exact === undefined) {
       marker.dropped.push({ section: 'at-file', key: 'ignoreFiles', value: rule, reason: 'excludedDirectories takes directory names, not patterns' })
       continue

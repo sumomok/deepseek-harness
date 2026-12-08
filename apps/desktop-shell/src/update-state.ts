@@ -140,21 +140,22 @@ export class UpdateState {
    * @returns a fresh snapshot; nothing in it aliases this machine's own fields.
    */
   snapshot(): UpdateSnapshot {
-    return {
+    const result: UpdateSnapshot = {
       phase: this.phase,
       currentVersion: this.currentVersion,
-      ...this.currentBuild === undefined ? {} : { currentBuild: this.currentBuild },
-      ...this.latestVersion === undefined ? {} : { latestVersion: this.latestVersion },
-      ...this.latestBuild === undefined ? {} : { latestBuild: this.latestBuild },
-      ...this.releaseNotes === undefined ? {} : { releaseNotes: this.releaseNotes },
-      ...this.sample === undefined ? {} : {
-        percent: this.sample.percent,
-        transferredBytes: this.sample.transferred,
-        ...this.sample.total > 0 ? { totalBytes: this.sample.total } : {},
-      },
-      ...this.reason === undefined ? {} : { reason: this.reason },
-      ...this.checkedAt === undefined ? {} : { checkedAt: this.checkedAt },
     }
+    if (this.currentBuild !== undefined) result.currentBuild = this.currentBuild
+    if (this.latestVersion !== undefined) result.latestVersion = this.latestVersion
+    if (this.latestBuild !== undefined) result.latestBuild = this.latestBuild
+    if (this.releaseNotes !== undefined) result.releaseNotes = this.releaseNotes
+    if (this.sample !== undefined) {
+      result.percent = this.sample.percent
+      result.transferredBytes = this.sample.transferred
+      if (this.sample.total > 0) result.totalBytes = this.sample.total
+    }
+    if (this.reason !== undefined) result.reason = this.reason
+    if (this.checkedAt !== undefined) result.checkedAt = this.checkedAt
+    return result
   }
 
   /** Whether an installed update is waiting for the click that applies it. */

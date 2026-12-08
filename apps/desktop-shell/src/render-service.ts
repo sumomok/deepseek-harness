@@ -1042,6 +1042,15 @@ export class RenderTrace {
   report(outcome: RenderOutcome, deadlineMs: number): RenderReport {
     const now = Date.now()
     const pending = [...this.pending.values()]
+    let mainDocument: RenderReport['mainDocument'] = null
+    if (this.document !== undefined) {
+      mainDocument = {
+        url: boundedText(this.document.url, REPORT_URL_BYTES),
+        status: this.document.status >= MIN_HTTP_STATUS ? this.document.status : null,
+        redirected: this.documentRedirected,
+        title: this.documentTitle === undefined ? null : boundedText(this.documentTitle, REPORT_URL_BYTES),
+      }
+    }
     return {
       version: REPORT_VERSION,
       outcome,
@@ -1049,14 +1058,7 @@ export class RenderTrace {
       elapsedMs: now - this.acceptedAt,
       deadlineMs,
       requestedUrl: boundedText(this.requestedUrl, REPORT_URL_BYTES),
-      mainDocument: this.document === undefined
-        ? null
-        : {
-          url: boundedText(this.document.url, REPORT_URL_BYTES),
-          status: this.document.status >= MIN_HTTP_STATUS ? this.document.status : null,
-          redirected: this.documentRedirected,
-          title: this.documentTitle === undefined ? null : boundedText(this.documentTitle, REPORT_URL_BYTES),
-        },
+      mainDocument,
       loadEventFired: this.phase !== 'queued' && this.phase !== 'navigating',
       firstPaint: this.painted,
       requests: {

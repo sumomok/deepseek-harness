@@ -30,7 +30,10 @@ async function accountFixture(): Promise<{
     socket.on('close', () => { closed.resolve(undefined) })
     expect(request.headers.cookie).toBe('dsh-auth=test')
     socket.on('message', (data) => {
-      const bytes = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data)
+      let bytes: Buffer
+      if (Array.isArray(data)) bytes = Buffer.concat(data)
+      else if (Buffer.isBuffer(data)) bytes = data
+      else bytes = Buffer.from(data)
       const frame = JSON.parse(bytes.toString('utf8')) as { endpoint?: string; streamId?: string }
       if (frame.endpoint !== 'account/watch' || typeof frame.streamId !== 'string') return
       streamId = frame.streamId

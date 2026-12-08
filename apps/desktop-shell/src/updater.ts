@@ -1463,7 +1463,15 @@ async function checkInPlace(host: UpdateHost, reason: CheckReason): Promise<void
       frozen?.releaseNotes,
       frozen?.identity.dshRelease.buildSequence,
     )
-    host.log(`[updater] check while ${downloading ? 'a transfer is in flight' : verifyingOffer !== undefined ? 'the downloaded update is being verified' : `${buildLabel(frozen?.identity)} waits to be installed`}\n`)
+    let activeReason: string
+    if (downloading) {
+      activeReason = 'a transfer is in flight'
+    } else if (verifyingOffer !== undefined) {
+      activeReason = 'the downloaded update is being verified'
+    } else {
+      activeReason = `${buildLabel(frozen?.identity)} waits to be installed`
+    }
+    host.log(`[updater] check while ${activeReason}\n`)
     return
   }
   state.checkStarted()

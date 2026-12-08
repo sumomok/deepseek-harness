@@ -35,7 +35,7 @@ export interface DesktopBuildStep {
  */
 export const DESKTOP_BUILD_STEPS: readonly DesktopBuildStep[] = [
   { name: 'desktop-app bundle', args: DESKTOP_APP_BUNDLE_ARGS },
-  { name: 'desktop tsc', args: ['--filter', '@deepseek-ai/dsh-desktop-shell', 'run', 'build:ts'] },
+  { name: 'desktop build:ts', args: ['--filter', '@deepseek-ai/dsh-desktop-shell', 'run', 'build:ts'] },
 ]
 
 /**

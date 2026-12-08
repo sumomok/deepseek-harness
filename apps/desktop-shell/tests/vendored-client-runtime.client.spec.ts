@@ -58,6 +58,7 @@ import type {
 import { orderByModuleGraph } from '@deepseek-ai/dsh-client-modules'
 import { getStaticModules } from '../../../packages/client/web/tests/source-static-modules.client.ts'
 import { SlotTestRuntime, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
+import { REACT_TEST_PROVIDER_REGISTRATION } from '../../../packages/test-support/client-runtime/src/assembly/react-test-provider.ts'
 import * as uiDockkit from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import * as uiPrimitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import * as uiSlots from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -207,6 +208,7 @@ function moduleSystem(rows: readonly BuiltinRow[]): ClientModuleSystem {
     boot: graph,
     staticModules: [
       ...getStaticModules(),
+      ...Object.entries(REACT_TEST_PROVIDER_REGISTRATION.provides ?? {}).map(([id, factory]) => ({ id, factory })),
       { id: '@deepseek-ai/dsh-client-ui-slots', factory: () => uiSlots },
       { id: '@deepseek-ai/dsh-client-ui-primitives', factory: () => uiPrimitives },
       { id: '@deepseek-ai/dsh-client-ui-dockkit', factory: () => uiDockkit },

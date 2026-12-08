@@ -306,9 +306,12 @@ export async function stopServerTree(input: ServerTreeStop): Promise<TreeCheck> 
   const pid = input.pid
   const unhandled = input.unhandled
   const listed = pid !== undefined || unhandled !== undefined ? await input.probes.list() : []
-  const recorded = pid !== undefined
-    ? descendantsOf(pid, listed)
-    : unhandled === undefined ? [] : unhandledServerTrees(listed, unhandled)
+  let recorded: ProcessEntry[] = []
+  if (pid !== undefined) {
+    recorded = descendantsOf(pid, listed)
+  } else if (unhandled !== undefined) {
+    recorded = unhandledServerTrees(listed, unhandled)
+  }
   await input.stop()
   await input.sweep()
   if (pid !== undefined && !recorded.some(entry => entry.pid === pid)) {

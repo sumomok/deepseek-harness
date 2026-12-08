@@ -310,7 +310,11 @@ export function pinProfileStores(spec: StorePinSpec): StorePinReport {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') report.skipped.push(`${root}: ${String(error)}`)
     return report
   }
-  entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  entries.sort((a, b) => {
+    if (a.name < b.name) return -1
+    if (a.name > b.name) return 1
+    return 0
+  })
   for (const entry of entries) {
     // `node_modules` beside the profiles is the shared flat fallback, not a profile.
     if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name.startsWith('.')) continue

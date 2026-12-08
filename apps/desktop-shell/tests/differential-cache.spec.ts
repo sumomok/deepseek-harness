@@ -258,7 +258,11 @@ describe('the blockmap a baseline needs', () => {
     const bytes = gzipSync(JSON.stringify({ version: '2', files: [] }))
     const urls: string[] = []
     const fetch = vi.fn(async (url: string | URL | Request) => {
-      urls.push(url instanceof URL ? url.href : typeof url === 'string' ? url : url.url)
+      let href: string
+      if (url instanceof URL) href = url.href
+      else if (typeof url === 'string') href = url
+      else href = url.url
+      urls.push(href)
       return new Response(bytes, { status: 200 })
     })
     const input = prepareInput(directory)

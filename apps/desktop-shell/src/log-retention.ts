@@ -150,7 +150,13 @@ export function pruneCrashDumps(dir: string, keep: number): string | undefined {
       return { ...entry, mtimeMs: 0 }
     }
   })
-  dated.sort((left, right) => right.mtimeMs - left.mtimeMs || (left.rel < right.rel ? 1 : left.rel > right.rel ? -1 : 0))
+  dated.sort((left, right) => {
+    const byTime = right.mtimeMs - left.mtimeMs
+    if (byTime !== 0) return byTime
+    if (left.rel < right.rel) return 1
+    if (left.rel > right.rel) return -1
+    return 0
+  })
   const removed: string[] = []
   const failed: string[] = []
   for (const entry of dated.slice(keep)) {

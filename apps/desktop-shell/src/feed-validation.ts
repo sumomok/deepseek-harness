@@ -64,6 +64,17 @@ const FORBIDDEN_SUBSTRINGS = [
   '\\\\',  // UNC path prefix
 ]
 
+/** Format a forbidden control character visibly for validation diagnostics. */
+function displayForbiddenChar(char: string): string {
+  switch (char) {
+    case '\n': return '\\n'
+    case '\r': return '\\r'
+    case '\t': return '\\t'
+    case '\0': return '\\0'
+    default: return char
+  }
+}
+
 /**
  * Validate a version string from an update feed.
  *
@@ -98,8 +109,7 @@ export function validateFeedVersion(version: unknown): string {
   // Check for forbidden characters
   for (const char of FORBIDDEN_CHARS) {
     if (version.includes(char)) {
-      const display = char === '\n' ? '\\n' : char === '\r' ? '\\r' : char === '\t' ? '\\t' : char === '\0' ? '\\0' : char
-      throw new Error(`更新源的 version 字段包含非法字符:${display}`)
+      throw new Error(`更新源的 version 字段包含非法字符:${displayForbiddenChar(char)}`)
     }
   }
 
