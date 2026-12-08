@@ -2090,6 +2090,7 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
   })
 
   it('surfaces non-ENOENT stat failures during listing', async () => {
+    await ctx.sessionPersistence.list()
     const persistence = ctx.sessionPersistence as unknown as {
       listGenerations(): Promise<Array<{ sourcePath: string; sourceVersion: number; currentPath: string }>>
     }

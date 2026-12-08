@@ -278,7 +278,6 @@
   "apps/web/tests/scaffold.ts": {
     "046ccaea15d757d69c8acaf193c645aeebce7053c620069e8e3fdd41cb5afa79": 1,
     "0d1b20b64468ac3d4d481aee03dc5a7e45fb0cbac3ebe1be8136d8bace52ecdf": 1,
-    "3430ce3114eb7e9e0e34cec3de7209169b7be848367d2b7950198ead4e7dc61a": 1,
     "fb4ec6b186d0a335bac09b736b722197ec8fa49bf3a10e7c5cab4e41eccc27d3": 1
   },
   "apps/web/tests/schedule-after.e2e.ts": {
@@ -616,7 +615,6 @@
     "9848f63e0eca131887ec975e9f75f692d116b89bf8ba485b4896d2815c53a3e2": 1
   },
   "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx": {
-    "60322f2a511f75029b4518cb7b1fa54f982495ab4dae41b020b19eb104eac5ca": 1,
     "eb1302dc1942aab1d7b2907a799f41b921a7c43b52f37193cabf0dd1b2dea81a": 1
   },
   "packages/client/ui-chat/src/client/chat/ChatView.tsx": {
@@ -658,9 +656,6 @@
   },
   "packages/client/ui-chat/src/client/conversation-nodes/assistant.ts": {
     "0809042e3190d9605d38610cb0c5c98ce126033e4a1a204f3a9c58b26b9f1371": 1
-  },
-  "packages/client/ui-chat/src/client/conversation-nodes/compaction.ts": {
-    "e2f97a59883533b749c32ed1c452d4afe42f58eef1863a83ccf1cfa36ddcae8d": 1
   },
   "packages/client/ui-chat/src/client/conversation-nodes/message.ts": {
     "7dbb36bc79218d84e6fbb38ddadaa049dfc1c23bb17da8157833b68583929f98": 1,
@@ -2768,10 +2763,6 @@
   "packages/session-query/session-log-export/src/client/CopyToast.tsx": {
     "6ee5d0b4fae1fcbf2b85b1e8ccf28c0d6dc511df0fcba1e17e59e8c80b66d038": 1
   },
-  "packages/session-query/session-log-export/src/client/Dialog.tsx": {
-    "0365818f8245570c6379cd2c81f98e14b0e49eaf353be94b874ed1b40791f10c": 1,
-    "cd90e35158ea7a68b86a3119cf41ff887f7e6b4b984aeb583be281e5a1bc7f92": 1
-  },
   "packages/session-query/session-query/src/tracing.ts": {
     "3f0578b456663f8e5e5ee14e9caa7eaa50244974f5654c0fd1c21c82e6d39fdd": 1
   },
@@ -2905,7 +2896,6 @@
     "4cb8ffcd165f68805e066a4d6d2a3fedfb612864f8b963e18326f7ce35f5b723": 1
   },
   "packages/shell/tool-pwsh/src/index.ts": {
-    "a85b6c234e533203096d553fc6bc790ff5d64f4d5cdd6c63abefc68cc8ede2b5": 1,
     "f5c9775637ce23e0d8efd6c08c120833e056fdd62b051b493822540a0db1aa57": 1
   },
   "packages/shell/tool-pwsh/src/render.ts": {

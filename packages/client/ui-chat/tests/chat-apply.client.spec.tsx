@@ -213,14 +213,18 @@ describe('Chat apply wiring', () => {
     expect(() => b.runtime.factoryOf('conversation.chat.user.content')).toThrow('no definition')
   })
 
-  it('declares the user-actions seat on the shared flow', async () => {
+  it('declares the user-actions seat on the user renderer', async () => {
     const b = await bench()
     onTestFinished(() => b.runtime.dispose())
     b.runtime.renderRoot()
     const view = b.runtime.slots.entries('conversation.view')[0]
     const flow = b.runtime.slots.entries('conversation.chat.flow')[0]
+    const user = b.runtime.slots.entries('conversation.chat.node').find(entry => entry.options.key === 'user')
+    const steering = b.runtime.slots.entries('conversation.chat.node').find(entry => entry.options.key === 'steering')
     expect(b.runtime.slots.spec('conversation.chat.user-actions')).toMatchObject({ kind: 'list', scope: 'session' })
-    expect(flow?.children?.['conversation.chat.user-actions']).toMatchObject({ kind: 'list', scope: 'session' })
+    expect(user?.children?.['conversation.chat.user-actions']).toMatchObject({ kind: 'list', scope: 'session' })
+    expect(steering?.children?.['conversation.chat.user-actions']).toBeUndefined()
+    expect(flow?.children?.['conversation.chat.user-actions']).toBeUndefined()
     expect(view?.children?.['conversation.chat.user-actions']).toBeUndefined()
     await b.chat.dispose()
     expect(b.runtime.slots.spec('conversation.chat.user-actions')).toBeUndefined()

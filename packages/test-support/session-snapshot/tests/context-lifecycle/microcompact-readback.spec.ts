@@ -4,7 +4,9 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { createMessage, createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import type { Session, SessionHeader } from '@deepseek-ai/dsh-session'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
@@ -92,6 +94,7 @@ describe('idle microcompact address readback', () => {
 
   it('leaves a session pointer that the real session_event_read tool resolves', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
@@ -100,7 +103,7 @@ describe('idle microcompact address readback', () => {
     await ctx.plugin(Query)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(ToolSessionQuery)
-    new TokenMeter(ctx)
+    await ctx.plugin(TokenMeter)
     new Microcompact(ctx, {
       enabled: true,
       minIdleSeconds: 0,
@@ -109,7 +112,7 @@ describe('idle microcompact address readback', () => {
       clearAtLeastTokens: 10,
       allowHostOnlyReadback: false,
     })
-    const session = ctx.sessions.create(SessionId('microcompact-readback'), { meta: { createdAt: 1, cwd: '/work' } })
+    const session = await createLiveSession(ctx, { id: SessionId('microcompact-readback'), meta: { createdAt: 1, cwd: '/work' } })
     vi.setSystemTime(1_000)
     appendTurn(session, 1, 0)
     vi.setSystemTime(1_000 + 3_900_000)

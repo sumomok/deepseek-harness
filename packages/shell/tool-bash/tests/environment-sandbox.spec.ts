@@ -360,11 +360,15 @@ function text(result: { content: readonly { type: string; text?: string }[] }): 
 
 /** Wait for a background job to settle and read it the way the model does. */
 async function settledOutput(context: Context, jobId: JobId): Promise<string> {
+  await vi.waitFor(() => {
+    const status = context.jobs.get(jobId).status
+    if (status === 'running' || status === 'stopping') throw new Error(`job ${jobId} is still ${status}`)
+  }, { timeout: 10_000, interval: 10 })
   return text(await executeToolFixture(context, {
     signal: new AbortController().signal,
     callId: brandString<ToolCallId>(`environment-sandbox-job-${++callCounter}`),
     name: 'job_output',
-    arguments: { job_id: jobId, wait: true, timeout_ms: 10_000 },
+    arguments: { job_id: jobId },
   }))
 }
 

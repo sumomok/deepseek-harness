@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import LlmRuntime, { createMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import type { SummarizationInput, SummaryResult } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
@@ -47,8 +48,8 @@ class Engine extends BasicCompactionEngine {
   failFirst = false
 }
 
-function imageConversation(turns = 4): Session {
-  const session = Session.create(SessionId('pricing-reuse'))
+async function imageConversation(ctx: Context, turns = 4): Promise<Session> {
+  const session = await createUnpublishedSession(ctx, { id: SessionId('pricing-reuse') })
   for (let turn = 1; turn <= turns; turn += 1) {
     session.append('turn/start', { turn })
     session.append('user/message', createUserMessage({
@@ -84,13 +85,14 @@ function imageConversation(turns = 4): Session {
   return session
 }
 
-function mount(adapter: PricingAdapter): { ctx: Context; session: Session; compact: Engine } {
+async function mount(adapter: PricingAdapter): Promise<{ ctx: Context; session: Session; compact: Engine }> {
   const ctx = new Context()
-  void new LlmRuntime(ctx)
-  new SessionProjectionRegistry(ctx)
-  void new TokenMeter(ctx)
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(TokenMeter)
   ctx.llm.registerAdapter([MODEL], adapter)
-  const session = imageConversation()
+  const session = await imageConversation(ctx)
   const compact = new Engine(ctx, { headroomTokens: 0, maxTokens: 8192, auto: false, thresholdRatio: 0.8, retainTokens: 350 })
   return { ctx, session, compact }
 }
@@ -102,7 +104,7 @@ function fakeAgent(session: Session): Agent {
 describe('measurement is retaken when pricing changes across awaits', () => {
   it('re-measures after resolveModelInfo changes image pricing', async () => {
     const adapter = new PricingAdapter()
-    const { ctx, session, compact } = mount(adapter)
+    const { ctx, session, compact } = await mount(adapter)
     const measure = vi.spyOn(ctx.tokenMeter, 'measure')
     const originalResolve = adapter.resolveModel.bind(adapter)
     adapter.resolveModel = async (provider: string, model: string) => {
@@ -122,7 +124,7 @@ describe('measurement is retaken when pricing changes across awaits', () => {
 
   it('re-measures in recovery after a summary-error listener changes pricing', async () => {
     const adapter = new PricingAdapter()
-    const { ctx, session, compact } = mount(adapter)
+    const { ctx, session, compact } = await mount(adapter)
     const measure = vi.spyOn(ctx.tokenMeter, 'measure')
     compact.failFirst = true
     ctx.on('compaction/summary-error', () => {

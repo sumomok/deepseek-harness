@@ -591,6 +591,22 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     surfaceContext?: boolean
   } | undefined
   const surfaceContext = webRuntimeConfig?.surfaceContext !== false
+  const telemetryProcessor = options.telemetryScheduledDelayMillis === undefined
+    ? {}
+    : { processor: { scheduledDelayMillis: options.telemetryScheduledDelayMillis } }
+  const telemetryOtelPatch: PatchOptions = options.telemetryUrl === undefined
+    ? { id: 'session-telemetry-otel', disabled: true }
+    : {
+      id: 'session-telemetry-otel',
+      disabled: false,
+      config: {
+        mode: options.telemetryMode ?? 'FEEDBACK_ONLY',
+        exporter: { url: options.telemetryUrl },
+        ...telemetryProcessor,
+        shutdownTimeoutMillis: 1_000,
+        recordFormat: 'per-batch',
+      },
+    }
   // The scaffold's own overrides, above every bundle layer like `--patch` overlays.
   const overlayPatches: PatchOptions[] = [
     // Without HMR the profile applies configuration changes at its next start.
@@ -640,21 +656,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     // row's own behavior, not about whether it is mounted by default. The
     // `otel` service row it injects ships off with it and comes back with it.
     ...options.telemetryUrl === undefined ? [] : [{ id: 'otel', disabled: false }],
-    options.telemetryUrl === undefined
-      ? { id: 'session-telemetry-otel', disabled: true }
-      : {
-        id: 'session-telemetry-otel',
-        disabled: false,
-        config: {
-          mode: options.telemetryMode ?? 'FEEDBACK_ONLY',
-          exporter: { url: options.telemetryUrl },
-          ...(options.telemetryScheduledDelayMillis === undefined ? {} : {
-            processor: { scheduledDelayMillis: options.telemetryScheduledDelayMillis },
-          }),
-          shutdownTimeoutMillis: 1_000,
-          recordFormat: 'per-batch',
-        },
-      },
+    telemetryOtelPatch,
     // Use an ephemeral port while preserving the shipped compression policy;
     // a patch replaces the row's complete config.
     {

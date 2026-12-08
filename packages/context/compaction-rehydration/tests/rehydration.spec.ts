@@ -12,9 +12,11 @@ import { CompactionId } from '@deepseek-ai/dsh-compaction'
 import { JobId } from '@deepseek-ai/dsh-jobs'
 import { createUserMessage, MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ToolResultMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import type { Session } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createLiveSession, prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -33,6 +35,26 @@ interface Bench {
   readonly agent: Agent
 }
 
+let sessionCounter = 0
+
+function nextSessionId(prefix: string): SessionId {
+  sessionCounter += 1
+  return SessionId(`${prefix}-${String(sessionCounter)}`)
+}
+
+async function forkLiveSession(ctx: Context, parent: Session, prefix: string): Promise<Session> {
+  const data = await parent.readonlyView().fork(nextSessionId(prefix), { at: SessionSeq(parent.seq - 1) })
+  const child = prepareStoredSession(ctx, data, { mode: 'create' })
+  await data.flush()
+  const detach = ctx.sessions.enter(child)
+  ctx.sessions.announce(child)
+  ctx.effect(() => async () => {
+    await data.close()
+    detach()
+  })
+  return child
+}
+
 async function harness(options: {
   todo?: boolean
   subagents?: boolean
@@ -40,6 +62,7 @@ async function harness(options: {
   cwd?: string | null
 } = {}): Promise<Bench> {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(ToolRuntime)
@@ -50,9 +73,10 @@ async function harness(options: {
   if (options.todo === true) await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
   if (options.subagents === true) await registerCatalogProjection(ctx)
   if (options.fs !== undefined) ctx.provide('fs', options.fs)
+  const id = nextSessionId('rehydration')
   const session = options.cwd === null
-    ? ctx.sessions.create()
-    : ctx.sessions.create(undefined, { meta: { cwd: options.cwd ?? '/abs' } })
+    ? await createLiveSession(ctx, { id })
+    : await createLiveSession(ctx, { id, meta: { cwd: options.cwd ?? '/abs' } })
   return { ctx, session, agent: sessionAgent(session, ctx) }
 }
 
@@ -84,12 +108,13 @@ async function registerCatalogProjection(ctx: Context): Promise<void> {
         childId: event.data.childId,
         ...'label' in event.data && event.data.label !== undefined ? { label: event.data.label } : {},
       }
-      return {
-        ...state,
-        head: head === undefined || head.values.length >= 64
-          ? { values: [value], ...head === undefined ? {} : { previous: head } }
-          : { values: [...head.values, value], ...head.previous === undefined ? {} : { previous: head.previous } },
+      let nextHead: CatalogChunk
+      if (head === undefined || head.values.length >= 64) {
+        nextHead = { values: [value], ...head === undefined ? {} : { previous: head } }
+      } else {
+        nextHead = { values: [...head.values, value], ...head.previous === undefined ? {} : { previous: head.previous } }
       }
+      return { ...state, head: nextHead }
     },
     stateVersion: 0,
     wire: { viewSchema: z.any(), view: (state: CatalogState) => state },
@@ -135,18 +160,19 @@ function writeTodos(session: Session, todos: readonly TodoItem[]): void {
   session.append('todo/write', { todos: [...todos] })
 }
 
+const PLAN_OUTCOME_TEXT: Record<'approved' | 'dismissed' | 'failed' | 'unknown', string> = {
+  approved: 'Plan approved — plan mode exited; carry out the plan starting with your next step.',
+  dismissed: 'The user dismissed the plan review to reply in their own words; plan mode remains active.',
+  failed: 'rejected',
+  unknown: 'plan review answered in another build',
+}
+
 function callPlan(session: Session, plan: string, callId: string, outcome: 'approved' | 'dismissed' | 'failed' | 'unknown'): { readonly callSeq: SessionSeq; readonly resultSeq: SessionSeq } {
   const call = ToolCallId(callId)
   const callEvent = session.append('tool/call', {
     turn: 1, step: 1, callId: call, name: 'exit_plan_mode', arguments: JSON.stringify({ plan }),
   })
-  const text = outcome === 'approved'
-    ? 'Plan approved — plan mode exited; carry out the plan starting with your next step.'
-    : outcome === 'dismissed'
-      ? 'The user dismissed the plan review to reply in their own words; plan mode remains active.'
-      : outcome === 'failed'
-        ? 'rejected'
-        : 'plan review answered in another build'
+  const text = PLAN_OUTCOME_TEXT[outcome]
   const message: ToolResultMessage = {
     id: MessageId(`result-${callId}`),
     role: 'tool',
@@ -413,7 +439,7 @@ describe('the state a compaction rebuilds', () => {
     registerJob(session, 'bash-1', 'collect logs')
     registerJob(session, 'bash-2', 'finished already')
     settleJob(session, 'bash-2', 'finished already')
-    const other = ctx.sessions.create()
+    const other = await createLiveSession(ctx, { id: nextSessionId('rehydration-other-jobs') })
     registerJob(session, 'bash-3', 'someone else', other.id)
     compact(session)
 
@@ -435,6 +461,7 @@ describe('the state a compaction rebuilds', () => {
     const events = first.session.snapshotEvents()
 
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SystemPrompt, { personaPrefix: '' })
     await ctx.plugin(ToolRuntime)
@@ -443,7 +470,7 @@ describe('the state a compaction rebuilds', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(Rehydration)
     await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
-    const session = ctx.sessions.create(first.session.id, { seed: events })
+    const session = await createLiveSession(ctx, { id: first.session.id, seed: events })
     expect(await fire(ctx, sessionAgent(session, ctx))).toBe(0)
   })
 
@@ -555,7 +582,7 @@ describe('the state a compaction rebuilds', () => {
     openTurn(session)
     catalogChild(session, 'child-1', 'reviewer')
     catalogChild(session, 'child-2', 'prober')
-    const other = ctx.sessions.create()
+    const other = await createLiveSession(ctx, { id: nextSessionId('rehydration-other-catalog') })
     openTurn(other)
     catalogChild(other, 'child-9', 'foreign helper')
     compact(session)
@@ -614,7 +641,7 @@ describe('the state a compaction rebuilds', () => {
     compact(session)
     expect(await fire(ctx, agent)).toBe(1)
 
-    const child = ctx.sessions.fork(session)
+    const child = await forkLiveSession(ctx, session, 'rehydration-fork')
     const childAgent = sessionAgent(child, ctx)
     expect(await fire(ctx, childAgent)).toBe(0)
     expect(rebuildTexts(child)).toHaveLength(0)
@@ -662,6 +689,7 @@ describe('the state a compaction rebuilds', () => {
     const crashed = first.session.ownEvents()
 
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SystemPrompt, { personaPrefix: '' })
     await ctx.plugin(ToolRuntime)
@@ -670,12 +698,13 @@ describe('the state a compaction rebuilds', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(Rehydration)
     await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
-    const resumed = ctx.sessions.create(first.session.id, { seed: crashed })
+    const resumed = await createLiveSession(ctx, { id: first.session.id, seed: crashed })
     const resumedAgent = sessionAgent(resumed, ctx)
     expect(await fire(ctx, resumedAgent)).toBe(1)
     expect(rebuildTexts(resumed)[0]).toContain('resume after a crash')
 
     const ctxAgain = new Context()
+    await ctxAgain.plugin(PersistedSessionDataService)
     await ctxAgain.plugin(SessionStore)
     await ctxAgain.plugin(SystemPrompt, { personaPrefix: '' })
     await ctxAgain.plugin(ToolRuntime)
@@ -684,7 +713,7 @@ describe('the state a compaction rebuilds', () => {
     await ctxAgain.plugin(SessionProjectionRegistry)
     await ctxAgain.plugin(Rehydration)
     await ctxAgain.plugin(ToolTodo, { allowParallelInProgress: true })
-    const resumedAgain = ctxAgain.sessions.create(first.session.id, { seed: resumed.ownEvents() })
+    const resumedAgain = await createLiveSession(ctxAgain, { id: first.session.id, seed: resumed.ownEvents() })
     expect(await fire(ctxAgain, sessionAgent(resumedAgain, ctxAgain))).toBe(0)
   })
 
@@ -880,7 +909,7 @@ describe('the state a compaction rebuilds', () => {
     compact(session)
     await fire(ctx, agent)
 
-    const child = ctx.sessions.fork(session)
+    const child = await forkLiveSession(ctx, session, 'rehydration-file-fork')
     openTurn(child)
     writeTodos(child, [{ content: 'child work', status: 'pending' }])
     compact(child, 'c-child')

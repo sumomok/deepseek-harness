@@ -812,7 +812,7 @@ describe('Chat inject API', () => {
     await b.runtime.dispose()
   })
 
-  it('referents.open falls through to openWorkspacePath for an unclaimed file/dir span', async () => {
+  it('referents.open falls through to desktopFiles.open for an unclaimed file/dir span', async () => {
     const b = await bench()
     const span = { start: 0, end: 8, kind: 'file' as const, target: '/proj/src/a.ts', raw: 'src/a.ts' }
     b.runtime.ctx.provide('proseReferents', { scan: () => [span] })

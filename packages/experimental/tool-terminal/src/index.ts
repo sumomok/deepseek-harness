@@ -247,14 +247,13 @@ export function apply(ctx: Context, config: Config = {}): void {
           },
         ],
       },
-      render: (args, value) => [{
-        type: 'text',
-        text: value.kind === 'background'
-          ? (args.notify ?? 'quiet') === 'wake'
-            ? `started background job ${value.jobId}. Its completion will reopen your turn — do not poll it; job_output reads what it has produced so far.`
-            : `started background job ${value.jobId}. It will not reopen your turn — do not wait for it; job_output reads what it has produced so far.`
-          : renderSend(value, maxResultBytes),
-      }],
+      render: (args, value) => {
+        if (value.kind !== 'background') return [{ type: 'text', text: renderSend(value, maxResultBytes) }]
+        const text = (args.notify ?? 'quiet') === 'wake'
+          ? `started background job ${value.jobId}. Its completion will reopen your turn — do not poll it; job_output reads what it has produced so far.`
+          : `started background job ${value.jobId}. It will not reopen your turn — do not wait for it; job_output reads what it has produced so far.`
+        return [{ type: 'text', text }]
+      },
       presentationMeta: (_args, value) => value.kind === 'foreground'
         ? {
           viewport: value.viewport,

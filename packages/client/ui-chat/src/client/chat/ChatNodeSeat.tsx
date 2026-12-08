@@ -51,7 +51,7 @@ function turnOf(node: ChatNode | undefined): number | undefined {
 export const ChatNodeSeat = memo(function ChatNodeSeat({
   nodeKey, groupPart, useChatNode, useChatNodeProcess, usePresentation,
   cwd, openFile, inspectCall, inspectRequest, forkAt,
-  loadImage, renderUserActions, fileMentions, referents,
+  loadImage, fileMentions, referents,
   useStore, actions, renderSlot, t, useChatNodeBottom, deferCollapse, useGroupAction,
 }: ChatNodeSeatProps) {
   const bottom = useChatNodeBottom(nodeKey)
@@ -138,9 +138,9 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
     : false
   const stepRunsGroupedHere = usePresentation(policy =>
     stepRunsGrouped(policy.stepGrouping, turnOpen, bottom === true && deferCollapse))
-  const owner = useMemo<ChatNodeOwnerProps | null>(() => node === undefined
-    ? null
-    : {
+  const owner = useMemo<ChatNodeOwnerProps | null>(() => {
+    if (node === undefined) return null
+    return {
       ...groupPart === undefined ? {} : { groupPart },
       cwd,
       openFile,
@@ -148,14 +148,14 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
       inspectRequest,
       forkAt,
       loadImage,
-      renderUserActions,
       fileMentions,
       referents,
       turnProcess,
       stepRunsGrouped: stepRunsGroupedHere,
-    }, [
+    }
+  }, [
     node, groupPart, cwd, openFile, inspectCall, inspectRequest, forkAt,
-    loadImage, renderUserActions, fileMentions, referents, turnProcess, stepRunsGroupedHere,
+    loadImage, fileMentions, referents, turnProcess, stepRunsGroupedHere,
   ])
   if (routedNode === undefined || owner === null) return null
   // Runtime dispatch owns the correlation: every Node's discriminant is the

@@ -229,7 +229,8 @@ hostDesktop(): { name: string; available: boolean; fileManager: 'finder' | 'expl
  * @param request - Host path, already resolved by a Session-aware caller, and the requested action.
  * @param signal - caller lifetime; abort terminates the native command.
  * @returns confirmation after the native opener accepts the path.
- * @throws RemoteError when the request is invalid, has no verified Host mapping, is cancelled, or the opener fails.
+ * @throws RemoteError when the request is invalid, has no verified Host mapping,
+ * the path does not exist, is cancelled, or the opener fails.
  */
 @Remote async open( request: DesktopFileOpenRequest, signal: AbortSignal, ): Promise<DesktopFileOpenValue>
 

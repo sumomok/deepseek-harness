@@ -239,7 +239,10 @@ describe('Session-log export route for non-owner Peers', () => {
 
   it('exports only the descendants the access decision read, never one appearing afterwards', async () => {
     const { connection, opened, traceReads } = await mount({
-      children: (id, read) => id === 's1' ? (read === 1 ? ['s1a'] : ['s1a', 's1b']) : undefined,
+      children: (id, read) => {
+        if (id !== 's1') return undefined
+        return read === 1 ? ['s1a'] : ['s1a', 's1b']
+      },
     })
     // s1b is granted to nobody; it appears in a later lineage read only.
     const result = await exportAs(connection, member(connection, 's1', 's1a'), '?sessionId=s1&includeDescendants=true')

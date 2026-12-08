@@ -117,7 +117,7 @@ function installSearchQuery(
 describe('session.searchMessages', () => {
   it('addresses every matching message by its Session and event position', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -144,7 +144,7 @@ describe('session.searchMessages', () => {
 
   it('drops hits the caller cannot see, keeping messages the transcript still shows', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -177,8 +177,8 @@ describe('session.searchMessages', () => {
 
   it('keeps the same event position in two Sessions apart', async () => {
     const ctx = await baseContext()
-    const first = ctx.sessions.create(sid('first'), { meta: header('first', '/first') })
-    const second = ctx.sessions.create(sid('second'), { meta: header('second', '/second') })
+    const first = await createLiveSession(ctx, { id: sid('first'), meta: header('first', '/first') })
+    const second = await createLiveSession(ctx, { id: sid('second'), meta: header('second', '/second') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -209,7 +209,7 @@ describe('session.searchMessages', () => {
 
   it('continues from the cursor the previous page returned', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -249,7 +249,7 @@ describe('session.searchMessages', () => {
 
   it('reuses the page size the first page negotiated when it continues', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -284,7 +284,7 @@ describe('session.searchMessages', () => {
 
   it('tells the caller to restart when its continuation outlived the index', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -318,7 +318,7 @@ describe('session.searchMessages', () => {
 
   it('refuses a continuation whose page size was raised past the Host bound', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -353,7 +353,7 @@ describe('session.searchMessages', () => {
 
   it('rejects a continuation this Host did not issue', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)

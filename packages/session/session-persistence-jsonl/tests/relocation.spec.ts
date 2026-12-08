@@ -535,8 +535,15 @@ describe.each(['none', 'zstd'] as const)('JsonlSessionPersistence.relocate (%s)'
         ...(child ? { origin: 'subagent', parentSession: parent } : {}),
       })}\n`
       const body = events.map(row => `${JSON.stringify(row)}\n`).join('')
-      await writeFile(path, compression === 'none' ? first + body
-        : Buffer.concat([await compressZstdFrame(first), ...(body.length === 0 ? [] : [await compressZstdFrame(body)])]))
+      let content: string | Buffer
+      if (compression === 'none') {
+        content = first + body
+      } else {
+        const frames = [await compressZstdFrame(first)]
+        if (body.length > 0) frames.push(await compressZstdFrame(body))
+        content = Buffer.concat(frames)
+      }
+      await writeFile(path, content)
     }
     await write(parent, SOURCE_CWD, [], false)
     await write('child', SOURCE_CWD, [{ type: 'subagent/descriptor', seq: 0, time: 2, data: { version: 3, mode: 'continuable', provider: 'spawn', label: 'old child' } }], true)
@@ -1577,6 +1584,37 @@ describe('startup recovery', () => {
     const absent = vi.fn()
     await createJsonlRelocationTestRuntime().sweep(join(await freshRoot(), 'absent'), 'none', absent)
     expect(absent).not.toHaveBeenCalled()
+  })
+
+  it('reuses caller-supplied rootNames in sweep and discardRemainders without re-reading the root', async () => {
+    const f = await crashed('published')
+    const rootNames = await readdir(f.root)
+    const rootReads = vi.fn()
+    const runtime = createJsonlRelocationTestRuntime({
+      fs: {
+        readdir: (path) => {
+          if (path === f.root) {
+            rootReads()
+            return Promise.reject(new Error('unexpected root readdir'))
+          }
+          return readdir(path)
+        },
+      },
+    })
+    const warn = vi.fn()
+
+    expect(await runtime.sweep(f.root, 'none', warn, [])).toBe(false)
+    expect(await runtime.sweep(f.root, 'none', warn, rootNames)).toBe(true)
+    expect(warn).not.toHaveBeenCalled()
+    expect(rootReads).not.toHaveBeenCalled()
+    await assertMoved(f, (await mount(f.root, 'none')).sessionPersistence)
+
+    const remainderTemp = `${relocationIntentPath(f.root, f.header.id)}.0123456789ab.tmp`
+    await writeFile(remainderTemp, '')
+    await runtime.discardRemainders(f.root, [], warn, [basename(remainderTemp)])
+    expect(warn).not.toHaveBeenCalled()
+    expect(rootReads).not.toHaveBeenCalled()
+    expect(await exists(remainderTemp)).toBe(false)
   })
 })
 

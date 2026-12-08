@@ -1421,9 +1421,12 @@ export class PluginManager extends TypertRemoteService {
       // Unreadable bundles contribute no new rows; listBundles reports their diagnostics.
       return undefined
     }
-    const reason = rows.some(row => PROTECTED_PLUGINS.has(row.name) || `include:${row.id}` === this.ownerEntryId)
-      ? 'management-required' as const
-      : rows.some(row => this.requiredModules.has(row.name)) ? 'deployment-required' as const : undefined
+    let reason: ReadOnlyReason | undefined
+    if (rows.some(row => PROTECTED_PLUGINS.has(row.name) || `include:${row.id}` === this.ownerEntryId)) {
+      reason = 'management-required'
+    } else if (rows.some(row => this.requiredModules.has(row.name))) {
+      reason = 'deployment-required'
+    }
     if (reason !== undefined) this.protectedBundles.set(name, reason)
     return reason
   }

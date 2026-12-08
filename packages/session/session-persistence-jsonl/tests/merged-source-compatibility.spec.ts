@@ -1,6 +1,7 @@
 /** V4 readers retain added source metadata and enforce the existing title discriminator. */
 import { Context } from '@deepseek-ai/cordis'
-import { Session, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionFormatJsonObject } from '@deepseek-ai/dsh-session-format'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -22,12 +23,22 @@ const sources: { name: string; source: SessionFormatJsonObject }[] = [
 ]
 const modes = (['none', 'zstd'] as const).flatMap(compression => (['read', 'write'] as const).map(access => ({ compression, access })))
 
+function rowData(type: string, message: Record<string, unknown>) {
+  switch (type) {
+    case 'user/message':
+      return message
+    case 'developer/message':
+      return { turn: 1, step: 1, message }
+    case 'agent/inbox/spliced':
+      return { target: 'next-turn', start: 0, inserted: [message] }
+    default:
+      return { titleProvider: 'test', messageSeqs: [2], route: { provider: 'test', model: 'test' }, system: 'Title', maxTokens: 20, messages: [message] }
+  }
+}
+
 function rows(type: string, source: SessionFormatJsonObject) {
   const message = { id: 'input', role: type === 'developer/message' ? 'developer' : 'user', source, content: [{ type: 'text', text: 'Persisted context' }] }
-  const data = type === 'user/message' ? message
-    : type === 'developer/message' ? { turn: 1, step: 1, message }
-      : type === 'agent/inbox/spliced' ? { target: 'next-turn', start: 0, inserted: [message] }
-        : { titleProvider: 'test', messageSeqs: [2], route: { provider: 'test', model: 'test' }, system: 'Title', maxTokens: 20, messages: [message] }
+  const data = rowData(type, message)
   return [
     { type: 'turn/start', data: { turn: 1 } },
     { type: 'step/start', data: { turn: 1, step: 1 } },
@@ -50,6 +61,7 @@ describe.each(modes)('merged source compatibility ($compression, $access)', ({ c
       const path = generationLogPath(root, undefined, id, 4, compression)
       await mkdir(dirname(path), { recursive: true })
       await writeFile(path, bytes)
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(JsonlSessionPersistence, { root, compression })
       const opened = ctx.sessionPersistence.open(id, access)
       if (rejected) {
@@ -59,7 +71,13 @@ describe.each(modes)('merged source compatibility ($compression, $access)', ({ c
         try {
           const restored = await handle.read()
           expect(restored.events).toEqual(events)
-          const session = Session.fromRestore(id, restored.events, handle.header, SessionLogOffset(0), 'detached')
+          const session = replaySessionFixture(ctx, {
+            id,
+            events: restored.events,
+            header: handle.header,
+            inheritedEventCount: handle.inheritedEventCount,
+            eventState: restored.eventState,
+          })
           const derived = session.deriveMessages()
           if (type === 'user/message' || type === 'developer/message') {
             expect(derived.at(-1)).toMatchObject({ source, content: [{ type: 'text', text: 'Persisted context' }] })

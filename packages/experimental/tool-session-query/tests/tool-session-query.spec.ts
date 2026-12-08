@@ -2110,7 +2110,7 @@ describe('trace and exact read rendering', () => {
       }
     }
     const compact = new Engine(ctx, { headroomTokens: 0, maxTokens: 8192, thresholdRatio: 1, retainTokens: 900 })
-    const session = createSession(ctx, 'real-recovery', '/work')
+    const session = await createSession(ctx, 'real-recovery', '/work')
     const callId = brandString<ToolCallId>('real-recovery-call')
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
@@ -2176,7 +2176,7 @@ describe('trace and exact read rendering', () => {
       retainTokens: 900,
       checkpointReadback: true,
     })
-    const session = createSession(ctx, 'checkpoint-readback', '/work')
+    const session = await createSession(ctx, 'checkpoint-readback', '/work')
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
     session.append('request/header', { header: { config: { provider: 'test', model: 'test' } }, reason: 'initial' })

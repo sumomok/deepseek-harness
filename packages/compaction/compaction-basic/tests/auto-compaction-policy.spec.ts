@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import type { BasicCompactionConfig, CompactionPolicy } from '@deepseek-ai/dsh-compaction-basic'
 import type { SummarizationInput } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
@@ -10,7 +11,7 @@ import LlmRuntime, {
   LlmAdapter,
 } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, LlmFailure, LlmResolvedModelInfo, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session, type SessionEventMap } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { agentEvents, type Agent, type RequestErrorAction } from '@deepseek-ai/dsh-agent'
@@ -90,6 +91,7 @@ class TestEngine extends BasicCompactionEngine {
 async function createContext(contextWindow: number): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(TokenMeter)
   ctx.llm.registerAdapter([MODEL], new ContextAdapter(contextWindow))
@@ -105,16 +107,18 @@ async function createContext(contextWindow: number): Promise<Context> {
  * stream the meter charges the provider's count and the projection a heuristic
  * over the same blocks, so the gap tracks the reply and its sign is not fixed.
  */
-function conversation(
+async function conversation(
   turns = 4,
   reportUsage = true,
   usage: TokenUsage = USAGE,
   /** Record the provider's own output blocks, the way a live call does. */
   realStream = false,
-): Session {
-  const session = Session.create(
-    SessionId(`policy-${turns}-${String(reportUsage)}-${String(usage.inputTokens)}-${String(realStream)}`),
-  )
+): Promise<Session> {
+  const sessionCtx = new Context()
+  await sessionCtx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(sessionCtx, {
+    id: SessionId(`policy-${turns}-${String(reportUsage)}-${String(usage.inputTokens)}-${String(realStream)}`),
+  })
   const text = 'fixture '.repeat(40).trim()
   for (let turn = 1; turn <= turns; turn += 1) {
     session.append('turn/start', { turn })
@@ -130,24 +134,26 @@ function conversation(
       })
       session.append('request/context', { provider: MODEL, model: MODEL, contextWindow: WINDOW })
     }
-    session.append('assistant/message', {
-      stream: realStream && turn === turns
-        ? [
-          { type: 'chunk', time: 1, chunk: { type: 'block-start', index: 0, blockType: 'text' } },
-          { type: 'chunk', time: 2, chunk: { type: 'text-delta', index: 0, text: `${text} assistant ${turn}` } },
-          {
-            type: 'chunk',
-            time: 3,
-            chunk: {
-              type: 'block-end',
-              index: 0,
-              block: { type: 'text', text: `${text} assistant ${turn}` },
-            },
+    const usageChunks = reportUsage ? [{ type: 'chunk' as const, time: 4, chunk: { type: 'usage' as const, usage } }] : []
+    const stream: SessionEventMap['assistant/message']['stream'] = realStream && turn === turns
+      ? [
+        { type: 'chunk', time: 1, chunk: { type: 'block-start', index: 0, blockType: 'text' } },
+        { type: 'chunk', time: 2, chunk: { type: 'text-delta', index: 0, text: `${text} assistant ${turn}` } },
+        {
+          type: 'chunk',
+          time: 3,
+          chunk: {
+            type: 'block-end',
+            index: 0,
+            block: { type: 'text', text: `${text} assistant ${turn}` },
           },
-          ...reportUsage ? [{ type: 'chunk' as const, time: 4, chunk: { type: 'usage' as const, usage } }] : [],
-          { type: 'chunk', time: 5, chunk: { type: 'finish', reason: { kind: 'stop' } } },
-        ]
-        : [],
+        },
+        ...usageChunks,
+        { type: 'chunk', time: 5, chunk: { type: 'finish', reason: { kind: 'stop' } } },
+      ]
+      : []
+    session.append('assistant/message', {
+      stream,
       turn,
       step: 1,
       message: createMessage({
@@ -213,7 +219,7 @@ describe('context-meter numerator', () => {
 
   it('is the projection the context meter publishes, on a session whose stream is a real one', async () => {
     const probe = await createContext(WINDOW)
-    const streamed = conversation(4, true, USAGE, true)
+    const streamed = await conversation(4, true, USAGE, true)
     const projected = meterNumerator(probe, streamed)
     // A recorded output stream prices the anchored call heuristically, so the
     // meter total differs from the projection by something other than the
@@ -223,20 +229,20 @@ describe('context-meter numerator', () => {
     expect(total).not.toBe(projected)
     expect(total).not.toBe(projected + OUTPUT_TOKENS)
 
-    expect(await triggersAt(await createContext(WINDOW), conversation(4, true, USAGE, true), projected)).toBe(true)
-    expect(await triggersAt(await createContext(WINDOW), conversation(4, true, USAGE, true), projected + 1)).toBe(false)
+    expect(await triggersAt(await createContext(WINDOW), await conversation(4, true, USAGE, true), projected)).toBe(true)
+    expect(await triggersAt(await createContext(WINDOW), await conversation(4, true, USAGE, true), projected + 1)).toBe(false)
   })
 
   it('is the same projection when the log kept no output stream', async () => {
-    const projected = meterNumerator(await createContext(WINDOW), conversation())
+    const projected = meterNumerator(await createContext(WINDOW), await conversation())
 
-    expect(await triggersAt(await createContext(WINDOW), conversation(), projected)).toBe(true)
-    expect(await triggersAt(await createContext(WINDOW), conversation(), projected + 1)).toBe(false)
+    expect(await triggersAt(await createContext(WINDOW), await conversation(), projected)).toBe(true)
+    expect(await triggersAt(await createContext(WINDOW), await conversation(), projected + 1)).toBe(false)
   })
 
   it('trails the meter total by the reported output only in the special case of an empty stream', async () => {
     const ctx = await createContext(WINDOW)
-    const session = conversation()
+    const session = await conversation()
     const projected = meterNumerator(ctx, session)
 
     // `stream: []` prices the anchored call's output at zero, which is the one
@@ -248,7 +254,7 @@ describe('context-meter numerator', () => {
 
   it('triggers on the displayed occupancy, not on the meter total that also carries response output', async () => {
     const ctx = await createContext(WINDOW)
-    const session = conversation()
+    const session = await conversation()
     const projected = meterNumerator(ctx, session)
     const total = ctx.tokenMeter.measure(session).totalTokens
     // A ratio whose budget sits strictly between the two candidate numerators:
@@ -269,7 +275,7 @@ describe('context-meter numerator', () => {
     // A sample this far below the priced history cannot anchor the measurement,
     // so the meter stays on its own route-priced estimate while the projection
     // still publishes the provider figure the meter would display.
-    const session = conversation(4, true, { inputTokens: 3, outputTokens: 3 })
+    const session = await conversation(4, true, { inputTokens: 3, outputTokens: 3 })
     const measurement = ctx.tokenMeter.measure(session)
     expect(measurement.baseline.kind).toBe('estimated')
     expect(meterNumerator(ctx, session)).toBeLessThan(measurement.totalTokens)
@@ -285,7 +291,7 @@ describe('context-meter numerator', () => {
 
   it('falls back to the meter total before any provider usage is reported', async () => {
     const ctx = await createContext(WINDOW)
-    const session = conversation(4, false)
+    const session = await conversation(4, false)
     expect(ctx.sessionProjections.snapshot(session, ['contextPressure']).values.contextPressure)
       .not.toHaveProperty('pressureTokens')
     const total = ctx.tokenMeter.measure(session).totalTokens
@@ -303,7 +309,7 @@ describe('context-meter numerator', () => {
 describe('live compaction policy', () => {
   it('keeps the configured threshold when no policy service is mounted', async () => {
     const ctx = await createContext(WINDOW)
-    const session = conversation()
+    const session = await conversation()
     const projected = meterNumerator(ctx, session)
     const engine = new TestEngine(ctx, { retainTokens: 500 })
     expect(projected).toBeLessThan(Math.floor(WINDOW * 0.8))
@@ -316,7 +322,7 @@ describe('live compaction policy', () => {
   it('compacts at the policy threshold instead of the configured one', async () => {
     const ctx = await createContext(WINDOW)
     const policy = new TestPolicy(ctx)
-    const session = conversation()
+    const session = await conversation()
     const projected = meterNumerator(ctx, session)
     policy.ratio = (projected - 1) / WINDOW
     const engine = new TestEngine(ctx, { retainTokens: 500 })
@@ -331,7 +337,7 @@ describe('live compaction policy', () => {
     const shadowedUnder = async (retainTokens: number): Promise<number> => {
       const ctx = await createContext(WINDOW)
       const policy = new TestPolicy(ctx)
-      const session = conversation()
+      const session = await conversation()
       policy.ratio = (meterNumerator(ctx, session) - 1) / WINDOW
       const engine = new TestEngine(ctx, {
         retainTokens: 500,
@@ -354,7 +360,7 @@ describe('live compaction policy', () => {
   it('skips the pressure path while the policy is disabled, and resumes when it is re-enabled', async () => {
     const ctx = await createContext(WINDOW)
     const policy = new TestPolicy(ctx)
-    const session = conversation()
+    const session = await conversation()
     policy.ratio = (meterNumerator(ctx, session) - 1) / WINDOW
     policy.enabled = false
     const engine = new TestEngine(ctx, { retainTokens: 500 })
@@ -372,7 +378,7 @@ describe('live compaction policy', () => {
     const policy = new TestPolicy(ctx)
     policy.enabled = false
     const engine = new TestEngine(ctx, { thresholdRatio: 1, retainTokens: 500 })
-    const session = conversation(3)
+    const session = await conversation(3)
 
     expect(await recover(ctx, agent(session))).toBe(true)
 
@@ -390,7 +396,7 @@ describe('live compaction policy', () => {
     ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
     const policy = new TestPolicy(ctx)
     policy.ratio = ratio
-    const session = conversation()
+    const session = await conversation()
     const projected = meterNumerator(ctx, session)
     const engine = new TestEngine(ctx, {
       thresholdRatio: (projected - 1) / WINDOW,
@@ -413,7 +419,7 @@ describe('automatic failure record', () => {
     const ctx = await createContext(WINDOW)
     ctx.logger.warn = vi.fn() as typeof ctx.logger.warn
     const policy = new TestPolicy(ctx)
-    const session = conversation()
+    const session = await conversation()
     policy.ratio = (meterNumerator(ctx, session) - 1) / WINDOW
     const engine = new TestEngine(ctx, { retainTokens: 500 })
     engine.error = new Error('summarizer unavailable')

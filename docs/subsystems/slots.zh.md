@@ -221,7 +221,6 @@ Factory: conversation.content [ConversationContent]
 │     │  │  │     └─ conversation.session.panel.environment.row [list]
 │     │  │  └─ conversation.session.panel.section.actions [keyed]
 │     │  └─ conversation.chat.flow [ChatFlow]
-│     │     ├─ conversation.chat.user-actions
 │     │     └─ conversation.chat.node [ChatNodeSeat dispatch]
 │     │        ├─ key=user [UserMessageNodeView]
 │     │        │  ├─ conversation.chat.user.before [chain]

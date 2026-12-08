@@ -135,7 +135,7 @@ A profile's `models` list replaces the route's installed catalog rather than ext
 
 ### Use providers the catalog does not ship
 
-Some providers and models are published and reachable before the installed pi-ai catalog lists them. The package ships defaults for those in [`src/supplemental.ts`](src/supplemental.ts): `ollama` appears on the Models page with its endpoint, protocol, compatible-layer switches, and default model set, so storing a credential activates the route; `kimi-coding` serves its catalog models plus `k3.1-pro` when the profile names no `models`. Neither needs a hand-written profile.
+Some providers and models are published and reachable before the installed pi-ai catalog lists them. The package ships defaults for those in [`src/supplemental.ts`](src/supplemental.ts): `ollama` appears on the Models page with its endpoint, protocol, compatible-layer switches, and default model set, so storing a credential activates the route without a hand-written profile.
 
 Configuration always wins. A profile field replaces the supplemental value for that field, an explicit `models` list replaces the default model set wholesale, and the installed catalog takes over any provider or model id it describes. Supplemental compatibility switches are applied beneath a profile's own switches for each model, so a route repointed at another protocol keeps only the switches that protocol takes. A supplemental `maxTokens` is the model's capability; only a profile that names a cap limits requests by it.
 

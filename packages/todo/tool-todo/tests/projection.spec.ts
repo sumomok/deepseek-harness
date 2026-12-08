@@ -102,7 +102,10 @@ describe('todos projection provider', () => {
     expect(nextTurn?.values.todos).toEqual(list)
     expect(nextTurn?.asOfSeq).toBe(session.seq - 1)
 
-    const reopened = bench.ctx.sessions.create(undefined, { seed: session.snapshotEvents() })
+    const reopened = await createLiveSession(bench.ctx, {
+      id: brandString<SessionId>('todo-projection-reopened'),
+      seed: session.snapshotEvents(),
+    })
     expect(bench.ctx.sessionProjections.snapshot(reopened).values.todos).toEqual(list)
   })
 

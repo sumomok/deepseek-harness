@@ -18,9 +18,10 @@ import { type ToolCallId, createMessage, createToolResultMessage, createUserMess
 import type SessionToolResults from '@deepseek-ai/dsh-client-ui-trajectory'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { parseSessionLog } from '@deepseek-ai/dsh-llm-replay'
-import { SESSION_FORMAT_VERSION, Session, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { sessionFormatLogFilename } from '@deepseek-ai/dsh-session-format'
 import type {} from '@deepseek-ai/dsh-session-title'
+import { openSyntheticSession } from './synthetic-session.ts'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden, fixtureUserPrompts,
   launchWebScaffold, recordFixture, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
@@ -68,8 +69,9 @@ const MEDIA_MARKER = 'MISSINGMEDIA'
 const MEDIA_DONE = 'MISSING_MEDIA_DONE'
 
 /** One closed turn whose user message references an attachment object that is not on disk. */
-function unreadableMediaFixture(): string {
-  const session = Session.create(brandString<SessionId>('navigation-panes-unreadable-media-source'))
+async function unreadableMediaFixture(): Promise<string> {
+  await using fixture = await openSyntheticSession('navigation-panes-unreadable-media-source')
+  const { session } = fixture
   const eventTimeOrigin = new Date().setHours(12, 0, 0, 0)
   session.append('turn/start', { turn: 1 })
   const user = session.append('user/message', createUserMessage({
@@ -207,7 +209,7 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
         .toEqual([PROMPT_TURN1, PROMPT_TURN2])
       // The inspector's calendar date must not depend on the day the test runs.
       await seedSession(scaffold, raw, SEED_ID, undefined, { createdAt: Date.UTC(2026, 0, 1) })
-      await seedSession(scaffold, unreadableMediaFixture(), MEDIA_SEED_ID)
+      await seedSession(scaffold, await unreadableMediaFixture(), MEDIA_SEED_ID)
     }
     browser = await chromium.launch()
   }, 120_000)

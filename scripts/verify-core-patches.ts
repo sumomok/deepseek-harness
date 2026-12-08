@@ -457,9 +457,12 @@ function failureReason(cause: unknown): string {
   // and the `fatal: …` this check wants on stderr; a git that cannot be spawned
   // gives no stderr and says why in the message.
   const stderr = typeof cause === 'object' && cause !== null ? (cause as { stderr?: unknown }).stderr : undefined
-  const text = typeof stderr === 'string' && stderr.trim() !== ''
-    ? stderr
-    : cause instanceof Error ? cause.message : String(cause)
+  let text: string
+  if (typeof stderr === 'string' && stderr.trim() !== '') {
+    text = stderr
+  } else {
+    text = cause instanceof Error ? cause.message : String(cause)
+  }
   const [first = ''] = text.trim().split('\n')
   return first.trim()
 }

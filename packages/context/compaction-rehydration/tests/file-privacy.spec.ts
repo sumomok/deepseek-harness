@@ -6,8 +6,9 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session as SessionObject } from '@deepseek-ai/dsh-session'
 import { fileSection } from '../src/file-section.ts'
 import { readWindowDigest } from '../src/read-registry.ts'
@@ -59,14 +60,13 @@ function keyOf(target: object): string {
 }
 
 /** A Session whose header carries (or omits) a working directory. */
-function sessionWith(cwd: string | undefined): SessionObject {
+async function sessionWith(cwd: string | undefined): Promise<SessionObject> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   const id = SessionId(`files-privacy-${String(Math.random())}`)
-  return Session.create(id, undefined, {
-    version: SESSION_FORMAT_VERSION,
+  return createUnpublishedSession(ctx, {
     id,
-    createdAt: Date.now(),
-    ...cwd === undefined ? {} : { cwd },
-    isSeeded: false,
+    meta: cwd === undefined ? {} : { cwd },
   })
 }
 
@@ -104,7 +104,7 @@ function recordRead(session: SessionObject, path: string, text: string): void {
 
 /** One read whose current file is `current` at `version`. */
 async function sectionFor(path: string, options: { cwd?: string; current?: string; version?: string }): Promise<string | undefined> {
-  const session = sessionWith(options.cwd)
+  const session = await sessionWith(options.cwd)
   recordRead(session, path, 'old content')
   const fs = new FakeFs()
   fs.add(path, { text: options.current ?? SECRET, version: options.version ?? 'v2' })
@@ -167,7 +167,7 @@ describe('the Files privacy boundary', () => {
   })
 
   it('omits a path that cannot be resolved rather than guessing its workspace', async () => {
-    const session = sessionWith('/workspace')
+    const session = await sessionWith('/workspace')
     recordRead(session, '/workspace/src/app.ts', 'old')
     const fs = new FakeFs()
     fs.resolve = async (path: string) => {

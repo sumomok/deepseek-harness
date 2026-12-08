@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
-import { catalogModels } from '../src/catalog.ts'
 import { resolveProfiles } from '../src/config.ts'
 import type { PiAiProviderProfile, ResolvedPiAiProviderProfile } from '../src/config.ts'
 import { supplementalModels, supplementalProvider, supplementalProviderIds } from '../src/supplemental.ts'
@@ -88,44 +87,43 @@ describe('supplemental provider directory', () => {
 })
 
 describe('supplemental model defaults', () => {
-  it('serves the catalog plus the supplemental model without configuration', () => {
-    const profile = resolved('kimi-coding', { apiKeyEnv: 'KIMI_CODING_API_KEY' })
-    const catalogIds = [...catalogModels('kimi-coding').keys()]
+  it('serves the supplemental model defaults without configuration', () => {
+    const profile = resolved('ollama', { apiKeyEnv: 'OLLAMA_API_KEY' })
+    const supplementalIds = supplementalModels('ollama').map(model => model.id)
 
-    expect(modelIds(profile)).toEqual([...catalogIds, 'k3.1-pro'])
-    expect(profile.piProvider?.getModels().find(model => model.id === 'k3.1-pro')).toMatchObject({
-      name: 'Kimi K3.1 Pro',
-      provider: 'kimi-coding',
+    expect(modelIds(profile)).toEqual(supplementalIds)
+    expect(profile.piProvider?.getModels().find(model => model.id === 'deepseek-v4.1-flash')).toMatchObject({
+      name: 'DeepSeek V4.1 Flash',
+      provider: 'ollama',
       api: 'openai-completions',
-      baseUrl: 'https://api.kimi.com/coding/v1',
+      baseUrl: 'https://ollama.com/v1',
       contextWindow: 1_048_576,
-      maxTokens: 131_072,
       input: ['text', 'image'],
       reasoning: true,
       thinkingLevelMap: { low: 'low', high: 'high', max: 'max', medium: null },
     })
   })
 
-  it('keeps a supplemental capacity a capability rather than a request cap', () => {
-    const profile = resolved('kimi-coding', { apiKeyEnv: 'KIMI_CODING_API_KEY' })
+  it('keeps a supplemental entry unflagged in configuredMaxTokens when it declares no cap', () => {
+    const profile = resolved('ollama', { apiKeyEnv: 'OLLAMA_API_KEY' })
 
-    // `maxTokens` sizes what the model can emit. Only a profile that names a
-    // cap asks every request to be limited by it.
-    expect(profile.configuredMaxTokens.has('k3.1-pro')).toBe(false)
+    expect(profile.configuredMaxTokens.has('deepseek-v4.1-flash')).toBe(false)
   })
 
   it('lets an explicit models list replace the supplemental model set', () => {
-    expect(modelIds(resolved('kimi-coding', { models: [{ id: 'k3' }] }))).toEqual(['k3'])
+    expect(modelIds(resolved('ollama', {
+      apiKeyEnv: 'OLLAMA_API_KEY',
+      models: [{ id: 'local-only', name: 'Local Only', contextWindow: 8192 }],
+    }))).toEqual(['local-only'])
   })
 
   it('inherits the supplement for a supplemental id an explicit list names', () => {
-    const profile = resolved('kimi-coding', { models: [{ id: 'k3.1-pro' }] })
+    const profile = resolved('ollama', { apiKeyEnv: 'OLLAMA_API_KEY', models: [{ id: 'deepseek-v4.1-flash' }] })
 
-    expect(modelIds(profile)).toEqual(['k3.1-pro'])
+    expect(modelIds(profile)).toEqual(['deepseek-v4.1-flash'])
     expect(profile.piProvider?.getModels()[0]).toMatchObject({
-      name: 'Kimi K3.1 Pro',
+      name: 'DeepSeek V4.1 Flash',
       contextWindow: 1_048_576,
-      maxTokens: 131_072,
       input: ['text', 'image'],
       reasoning: true,
     })
@@ -170,7 +168,7 @@ describe('explicit provider profiles over supplemental defaults', () => {
     const models = profile.piProvider?.getModels() ?? []
     const thinking = (id: string): {
       reasoning: boolean | undefined
-      map: Record<string, string | null> | undefined
+      map: Partial<Record<string, string | null>> | undefined
     } => {
       const model = models.find(entry => entry.id === id)
       return { reasoning: model?.reasoning, map: model?.thinkingLevelMap }
@@ -182,20 +180,6 @@ describe('explicit provider profiles over supplemental defaults', () => {
     expect(thinking('deepseek-v4.1-flash').map).toMatchObject({ low: 'low', high: 'high', max: 'max', medium: null })
     expect(thinking('glm-5.3').map).toMatchObject({ low: 'low', high: 'high', max: 'max', off: null })
     expect(thinking('minimax-m3').reasoning).toBe(false)
-  })
-
-  it('keeps the developer role off the Kimi coding endpoint for the supplemental model', () => {
-    // Kimi's coding endpoint answers `role 'developer' is not allowed` with a
-    // 400. The catalog states that switch for its own k3 models; k3.1-pro is
-    // not in the catalog, so the table has to state it or every request on
-    // this route fails.
-    const profile = resolved('kimi-coding', { apiKeyEnv: 'KIMI_CODING_API_KEY' })
-    const model = profile.piProvider?.getModels().find(entry => entry.id === 'k3.1-pro')
-
-    expect(model?.compat).toMatchObject({
-      supportsDeveloperRole: false,
-      supportsStore: false,
-    })
   })
 
   it('lets a profile switch win over the supplemental value for that field', () => {

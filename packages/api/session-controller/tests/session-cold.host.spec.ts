@@ -846,9 +846,10 @@ describe('subagent ownership fence', () => {
   it('records bounded prompt references on the message source and never in its content', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
-    const session = ctx.sessions.create(sid('session-prompt-references'), { meta: { cwd: '/proj' } })
+    const session = await createLiveSession(ctx, { id: sid('session-prompt-references'), meta: { cwd: '/proj' } })
     const followup = vi.fn()
     const agent: Agent = {
       id: session.id, session, inbox: inboxFor(), status: 'idle', ctx, followup,

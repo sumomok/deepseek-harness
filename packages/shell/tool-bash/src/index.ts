@@ -92,7 +92,9 @@ function leadingSleepSeconds(command: string): number | undefined {
   if (match === null) return undefined
   const value = Number(match[1])
   const unit = match[2]
-  return unit === 'm' ? value * 60 : unit === 'h' ? value * 3600 : value
+  if (unit === 'm') return value * 60
+  if (unit === 'h') return value * 3600
+  return value
 }
 
 /**

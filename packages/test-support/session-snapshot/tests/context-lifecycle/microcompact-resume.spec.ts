@@ -9,7 +9,10 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { createMessage, createToolResultMessage, createUserMessage, LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -46,12 +49,13 @@ async function tempRoot(): Promise<string> {
 async function mount(root: string): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(AgentRegistry)
-  void new TokenMeter(ctx)
+  await ctx.plugin(TokenMeter)
   await ctx.plugin(JsonlSessionPersistence, { root })
   await ctx.plugin(AgentLoop, { agents: [] })
   new Microcompact(ctx, {
@@ -101,10 +105,18 @@ function appendTurn(session: Session, turn: number, results: number): void {
   session.append('turn/end', { turn, reason: { kind: 'completed' } })
 }
 
-function sessionWithHistory(id: string): Session {
-  const session = Session.create(SessionId(id), undefined, {
-    version: 4, id: SessionId(id), createdAt: 1, isSeeded: false, cwd: '/work',
+async function unpublishedWorkSession(id: SessionId, seedEvents?: readonly SessionEvent[]): Promise<Session> {
+  const dataCtx = new Context()
+  await dataCtx.plugin(MemorySessionDataService)
+  return createUnpublishedSession(dataCtx, {
+    id,
+    header: { version: 4, id, createdAt: 1, isSeeded: false, cwd: '/work' },
+    ...seedEvents === undefined ? {} : { seed: seedEvents },
   })
+}
+
+async function sessionWithHistory(id: string): Promise<Session> {
+  const session = await unpublishedWorkSession(SessionId(id))
   vi.setSystemTime(1_000)
   appendTurn(session, 1, 0)
   for (let turn = 2; turn <= 6; turn += 1) appendTurn(session, turn, 5)
@@ -118,8 +130,7 @@ function sessionWithHistory(id: string): Session {
 }
 
 async function seed(ctx: Context, session: Session): Promise<void> {
-  const detached = ctx.sessions.prepare(session.id)
-  const handle = await ctx.sessionPersistence.create(detached.header)
+  const handle = await ctx.sessionPersistence.create(session.header)
   await handle.append(session.snapshotEvents())
   await handle.close()
   await ctx.sessionPersistence.flush()
@@ -152,7 +163,7 @@ describe.skipIf(!HAS_LOCK_BINDING)('idle microcompact process resume', () => {
     const root = await tempRoot()
     const id = SessionId('microcompact-clean-resume')
     const first = await mount(root)
-    const session = sessionWithHistory(id)
+    const session = await sessionWithHistory(id)
     const preview = await first.microcompact.preview(session)
     expect(preview.entries).toHaveLength(20)
     first.microcompact.apply(session, preview)
@@ -173,7 +184,7 @@ describe.skipIf(!HAS_LOCK_BINDING)('idle microcompact process resume', () => {
     const root = await tempRoot()
     const id = SessionId('microcompact-marker-resume')
     const first = await mount(root)
-    const session = sessionWithHistory(id)
+    const session = await sessionWithHistory(id)
     const preview = await first.microcompact.preview(session)
     first.microcompact.apply(session, preview)
     const markerTarget = session.snapshotEvents().findLast(event => event.type === 'tool/result')
@@ -189,9 +200,7 @@ describe.skipIf(!HAS_LOCK_BINDING)('idle microcompact process resume', () => {
     const second = await mount(root)
     const raw = await readLog(second, id)
     const before = raw.filter(event => event.type === 'compaction/prune').length
-    const detached = Session.create(id, raw, {
-      version: 4, id, createdAt: 1, isSeeded: false, cwd: '/work',
-    })
+    const detached = await unpublishedWorkSession(id, raw)
     expect(second.microcompact.healOrphanMarker(detached)).toBe(true)
     await appendEvents(second, id, detached.snapshotEvents().slice(raw.length))
     const resumed = await second.agents.resume({ resumeSessionId: id })

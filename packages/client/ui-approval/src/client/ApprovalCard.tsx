@@ -1,5 +1,5 @@
 /** Shared approval presentation; each caller retains its decision policy and answer channel. */
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from './contract/slots.ts'
@@ -17,10 +17,14 @@ export function ApprovalCard(props: FactoryComponentPropsOf<'conversation.approv
 
 function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card'>) {
   const { requestKey, title, description, subject, warning, allowLabel, canAnswer, onAllow, onReject, onAlways, t } = props
-  const detail = props.callId === undefined
-    ? null
-    : props.renderSlot('conversation.approval.detail', { callId: props.callId },
-      props.toolName === undefined ? {} : { entryKey: props.toolName })
+  let detail: ReactNode = null
+  if (props.callId !== undefined) {
+    detail = props.renderSlot(
+      'conversation.approval.detail',
+      { callId: props.callId },
+      props.toolName === undefined ? {} : { entryKey: props.toolName },
+    )
+  }
   const Portal = props.useDocumentPortal()
   const [answered, setAnswered] = useState(false)
   const waiting = useRef(false)

@@ -135,7 +135,7 @@ profile 的 `models` 列表会替换而非扩展路由的已安装目录；每�
 
 ### 使用目录尚未收录的提供方
 
-有些提供方和模型已经发布可用，但已安装的 pi-ai 目录还没有列出它们。本包在 [`src/supplemental.ts`](src/supplemental.ts) 中为它们提供默认值：`ollama` 会带着端点、协议、兼容层开关和默认模型集出现在 Models 页面，存入凭据即可激活该路由；`kimi-coding` 在 profile 未写 `models` 时，除目录模型外还服务 `k3.1-pro`。两者都不需要手写 profile。
+有些提供方和模型已经发布可用，但已安装的 pi-ai 目录还没有列出它们。本包在 [`src/supplemental.ts`](src/supplemental.ts) 中为它们提供默认值：`ollama` 会带着端点、协议、兼容层开关和默认模型集出现在 Models 页面，存入凭据即可激活该路由，无需手写 profile。
 
 配置始终优先。profile 的某个字段会替换该字段的补录值，显式 `models` 列表会整体替换默认模型集，已安装目录一旦描述某个提供方或模型 id 就由它接管。补录的兼容开关按模型垫在 profile 自身开关之下，因此把路由改指其他协议时只会保留该协议接受的开关。补录的 `maxTokens` 是模型能力；只有 profile 明确写出上限才会用它限制请求。
 

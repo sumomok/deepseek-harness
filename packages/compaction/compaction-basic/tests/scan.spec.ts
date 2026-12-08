@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { CompactionId } from '@deepseek-ai/dsh-compaction'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { scanCompactionSession } from '../src/scan.ts'
 
 const MODEL = 'scan-model'
 
-function sessionWithTurn(id: string): Session {
-  const session = Session.create(SessionId(id))
+async function testSession(id: string, seed?: readonly SessionEvent[]): Promise<Session> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  return createUnpublishedSession(ctx, { id: SessionId(id), ...seed === undefined ? {} : { seed } })
+}
+
+async function sessionWithTurn(id: string): Promise<Session> {
+  const session = await testSession(id)
   session.append('turn/start', { turn: 1 })
   session.append('request/header', { header: { config: { provider: MODEL, model: MODEL } }, reason: 'initial' })
   session.append('user/message', createUserMessage({
@@ -38,8 +46,8 @@ function appendFailure(session: Session, id: string): void {
 }
 
 describe('scanCompactionSession counterexamples', () => {
-  it('takes the newest pending model selection after the header, not the header route', () => {
-    const session = sessionWithTurn('scan-selection')
+  it('takes the newest pending model selection after the header, not the header route', async () => {
+    const session = await sessionWithTurn('scan-selection')
     appendSelection(session, 'selected', 'selected')
     const scan = scanCompactionSession(session)
     expect(scan.durable).toEqual({ provider: MODEL, model: MODEL })
@@ -47,20 +55,20 @@ describe('scanCompactionSession counterexamples', () => {
     expect(scan.latestRoute).toEqual({ provider: 'selected', model: 'selected' })
   })
 
-  it('keeps a trailing failure across a restart marker and ignores an unmatched start', () => {
-    const failed = sessionWithTurn('scan-end-seed')
+  it('keeps a trailing failure across a restart marker and ignores an unmatched start', async () => {
+    const failed = await sessionWithTurn('scan-end-seed')
     appendFailure(failed, 'failed')
     failed.append('session/end-seed', {})
     const scan = scanCompactionSession(failed)
     expect(scan.seededFailure).toEqual({ count: 1, errorClass: 'connection' })
 
-    const missingEnd = sessionWithTurn('scan-missing-end')
+    const missingEnd = await sessionWithTurn('scan-missing-end')
     missingEnd.append('compaction/start', { compactionId: CompactionId('missing'), turn: 1 })
     expect(scanCompactionSession(missingEnd).seededFailure).toBeUndefined()
   })
 
-  it('recomputes boundaries from the current surface after a replacement', () => {
-    const session = sessionWithTurn('scan-shadowed-boundary')
+  it('recomputes boundaries from the current surface after a replacement', async () => {
+    const session = await sessionWithTurn('scan-shadowed-boundary')
     session.append('turn/start', { turn: 2 })
     const shadowed = session.surface.nodes.find(seq => session.eventAt(seq)?.type === 'user/message')
     if (shadowed === undefined) throw new Error('expected a surface user message')
@@ -78,10 +86,10 @@ describe('scanCompactionSession counterexamples', () => {
     expect(scan.boundaries.userTurnStarts).not.toContain(shadowed)
   })
 
-  it('derives the same route and boundaries from a seeded/forked session', () => {
-    const source = sessionWithTurn('scan-fork-source')
+  it('derives the same route and boundaries from a seeded/forked session', async () => {
+    const source = await sessionWithTurn('scan-fork-source')
     appendSelection(source, 'forked', 'forked')
-    const seeded = Session.create(SessionId('scan-forked'), source.snapshotEvents())
+    const seeded = await testSession('scan-forked', source.snapshotEvents())
     const scan = scanCompactionSession(seeded)
     expect(scan.pending).toEqual({ provider: 'forked', model: 'forked' })
     expect(scan.boundaries.userTurnStarts).toEqual([SessionSeq(2)])

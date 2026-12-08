@@ -7,7 +7,9 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -31,6 +33,7 @@ class Query extends SessionQueryEngine {
 function agent(session: Session): Agent { return { session, options: {} } as Agent }
 async function mountQuery(): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -74,7 +77,7 @@ describe('spill retention and address separation', () => {
 
   it('keeps a spilled result event readable after its file is deleted', async () => {
     const ctx = await mountQuery()
-    const session = ctx.sessions.create(SessionId('spill-event'), { meta: { createdAt: 1, cwd: '/work' } })
+    const session = await createLiveSession(ctx, { id: SessionId('spill-event'), meta: { createdAt: 1, cwd: '/work' } })
     const spill = await (async () => {
       const dir = await root()
       await ctx.plugin(LocalSpillStore, { root: dir, cleanupPeriodDays: 0 })
@@ -116,7 +119,7 @@ describe('spill retention and address separation', () => {
 
   it('reads a live session without persistence and fails unknown ids explicitly', async () => {
     const ctx = await mountQuery()
-    const session = ctx.sessions.create(SessionId('diskless-live'), { meta: { createdAt: 1, cwd: '/work' } })
+    const session = await createLiveSession(ctx, { id: SessionId('diskless-live'), meta: { createdAt: 1, cwd: '/work' } })
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'diskless body' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     const seq = session.surface.nodes[0]!

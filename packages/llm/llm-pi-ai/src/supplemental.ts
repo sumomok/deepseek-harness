@@ -138,27 +138,6 @@ const MODELS: Readonly<Record<string, readonly PiAiModelProfile[]>> = {
       input: ['text', 'image'],
     },
   ],
-  'kimi-coding': [
-    {
-      id: 'k3.1-pro',
-      name: 'Kimi K3.1 Pro',
-      contextWindow: 1_048_576,
-      maxTokens: 131_072,
-      input: ['text', 'image'],
-      reasoningEfforts: {
-        low: 'low',
-        high: 'high',
-        max: 'max',
-      },
-      // The Kimi coding endpoint rejects the developer role and the store
-      // parameter; the catalog declares both for k3, and this model is not in
-      // the catalog, so they are stated here.
-      compat: {
-        supportsDeveloperRole: false,
-        supportsStore: false,
-      },
-    },
-  ],
 }
 
 /**

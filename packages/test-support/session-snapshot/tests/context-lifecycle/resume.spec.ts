@@ -20,8 +20,11 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk, ToolCallId } from '@deepseek-ai/dsh-llm'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION, Session } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -83,12 +86,13 @@ function isReplaceSurfaceOp(value: unknown): boolean {
 async function mount(root: string): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(AgentRegistry)
-  void new TokenMeter(ctx)
+  await ctx.plugin(TokenMeter)
   await ctx.plugin(JsonlSessionPersistence, { root })
   await ctx.plugin(CompactionRehydration)
   await ctx.plugin(AgentLoop, { agents: [] })
@@ -97,13 +101,18 @@ async function mount(root: string): Promise<Context> {
 }
 
 /** Two complete turns, then whatever the interruption builds on top. */
-function baseSession(id: SessionId, turns = 2, seedEarly?: (session: Session) => void): Session {
-  const session = Session.create(id, undefined, {
-    version: SESSION_FORMAT_VERSION,
+async function baseSession(id: SessionId, turns = 2, seedEarly?: (session: Session) => void): Promise<Session> {
+  const dataCtx = new Context()
+  await dataCtx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(dataCtx, {
     id,
-    createdAt: Date.now(),
-    cwd: '/abs',
-    isSeeded: false,
+    header: {
+      version: SESSION_FORMAT_VERSION,
+      id,
+      createdAt: Date.now(),
+      cwd: '/abs',
+      isSeeded: false,
+    },
   })
   for (let turn = 1; turn <= turns; turn += 1) {
     session.append('turn/start', { turn })
@@ -134,10 +143,7 @@ function baseSession(id: SessionId, turns = 2, seedEarly?: (session: Session) =>
 
 /** Persist a validated in-memory log through the real backend seam. */
 async function seed(ctx: Context, session: Session): Promise<void> {
-  const detached = ctx.sessions.prepare(session.id, {
-    ...session.header.cwd === undefined ? {} : { meta: { cwd: session.header.cwd } },
-  })
-  const handle = await ctx.sessionPersistence.create(detached.header)
+  const handle = await ctx.sessionPersistence.create(session.header)
   await handle.append(session.snapshotEvents())
   await handle.close()
 }
@@ -163,7 +169,7 @@ describe.skipIf(!HAS_LOCK_BINDING)('resume after an interrupted compaction', () 
     const id = brandString<SessionId>('interrupted-open-start')
 
     const first = await mount(root)
-    const session = baseSession(id)
+    const session = await baseSession(id)
     session.append('compaction/start', { compactionId: brandString<CompactionId>('interrupted'), turn: 3 })
     await seed(first, session)
     await first.fiber.dispose()
@@ -186,7 +192,7 @@ describe.skipIf(!HAS_LOCK_BINDING)('resume after an interrupted compaction', () 
     const id = brandString<SessionId>('interrupted-append-only')
 
     const first = await mount(root)
-    const session = baseSession(id)
+    const session = await baseSession(id)
     session.append('compaction/start', { compactionId: brandString<CompactionId>('interrupted'), turn: 3 })
     const before = session.snapshotEvents().length
     await seed(first, session)
@@ -204,7 +210,7 @@ describe.skipIf(!HAS_LOCK_BINDING)('resume after an interrupted compaction', () 
     const id = brandString<SessionId>('interrupted-stale-evidence')
 
     const first = await mount(root)
-    const session = baseSession(id)
+    const session = await baseSession(id)
     session.append('compaction/start', { compactionId: brandString<CompactionId>('interrupted'), turn: 3 })
     session.append('session/end-seed', {})
     await seed(first, session)
@@ -232,7 +238,7 @@ class SummaryStubEngine extends BasicCompactionEngine {
 async function compactionCycle(id: SessionId): Promise<{ events: readonly SessionEvent[]; stage: Record<string, number> }> {
   const ctx = await mount(await tempRoot())
   // Task state lives *inside* the compacted range so a checkpoint shadows it.
-  const session = baseSession(id, 10, (early) => {
+  const session = await baseSession(id, 10, (early) => {
     early.append('todo/write', { todos: [{ content: 'plan', status: 'in_progress' }, { content: 'build', status: 'pending' }] })
     early.append('job/registered', {
       jobId: brandString<JobId>('job-open-1'), owner: id, kind: 'bash', label: 'bench job', startedAt: 1,
@@ -319,9 +325,8 @@ function rebuildCount(session: Session): number {
 async function seedPrefix(root: string, id: SessionId, events: readonly SessionEvent[], upto: number): Promise<void> {
   const ctx = await mount(root)
   // Every fixture in this file uses the `/abs` workspace; the header cwd is
-  // not an event, so the seeding prepare must carry it into the stored header.
-  const detached = ctx.sessions.prepare(id, { meta: { cwd: '/abs' } })
-  const handle = await ctx.sessionPersistence.create(detached.header)
+  // not an event, so the seeding header must carry it into the stored header.
+  const handle = await ctx.sessionPersistence.create(buildSessionHeader(id, { cwd: '/abs' }))
   await handle.append(events.slice(0, upto + 1))
   await handle.close()
   await ctx.fiber.dispose()

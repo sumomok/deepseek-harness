@@ -106,7 +106,7 @@ describe('summary blank = nothing to show', () => {
 
   it('a command that declared it configures the session keeps it blank', async () => {
     const { ctx, remote, attach } = await harness()
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('blank-configuring-command') })
     await attach(session)
     appendConfiguration(session)
     appendConfigurationCommand(session)
@@ -115,7 +115,7 @@ describe('summary blank = nothing to show', () => {
 
   it('an engaging command run clears blank', async () => {
     const { ctx, remote, attach } = await harness()
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('blank-engaging-command') })
     await attach(session)
     appendConfiguration(session)
     appendConfigurationCommand(session)
@@ -137,19 +137,19 @@ describe('summary blank = nothing to show', () => {
 describe('the blank fold itself', () => {
   it('reads the declaration: engages false keeps blank, absent or true clears it', async () => {
     const { ctx } = await harness()
-    const configured = ctx.sessions.create()
+    const configured = await createLiveSession(ctx, { id: brandString<SessionId>('fold-configured-command') })
     configured.append('command/run', {
       commandId: brandString<CommandId>('fold-cmd-0'), name: 'plan', args: '', source: { kind: 'user' }, engages: false,
     })
     expect(ctx.sessionQuery.getListMetadata(configured).blank).toBe(true)
 
-    const omitted = ctx.sessions.create()
+    const omitted = await createLiveSession(ctx, { id: brandString<SessionId>('fold-omitted-command') })
     omitted.append('command/run', {
       commandId: brandString<CommandId>('fold-cmd-1'), name: 'btw', args: '', source: { kind: 'user' },
     })
     expect(ctx.sessionQuery.getListMetadata(omitted).blank).toBe(false)
 
-    const explicit = ctx.sessions.create()
+    const explicit = await createLiveSession(ctx, { id: brandString<SessionId>('fold-explicit-command') })
     explicit.append('command/run', {
       commandId: brandString<CommandId>('fold-cmd-2'), name: 'btw', args: '', source: { kind: 'user' }, engages: true,
     })
@@ -158,14 +158,14 @@ describe('the blank fold itself', () => {
 
   it('clears on the run, not on the command result', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('fold-command-result') })
     session.append('command/done', { commandId: brandString<CommandId>('fold-cmd-3'), kind: 'success', text: 'Done.' })
     expect(ctx.sessionQuery.getListMetadata(session).blank).toBe(true)
   })
 
   it('leaves an already-cleared bit down', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('fold-already-cleared') })
     session.append('turn/start', { turn: 0 })
     session.append('plan/mode', { active: true })
     expect(ctx.sessionQuery.getListMetadata(session)).toEqual({ blank: false, lastPromptAt: null })

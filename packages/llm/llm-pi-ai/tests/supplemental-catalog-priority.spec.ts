@@ -8,12 +8,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 
 vi.mock('@earendil-works/pi-ai/providers/all', () => {
-  const kimiModels = [{
-    id: 'k3.1-pro',
-    name: 'Catalog K3.1 Pro',
+  const ollamaModels = [{
+    id: 'deepseek-v4.1-flash',
+    name: 'Catalog DeepSeek V4.1 Flash',
     api: 'openai-completions',
-    baseUrl: 'https://catalog.test/v1',
-    provider: 'kimi-coding',
+    baseUrl: 'https://catalog.test/ollama/v1',
+    provider: 'ollama',
     input: ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: 4096,
@@ -21,11 +21,10 @@ vi.mock('@earendil-works/pi-ai/providers/all', () => {
   }]
   return {
     builtinProviders: () => [
-      { id: 'kimi-coding', baseUrl: 'https://catalog.test/v1', auth: {} },
       { id: 'ollama', baseUrl: 'https://catalog.test/ollama/v1', auth: {} },
     ],
-    getBuiltinModels: (provider: string) => provider === 'kimi-coding' ? kimiModels : [],
-    getAllBuiltinModels: (provider: string) => provider === 'kimi-coding' ? kimiModels : [],
+    getBuiltinModels: (provider: string) => provider === 'ollama' ? ollamaModels : [],
+    getAllBuiltinModels: (provider: string) => provider === 'ollama' ? ollamaModels : [],
   }
 })
 
@@ -36,19 +35,29 @@ import { resolveRouteModels } from '../src/catalog.ts'
 describe('installed catalog priority', () => {
   it('keeps a catalog model the supplemental table also lists', () => {
     const { models, configuredMaxTokens } = resolveRouteModels({
-      provider: 'kimi-coding',
+      provider: 'ollama',
       defaultContextWindow: 1_000_000,
       defaultMaxTokens: 128_000,
       defaultInput: ['text'],
     })
 
     // The catalog's entry serves once, under its own name and capacities; the
-    // supplemental entry adds neither a duplicate nor its reasoning levels.
-    expect(models.map(model => model.id)).toEqual(['k3.1-pro'])
+    // supplemental entry adds neither a duplicate nor its reasoning levels,
+    // while the remaining supplemental entries still fill the gap.
+    expect(models.map(model => model.id)).toEqual([
+      'deepseek-v4.1-flash',
+      'deepseek-v4-pro',
+      'kimi-k3',
+      'kimi-k2.7-code',
+      'glm-5.3',
+      'glm-5.3-flash',
+      'minimax-m3',
+      'mistral-large-4',
+    ])
     expect(models[0]).toMatchObject({
-      name: 'Catalog K3.1 Pro',
+      name: 'Catalog DeepSeek V4.1 Flash',
       api: 'openai-completions',
-      baseUrl: 'https://catalog.test/v1',
+      baseUrl: 'https://catalog.test/ollama/v1',
       contextWindow: 4096,
       maxTokens: 2048,
       input: ['text'],

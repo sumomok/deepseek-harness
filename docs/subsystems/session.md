@@ -1198,6 +1198,17 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote('search') async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue>
 
 /**
+ * Search visible Session content at message granularity, addressing every hit
+ * by the Session and event it came from. Unlike {@link search}, which reports
+ * matching Sessions, each item names one message so a client can open it, and
+ * paging continues through the cursor this returns.
+ * @param request - literal message-content query and an optional continuation cursor.
+ * @param signal - cancellation for list and search reads.
+ * @returns this page's authorized hits and the cursor for the next one.
+ */
+@Remote('searchMessages') searchMessages(request: SessionMessageSearchRequest, signal: AbortSignal): Promise<SessionMessageSearchValue>
+
+/**
  * Create one ordinary Session for a new conversation, reusing the named blank Session while it is reusable.
  * @param request - optional blank Session to reuse, location, and Agent preset.
  * @returns the created or reused Session identity and its preset when configured.
@@ -1210,6 +1221,23 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
  * @returns the normalized selection installed for the Session, without waiting for default persistence.
  */
 @Remote('selectModel') selectModel(request: SessionSelectModelRequest): Promise<SessionSelectModelValue>
+
+/**
+ * Batch existence/kind probe for the three-layer clickable-reference
+ * verification stage: a read-only `stat` per path, never a directory
+ * listing or a content read. Always available — unlike a directory
+ * picker's browse capability, this makes no filesystem choice a
+ * deployment might want to withhold beyond what `desktopFiles.open`'s own
+ * pre-check already performs per path. Capped at
+ * {@link PROBE_TARGETS_MAX_PATHS} paths per call (a larger or empty batch
+ * fails `gateway/bad-request` before probing starts) and run with bounded
+ * internal concurrency, so a caller with more candidates issues several
+ * calls rather than one unbounded one.
+ * @param request - paths to probe, in the order results are returned.
+ * @returns one result per requested path, in the same order.
+ * @throws RemoteError when the batch is empty or exceeds the size cap.
+ */
+@Remote('probeTargets') async probeTargets(request: SessionProbeTargetsRequest): Promise<SessionProbeTargetsValue>
 
 /**
  * Rename one Session after explicitly resuming it.
@@ -1228,8 +1256,10 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote('fork') fork(request: SessionForkRequest): Promise<SessionForkValue>
 
 /**
- * Admit one prompt after explicitly resuming its Session.
- * @param request - Session identity, prompt content, source metadata, and delivery mode.
+ * Admit one prompt after explicitly resuming its Session. Empty content and
+ * out-of-bounds references are rejected with `gateway/bad-request`; accepted
+ * references are recorded on the message source only, after `principal`.
+ * @param request - Session identity, prompt content, references, source metadata, and delivery mode.
  * @param signal - caller cancellation before prompt admission begins.
  * @returns acknowledgement that the Agent accepted the prompt.
  */
@@ -1329,7 +1359,7 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote({ mode: 'stream' }) async *control(signal: AbortSignal): AsyncIterable<SessionControlFrame>
 ```
 
-Types: [SessionId](core.md) · [SessionSearchRequest](session-query.md)
+Types: [SessionId](core.md) · [SessionMessageSearchRequest](session-query.md) · [SessionSearchRequest](session-query.md)
 
 Source: [`packages/api/session-controller/src/index.ts`](../../packages/api/session-controller/src/index.ts)
 

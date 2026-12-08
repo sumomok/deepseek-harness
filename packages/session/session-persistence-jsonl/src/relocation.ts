@@ -268,8 +268,15 @@ export interface JsonlRelocationRuntime {
    * @param root - resolved backend root.
    * @param compression - configured encoding.
    * @param warn - receives one message per intent left in place.
+   * @param rootNames - optional direct entry names of `root` already listed by the caller.
+   * @returns whether at least one intent file existed and was processed.
    */
-  sweep(root: string, compression: JsonlCompression, warn: (message: string) => void): Promise<void>
+  sweep(
+    root: string,
+    compression: JsonlCompression,
+    warn: (message: string) => void,
+    rootNames?: readonly string[],
+  ): Promise<boolean>
   /**
    * Remove what a relocation that died before publishing its intent left: its
    * intent temporaries and the Session directories it created, which hold
@@ -286,8 +293,14 @@ export interface JsonlRelocationRuntime {
    * @param root - resolved backend root.
    * @param directories - every Session directory under the root with its entry names.
    * @param warn - receives one message per Session whose remainders stay after a failure.
+   * @param rootNames - optional direct entry names of `root` already listed by the caller.
    */
-  discardRemainders(root: string, directories: readonly JsonlSessionDirectory[], warn: (message: string) => void): Promise<void>
+  discardRemainders(
+    root: string,
+    directories: readonly JsonlSessionDirectory[],
+    warn: (message: string) => void,
+    rootNames?: readonly string[],
+  ): Promise<void>
   /**
    * Whether two directory spellings name one physical directory; an absent
    * directory names none.
@@ -1146,21 +1159,33 @@ async function discardSessionRemainders(remainders: SessionRemainders, x: Reloca
   }
 }
 
+async function readRootNames(
+  root: string,
+  rootNames: readonly string[] | undefined,
+  subject: string,
+  warn: (message: string) => void,
+  x: RelocationInternals,
+): Promise<readonly string[] | undefined> {
+  if (rootNames !== undefined) return rootNames
+  try {
+    return await x.fs.readdir(root)
+  } catch (error: unknown) {
+    if (!hasCode(error, 'ENOENT')) warn(`${subject} under "${root}" cannot be listed: ${String(error)}`)
+    return undefined
+  }
+}
+
 async function discardRemainders(
   root: string,
   directories: readonly JsonlSessionDirectory[],
   warn: (message: string) => void,
   x: RelocationInternals,
+  rootNames?: readonly string[],
 ): Promise<void> {
-  let rootNames: string[]
-  try {
-    rootNames = await x.fs.readdir(root)
-  } catch (error: unknown) {
-    if (!hasCode(error, 'ENOENT')) warn(`relocation remainders under "${root}" cannot be listed: ${String(error)}`)
-    return
-  }
+  const names = await readRootNames(root, rootNames, 'relocation remainders', warn, x)
+  if (names === undefined) return
   const temporaries = new Map<string, string[]>()
-  for (const name of rootNames.filter(entry => INTENT_TEMPORARY.test(entry))) {
+  for (const name of names.filter(entry => INTENT_TEMPORARY.test(entry))) {
     const intent = name.slice(0, name.indexOf('.json.') + '.json'.length)
     temporaries.set(intent, [...temporaries.get(intent) ?? [], join(root, name)])
   }
@@ -1242,15 +1267,11 @@ export function createJsonlRelocationRuntime(
       }
       return true
     },
-    async sweep(root, compression, warn) {
-      let names: string[]
-      try {
-        names = await x.fs.readdir(root)
-      } catch (error: unknown) {
-        if (!hasCode(error, 'ENOENT')) warn(`relocation intents under "${root}" cannot be listed: ${String(error)}`)
-        return
-      }
-      for (const name of names.filter(entry => INTENT_FILE.test(entry)).sort()) {
+    async sweep(root, compression, warn, rootNames) {
+      const names = await readRootNames(root, rootNames, 'relocation intents', warn, x)
+      if (names === undefined) return false
+      const intents = names.filter(entry => INTENT_FILE.test(entry)).sort()
+      for (const name of intents) {
         const path = join(root, name)
         try {
           const settled = await recoverFile(root, compression, path, x)
@@ -1265,8 +1286,9 @@ export function createJsonlRelocationRuntime(
           warn(`relocation intent "${path}" stays: ${String(error)}`)
         }
       }
+      return intents.length > 0
     },
-    discardRemainders: (root, directories, warn) => discardRemainders(root, directories, warn, x),
+    discardRemainders: (root, directories, warn, rootNames) => discardRemainders(root, directories, warn, x, rootNames),
     isSameDirectory: async (target, source) => await relateDirectories(target, source, x) === 'same',
     discardDirectory: dir => discardDirectory(dir, x),
   }

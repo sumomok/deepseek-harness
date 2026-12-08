@@ -504,8 +504,8 @@ describe('SQLite session search', () => {
 
   it('returns every matching message across sessions instead of one strong hit per session', async () => {
     const ctx = await liveContext()
-    const first = ctx.sessions.create(brandString<SessionId>('messages-first'))
-    const second = ctx.sessions.create(brandString<SessionId>('messages-second'))
+    const first = await createLiveSession(ctx, { id: brandString<SessionId>('messages-first') })
+    const second = await createLiveSession(ctx, { id: brandString<SessionId>('messages-second') })
     // Distinct lengths keep the length tiebreaker decisive, so the expected
     // order does not depend on the wall clock the appends happen to share.
     for (const [session, text] of [
@@ -534,9 +534,33 @@ describe('SQLite session search', () => {
     expect(page.nextCursor).toBeUndefined()
   })
 
+  it('orders equal-length message matches by recency, session id code-unit order, and descending seq', async () => {
+    const ctx = await liveContext()
+    const messageEvent = (seq: number, time: number) => ({
+      type: 'user/message' as const,
+      seq: SessionSeq(seq),
+      time,
+      data: createUserMessage({ content: [{ type: 'text', text: 'needle tie' }], source: { kind: 'user' } }),
+      surfaceOp: 'append' as const,
+    })
+    await createLiveSession(ctx, { id: brandString<SessionId>('tie-c'), seed: [messageEvent(0, 100)] })
+    await createLiveSession(ctx, { id: brandString<SessionId>('tie-a'), seed: [messageEvent(0, 100), messageEvent(1, 100)] })
+    await createLiveSession(ctx, { id: brandString<SessionId>('tie-b'), seed: [messageEvent(0, 100)] })
+    await createLiveSession(ctx, { id: brandString<SessionId>('tie-later'), seed: [messageEvent(0, 200)] })
+
+    const page = await ctx.sessionQuery.searchMessages({ query: 'needle' })
+    expect(page.items.map(hit => [hit.sessionId, hit.seq])).toEqual([
+      [brandString<SessionId>('tie-later'), SessionSeq(0)],
+      [brandString<SessionId>('tie-a'), SessionSeq(1)],
+      [brandString<SessionId>('tie-a'), SessionSeq(0)],
+      [brandString<SessionId>('tie-b'), SessionSeq(0)],
+      [brandString<SessionId>('tie-c'), SessionSeq(0)],
+    ])
+  })
+
   it('finds literal substrings anywhere and requires every term', async () => {
     const ctx = await liveContext()
-    const glued = ctx.sessions.create(brandString<SessionId>('literal-glued'))
+    const glued = await createLiveSession(ctx, { id: brandString<SessionId>('literal-glued') })
     glued.append(
       'user/message',
       createUserMessage({
@@ -544,7 +568,7 @@ describe('SQLite session search', () => {
       }),
       { surfaceOp: 'append' },
     )
-    const spaced = ctx.sessions.create(brandString<SessionId>('literal-spaced'))
+    const spaced = await createLiveSession(ctx, { id: brandString<SessionId>('literal-spaced') })
     spaced.append(
       'user/message',
       createUserMessage({
@@ -572,7 +596,7 @@ describe('SQLite session search', () => {
 
   it('keeps a long scan responsive and still ranks the whole matching set', async () => {
     const ctx = await liveContext()
-    const session = ctx.sessions.create(brandString<SessionId>('yielding-scan'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('yielding-scan') })
     for (let index = 0; index < 300; index += 1) {
       session.append(
         'user/message',
@@ -593,7 +617,7 @@ describe('SQLite session search', () => {
 
   it('pages messages with a cursor that the session and event scopes reject', async () => {
     const ctx = await liveContext()
-    const session = ctx.sessions.create(brandString<SessionId>('messages-paged'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('messages-paged') })
     for (const text of ['needle a', 'needle bb', 'needle ccc']) {
       session.append(
         'user/message',
@@ -644,7 +668,7 @@ describe('SQLite session search', () => {
 
   it('refuses a message cursor in another scope or under a changed request', async () => {
     const ctx = await liveContext()
-    const session = ctx.sessions.create(brandString<SessionId>('cursor-scope'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('cursor-scope') })
     for (const text of ['needle a', 'needle bb', 'needle ccc']) {
       session.append(
         'user/message',
@@ -672,7 +696,7 @@ describe('SQLite session search', () => {
 
   it('rejects a cursor that decodes to something other than an object', async () => {
     const ctx = await liveContext()
-    const session = ctx.sessions.create(brandString<SessionId>('cursor-shape'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('cursor-shape') })
     session.append(
       'user/message',
       createUserMessage({ content: [{ type: 'text', text: 'needle' }], source: { kind: 'user' } }),
@@ -1872,6 +1896,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     const build = async (): Promise<void> => {
       const ctx = new Context()
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       const persistence = await ctx.plugin(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
       const search = await ctx.plugin(SqliteSessionQueryEngine, { path: searchPath })
@@ -1895,6 +1920,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     const markerHits = async (): Promise<number> => {
       const ctx = new Context()
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       const persistence = await ctx.plugin(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
       const search = await ctx.plugin(SqliteSessionQueryEngine, { path: searchPath })

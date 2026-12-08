@@ -225,7 +225,11 @@ async function startInEnvironment(ctx: Context, command: string, cwd: string | u
 
 /** Wait for a background job to settle and read it the way the model does. */
 async function settledOutput(ctx: Context, jobId: JobId): Promise<string> {
-  return text(await callJobs(ctx, 'job_output', { job_id: jobId, wait: true, timeout_ms: 10_000 }))
+  await vi.waitFor(() => {
+    const status = ctx.jobs.get(jobId).status
+    if (status === 'running' || status === 'stopping') throw new Error(`job ${jobId} is still ${status}`)
+  }, { timeout: 10_000, interval: 10 })
+  return text(await callJobs(ctx, 'job_output', { job_id: jobId }))
 }
 
 /** Wait until a command wrote its process ids to `file`. */
@@ -441,7 +445,10 @@ describe('environment background bash', () => {
     ctx = await setup('through a daemon', { jobs: true })
     const command = 'until [ -e go ]; do sleep 0.02; done; echo value-42; echo warn >&2; exit 7'
     const started = await callInEnvironment(ctx, { command, run_in_background: true }, dir)
-    expect(text(started)).toMatch(/^started background job bash-[0-9a-f]{16}$/)
+    expect(text(started)).toMatch(new RegExp(
+      '^started background job bash-[0-9a-f]{16}\\. It will not reopen your turn — '
+      + 'do not wait for it; job_output reads what it has produced so far\\.$',
+    ))
     const { jobId } = started.value as { jobId: JobId }
     expect(started.value).toEqual({ kind: 'background', jobId, cwd: dir })
     expect(ctx.jobs.get(jobId)).toMatchObject({ kind: 'bash', label: command, status: 'running' })

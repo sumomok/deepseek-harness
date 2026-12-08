@@ -63,7 +63,12 @@ async function setup(home: string, environments: boolean): Promise<Context> {
       },
     }))
   }
-  await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: true })
+  await ctx.plugin(SkillFileSystem, {
+    dshHome: join(home, '.dsh'),
+    agentsHome: join(home, '.agents'),
+    claudeHome: join(home, '.claude'),
+    watch: true,
+  })
   return ctx
 }
 
@@ -104,7 +109,7 @@ describe('skill roots in a non-local tool environment', () => {
       const snapshot = await ctx.skills.snapshot({ cwd: remote, environment: 'build' })
       expect(snapshot.complete).toBe(false)
       expect(snapshot.skills.map(skill => skill.name)).toEqual(['installed-skill'])
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`skill root "${join(remote, '.agents/skills')}" in environment "build" skipped: environment "build" is unavailable`))
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`skill-filesystem: skill directory ${join(remote, '.agents/skills')} in environment "build" skipped: SKILL_READ_FAILED: environment "build" is unavailable`))
     } finally {
       await ctx.fiber.dispose()
     }

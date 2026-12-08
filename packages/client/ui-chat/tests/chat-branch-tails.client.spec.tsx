@@ -42,8 +42,6 @@ const userSlots: PropsRenderSlots<'conversation.chat.user.before' | 'conversatio
 }
 let renderUserContent: ReturnType<typeof createUserContentFixture>
 beforeEach(() => { renderUserContent = createUserContentFixture() })
-// These arms assert bubble chrome, so the contributed-action seat stays empty.
-const renderUserActions: ChatNodeViewProps['renderUserActions'] = () => null
 const RETRY_ID = 'retry-fixture' as Extract<ConversationNode, { kind: 'model-retry' }>['retryId']
 
 // Recency scans the whole transcript; a detached fixture is its own latest row.
@@ -96,7 +94,7 @@ function MessageItem({
   }
   const props: Partial<Omit<ChatNodeViewProps, 'node'>> & { node: ChatConversationViewNode } = {
     node: viewNode, t: translate, loadImage: unusedImageLoader, renderFactorySlot: renderUserFactory,
-    openFile: vi.fn(), useChat: useDetachedChat, renderUserActions, stepRunsGrouped,
+    openFile: vi.fn(), useChat: useDetachedChat, stepRunsGrouped,
   }
   switch (node.kind) {
     case 'user':

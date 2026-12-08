@@ -531,8 +531,14 @@ describe('explicit base commits', () => {
     const fixture = repository(test)
     fixture.record('registry\n\nPatch: alpha-seam')
     fixture.git(['tag', '-a', 'annotated', '-m', 'annotated'])
-    const value = kind === 'missing' ? '0'.repeat(40)
-      : fixture.git(['rev-parse', kind === 'tag' ? 'refs/tags/annotated' : kind === 'blob' ? 'HEAD:base.md' : 'HEAD^{tree}'])
+    const refForKind = {
+      tag: 'refs/tags/annotated',
+      blob: 'HEAD:base.md',
+      tree: 'HEAD^{tree}',
+    } as const
+    const value = kind === 'missing'
+      ? '0'.repeat(40)
+      : fixture.git(['rev-parse', refForKind[kind]])
     fixture.write(REGISTRY_PATH, registryForCommit(value))
     const result = runCheck(fixture.root)
     expect(result.status).toBe('failed')

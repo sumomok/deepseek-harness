@@ -174,7 +174,7 @@ function buildProseReferents(
         // a prose referent instead reaches the Host path opener, and the raw
         // RemoteError is rethrown (not flattened to a message-only Error) so
         // the .catch below can classify a not-found race by `.code`.
-        const result = await ctx.remote.session.openWorkspacePath({ path: referentSpan.target })
+        const result = await ctx.remote.desktopFiles.open({ path: referentSpan.target })
         if (!result.ok) throw result.error
       }
       // `session/path-not-found` gets the same downgrade the terminal card
@@ -392,7 +392,6 @@ export function apply(ctx: Context): void {
     name: 'conversation.chat.flow', locale: NS, store: chatStore,
     children: {
       'conversation.chat.node': { kind: 'keyed', scope: 'session', inject: CHAT_NODE_INJECT },
-      'conversation.chat.user-actions': { kind: 'list', scope: 'session' },
     },
     inject: (sessionId: SessionId): ChatFlowDataInjected => {
       const binding = ctx.sessions.binding(sessionId)

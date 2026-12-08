@@ -1,4 +1,5 @@
 /** Native desktop file operations after verification through the Host filesystem. */
+import { stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -77,7 +78,8 @@ export class DesktopFiles extends TypertRemoteService {
    * @param request - Host path, already resolved by a Session-aware caller, and the requested action.
    * @param signal - caller lifetime; abort terminates the native command.
    * @returns confirmation after the native opener accepts the path.
-   * @throws RemoteError when the request is invalid, has no verified Host mapping, is cancelled, or the opener fails.
+   * @throws RemoteError when the request is invalid, has no verified Host mapping,
+   * the path does not exist, is cancelled, or the opener fails.
    */
   @Remote
   async open(
@@ -86,6 +88,21 @@ export class DesktopFiles extends TypertRemoteService {
   ): Promise<DesktopFileOpenValue> {
     try {
       const path = await this.verifyDesktopPath(request.path, signal)
+      try {
+        await stat(path)
+      } catch (error: unknown) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          throw new RemoteError('session/path-not-found', `path does not exist: ${path}`, { path })
+        }
+        // Any other stat failure (permission, a non-directory path segment, a
+        // transient sharing violation, ...) is not this check's call to make:
+        // fall through and let the opener report it.
+      }
+      // The stat above is itself an await: an abort landing while it was in
+      // flight would otherwise reach the opener already-fired, which an
+      // opener that only listens for the live abort event (rather than also
+      // polling `signal.aborted` up front) would never observe.
+      signal.throwIfAborted()
       if (request.action === 'reveal') await this.revealPath(path, signal)
       else if (request.application !== undefined) await this.openFileApplication(path, request.application, signal)
       else await this.openPath(path, signal)

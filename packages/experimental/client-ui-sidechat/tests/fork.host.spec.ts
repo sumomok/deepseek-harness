@@ -36,6 +36,10 @@ class TestSessionQuery extends SessionQueryEngine {
     return this[Service.init]()
   }
 
+  override searchMessages(): Promise<never> {
+    return Promise.reject(new Error('message search is not configured in this test'))
+  }
+
   override searchSessions(): Promise<never> {
     return Promise.reject(new Error('session search is not configured in this test'))
   }

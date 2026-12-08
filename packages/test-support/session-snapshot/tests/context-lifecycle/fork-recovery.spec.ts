@@ -2,9 +2,11 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { createMessage, createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createLiveSession, prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
@@ -54,6 +56,7 @@ function appendTurn(session: Session, turn: number, results: number): void {
 }
 async function mount(): Promise<{ ctx: Context; parent: Session; child: Session; noticeSeq: number }> {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -62,7 +65,7 @@ async function mount(): Promise<{ ctx: Context; parent: Session; child: Session;
   await ctx.plugin(Query)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(ToolSessionQuery)
-  new TokenMeter(ctx)
+  await ctx.plugin(TokenMeter)
   new Microcompact(ctx, {
     enabled: true,
     minIdleSeconds: 0,
@@ -73,7 +76,7 @@ async function mount(): Promise<{ ctx: Context; parent: Session; child: Session;
   })
   vi.useFakeTimers()
   vi.setSystemTime(1_000)
-  const parent = ctx.sessions.create(SessionId('fork-parent'), { meta: { createdAt: 1, cwd: '/work' } })
+  const parent = await createLiveSession(ctx, { id: SessionId('fork-parent'), meta: { createdAt: 1, cwd: '/work' } })
   appendTurn(parent, 1, 0)
   vi.setSystemTime(1_000 + 3_900_000)
   appendTurn(parent, 2, 25)
@@ -82,7 +85,15 @@ async function mount(): Promise<{ ctx: Context; parent: Session; child: Session;
   ctx.microcompact.apply(parent, preview)
   const notice = preview.entries[0]!.replacement.content[0]
   if (notice?.type !== 'text') throw new Error('expected notice')
-  const child = ctx.sessions.fork(parent.id, undefined, SessionId('fork-child'))
+  const childData = await parent.readonlyView().fork(SessionId('fork-child'), { at: SessionSeq(parent.seq - 1) })
+  const child = prepareStoredSession(ctx, childData, { mode: 'create' })
+  await childData.flush()
+  const detachChild = ctx.sessions.enter(child)
+  ctx.sessions.announce(child)
+  ctx.effect(() => async () => {
+    await childData.close()
+    detachChild()
+  })
   vi.useRealTimers()
   return { ctx, parent, child, noticeSeq: preview.entries[0]!.addressSeq }
 }
@@ -124,10 +135,10 @@ describe('fork authorization boundary', () => {
       return batch.results[0]!.result
     }
 
-    const sibling = ctx.sessions.create(SessionId('same-cwd-sibling'), { meta: { createdAt: 1, cwd: '/work' } })
+    const sibling = await createLiveSession(ctx, { id: SessionId('same-cwd-sibling'), meta: { createdAt: 1, cwd: '/work' } })
     expect((await execute(sibling, parent.id, noticeSeq)).isError).not.toBe(true)
 
-    const outsider = ctx.sessions.create(SessionId('other-cwd'), { meta: { createdAt: 1, cwd: '/other' } })
+    const outsider = await createLiveSession(ctx, { id: SessionId('other-cwd'), meta: { createdAt: 1, cwd: '/other' } })
     const denied = await execute(outsider, parent.id, noticeSeq)
     expect(denied.isError).toBe(true)
     expect(denied.content.map(block => block.type === 'text' ? block.text : '').join('\n'))
@@ -136,6 +147,7 @@ describe('fork authorization boundary', () => {
     // Reopen only the fork child's inherited log in a fresh Context: the
     // child still carries the event, but the parent-id address cannot resolve.
     const second = new Context()
+    await second.plugin(PersistedSessionDataService)
     await second.plugin(SessionStore)
     await second.plugin(SessionProjectionRegistry)
     await second.plugin(SystemPrompt)
@@ -144,7 +156,8 @@ describe('fork authorization boundary', () => {
     await second.plugin(Query)
     await second.plugin(AgentRegistry)
     await second.plugin(ToolSessionQuery)
-    const orphan = second.sessions.create(child.id, {
+    const orphan = await createLiveSession(second, {
+      id: child.id,
       seed: child.snapshotEvents(),
       inheritedEventCount: child.inheritedEventCount,
       meta: { createdAt: 1, cwd: '/work', parentSession: parent.id, isSeeded: true },
@@ -173,7 +186,7 @@ describe('fork authorization boundary', () => {
       (result.error as { info?: { code?: string } } | undefined)?.info?.code
 
     // Non-parent, cross-cwd, over-boundary, and cwd-less callers stay rejected.
-    const nonParent = second.sessions.create(SessionId('non-parent'), { meta: { createdAt: 1, cwd: '/other' } })
+    const nonParent = await createLiveSession(second, { id: SessionId('non-parent'), meta: { createdAt: 1, cwd: '/other' } })
     const nonParentRead = (await second.tools.execute({
       calls: [{ type: 'tool-call', id: ToolCallId('read-non-parent'), name: 'session_event_read', arguments: JSON.stringify({ session_id: nonParent.id, seq: 0 }) }],
       signal: new AbortController().signal, agent: agent(orphan),
@@ -188,7 +201,8 @@ describe('fork authorization boundary', () => {
     expect(over.isError).toBe(true)
     expect(errorCode(over)).toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
 
-    const cross = ctx.sessions.create(SessionId('cross-cwd-child'), {
+    const cross = await createLiveSession(ctx, {
+      id: SessionId('cross-cwd-child'),
       seed: child.snapshotEvents(), inheritedEventCount: child.inheritedEventCount,
       meta: { createdAt: 1, cwd: '/other', parentSession: parent.id, isSeeded: true },
     })
@@ -199,7 +213,8 @@ describe('fork authorization boundary', () => {
     expect(crossRead.isError).toBe(true)
     expect(errorCode(crossRead)).toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
 
-    const noCwd = second.sessions.create(SessionId('no-cwd-child'), {
+    const noCwd = await createLiveSession(second, {
+      id: SessionId('no-cwd-child'),
       seed: child.snapshotEvents(), inheritedEventCount: child.inheritedEventCount,
       meta: { createdAt: 1, parentSession: parent.id, isSeeded: true },
     })
