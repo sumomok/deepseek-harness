@@ -300,11 +300,12 @@ export function prepareException(
     // A trimmed stack carries the source position, so prefer it while it fits; a stack
     // that alone would overflow the remaining budget keeps the message rather than
     // turning the failure into an output-limit diagnostic.
-    const detail: unknown = isNativeError(error)
-      ? (typeof error.stack === 'string' && jsonStringBytesUpTo(error.stack, availableBytes) === undefined
+    let detail: unknown = error
+    if (isNativeError(error)) {
+      detail = typeof error.stack === 'string' && jsonStringBytesUpTo(error.stack, availableBytes) === undefined
         ? error.message
-        : error.stack ?? error.message)
-      : error
+        : error.stack ?? error.message
+    }
     message = typeof detail === 'string' ? detail : String(detail)
   } catch {
     message = 'program threw an unrenderable value'

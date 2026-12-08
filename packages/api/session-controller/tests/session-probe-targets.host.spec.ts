@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { stat } from 'node:fs/promises'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSessionTestRemote } from './test-remote.ts'
 

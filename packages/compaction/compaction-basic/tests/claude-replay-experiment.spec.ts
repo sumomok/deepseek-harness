@@ -13,11 +13,12 @@
  */
 import { readFileSync } from 'node:fs'
 import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createMessage, createSystemMessage, createUserMessage, LlmAdapter, LlmRuntime, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
 import BasicCompactionEngine from '../src/index.ts'
 import type { SummarizationInput } from '../src/summarizer.ts'
@@ -91,8 +92,8 @@ function toolCallsOf(content: unknown): { id: string; name: string; args: string
  * @param records - the segment's records, in order.
  * @returns the session, with a turn left open like a live one.
  */
-function replay(records: Record[]): Session {
-  const session = Session.create(SessionId('claude-replay'))
+async function replay(ctx: Context, records: Record[]): Promise<Session> {
+  const session = await createUnpublishedSession(ctx, { id: SessionId('claude-replay') })
   let turn = 0
   let step = 0
   let opened = false
@@ -202,12 +203,13 @@ describe.skipIf(TRANSCRIPT === undefined)('replay of a real transcript', () => {
     for (const share of [0.16, 0.08, 0.04, 0.02, 0.005]) {
       const retainTokens = Math.round(WINDOW * share)
       const ctx = new Context()
-      void new LlmRuntime(ctx)
-      new SessionProjectionRegistry(ctx)
-      void new TokenMeter(ctx)
+      await ctx.plugin(LlmRuntime)
+      await ctx.plugin(MemorySessionDataService)
+      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.plugin(TokenMeter)
       ctx.llm.registerAdapter([MODEL, 'actual'], new ContextAdapter(WINDOW))
       const engine = new ExperimentEngine(ctx, { auto: false, headroomTokens: 0, maxTokens: 8192, thresholdRatio: 0.4, retainTokens })
-      const session = replay(target)
+      const session = await replay(ctx, target)
       const before = ctx.tokenMeter.measure(session).surfaceTokens
       await engine.compactIfNeeded({ session, options: { provider: MODEL, model: MODEL } } as never, 'pressure', SIGNAL)
       const after = ctx.tokenMeter.measure(session).surfaceTokens

@@ -1,7 +1,8 @@
 import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ToolResultMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq, type Session } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { contextBreakdownProjectionDefinition } from '../../../llm/token-meter/src/breakdown-projection.ts'
@@ -27,11 +28,12 @@ function foldBreakdown(session: Session): void {
 }
 
 describe('isolated compaction/prune marker metering', () => {
-  it('poisons the next replacement that has no adjacent marker', () => {
+  it('poisons the next replacement that has no adjacent marker', async () => {
     const ctx = new Context()
-    new SessionProjectionRegistry(ctx)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
     const prices = new TokenMeter(ctx)
-    const session = Session.create(SessionId('marker-only'))
+    const session = await createUnpublishedSession(ctx, { id: SessionId('marker-only') })
     const markedSeq = appendResult(session)
     const otherSeq = appendResult(session)
     const marked = session.eventAt(markedSeq)
@@ -55,11 +57,12 @@ describe('isolated compaction/prune marker metering', () => {
     expect(() => { foldBreakdown(session) }).toThrow(/no adjacent shadow price/)
   })
 
-  it('expires harmlessly when the next event is a plain append', () => {
+  it('expires harmlessly when the next event is a plain append', async () => {
     const ctx = new Context()
-    new SessionProjectionRegistry(ctx)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
     const prices = new TokenMeter(ctx)
-    const session = Session.create(SessionId('marker-then-append'))
+    const session = await createUnpublishedSession(ctx, { id: SessionId('marker-then-append') })
     const seq = appendResult(session)
     const event = session.eventAt(seq)
     if (event?.type !== 'tool/result') throw new Error('expected a tool result')

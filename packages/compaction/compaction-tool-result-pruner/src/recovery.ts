@@ -92,9 +92,12 @@ export function splitSpillNotice(blocks: readonly ContentBlock[]): {
   const last = blocks.at(-1)
   if (last?.type !== 'text') return undefined
   const separatorAt = last.text.lastIndexOf('\n\n(')
-  const candidate = separatorAt < 0
-    ? (last.text.startsWith('(') ? last.text : undefined)
-    : last.text.slice(separatorAt + 2)
+  let candidate: string | undefined
+  if (separatorAt >= 0) {
+    candidate = last.text.slice(separatorAt + 2)
+  } else if (last.text.startsWith('(')) {
+    candidate = last.text
+  }
   if (candidate === undefined || !hasSpillNotice(candidate)) return undefined
   if (separatorAt < 0) return { blocks: [], notice: candidate }
   return {

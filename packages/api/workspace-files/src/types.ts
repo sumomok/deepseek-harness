@@ -212,6 +212,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'workspace-file/watch-unsupported': { readonly path: string }
     /** No entry exists at that path inside the workspace. */
     'workspace-file/not-found': { readonly path: string }
+    /** `desktopFiles.open` resolved a path that does not exist on the Host filesystem. */
+    'session/path-not-found': { readonly path: string }
     /**
      * The directory listing or watch path resolves outside the Session's
      * workspace root, and the path the backend resolved does not descend from that root.
@@ -233,3 +235,20 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     }
   }
 }
+
+/** Request to open or reveal one Host path on the Host desktop. */
+export interface DesktopFileOpenRequest {
+  /** File-manager navigation when requested; omission uses the default application. */
+  readonly action?: 'reveal'
+  /** Registered application identifier; ignored for reveal. Omission preserves the operating system default. */
+  readonly application?: string
+  /** Host filesystem path; Session-aware callers resolve workspace-relative paths first. */
+  readonly path: string
+}
+
+/** Confirmation that the Host handed a path to its native opener. */
+export interface DesktopFileOpenValue {
+  readonly opened: true
+}
+
+export type { NativeFileApplication } from '@deepseek-ai/dsh-native-command/types'

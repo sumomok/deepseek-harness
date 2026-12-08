@@ -7,9 +7,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import {
   SessionQueryEngine,
@@ -58,6 +61,7 @@ function hit(id: string, index = 0): SessionSearchHit {
 async function baseContext(): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   return ctx
@@ -113,7 +117,7 @@ function installSearchQuery(
 describe('session.searchMessages', () => {
   it('addresses every matching message by its Session and event position', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -140,7 +144,7 @@ describe('session.searchMessages', () => {
 
   it('drops hits the caller cannot see, keeping messages the transcript still shows', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -173,8 +177,8 @@ describe('session.searchMessages', () => {
 
   it('keeps the same event position in two Sessions apart', async () => {
     const ctx = await baseContext()
-    const first = ctx.sessions.create(sid('first'), { meta: header('first', '/first') })
-    const second = ctx.sessions.create(sid('second'), { meta: header('second', '/second') })
+    const first = await createLiveSession(ctx, { id: sid('first'), meta: header('first', '/first') })
+    const second = await createLiveSession(ctx, { id: sid('second'), meta: header('second', '/second') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -205,7 +209,7 @@ describe('session.searchMessages', () => {
 
   it('continues from the cursor the previous page returned', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -245,7 +249,7 @@ describe('session.searchMessages', () => {
 
   it('reuses the page size the first page negotiated when it continues', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -280,7 +284,7 @@ describe('session.searchMessages', () => {
 
   it('tells the caller to restart when its continuation outlived the index', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -314,7 +318,7 @@ describe('session.searchMessages', () => {
 
   it('refuses a continuation whose page size was raised past the Host bound', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -349,7 +353,7 @@ describe('session.searchMessages', () => {
 
   it('rejects a continuation this Host did not issue', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
       list: () => Promise.resolve([]),
     }) as never)
@@ -380,7 +384,7 @@ describe('session.search', () => {
 
   it('searches only list-visible ids and current conversation-message events', async () => {
     const ctx = await baseContext()
-    const live = ctx.sessions.create(sid('live'), { meta: header('live', '/live') })
+    const live = await createLiveSession(ctx, { id: sid('live'), meta: header('live', '/live') })
     live.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'live text' }],
       source: { kind: 'user' },
@@ -458,7 +462,7 @@ describe('session.search', () => {
 
   it('rejects invalid wire queries before invoking the search provider', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const searchSessions = vi.fn()
     await installSearchQuery(ctx, searchSessions)
     const remote = await createSessionTestRemote(ctx, defaults)
@@ -492,7 +496,7 @@ describe('session.search', () => {
   it('rejects snippets whose recorded provider violates the Host filters', async () => {
     const ctx = await baseContext()
     const visible = hit('visible')
-    ctx.sessions.create(visible.header.id, { meta: visible.header })
+    await createLiveSession(ctx, { id: visible.header.id, meta: visible.header })
     const withBestMatch = (
       index: number,
       bestMatch: Partial<SessionSearchHit['bestMatch']>,
@@ -530,7 +534,9 @@ describe('session.search', () => {
       return { ...item, header: { ...item.header, origin: index % 2 === 0 ? 'side' as const : 'subagent' as const } }
     })
     const ordinary = hit('ordinary', 20)
-    for (const item of [...hidden, ordinary]) ctx.sessions.create(item.header.id, { meta: item.header })
+    for (const item of [...hidden, ordinary]) {
+      await createLiveSession(ctx, { id: item.header.id, meta: item.header })
+    }
     const searchSessions = vi.fn()
       .mockResolvedValueOnce({ items: hidden, nextCursor: 'page-2' })
       .mockResolvedValueOnce({ items: [ordinary] })
@@ -550,7 +556,7 @@ describe('session.search', () => {
     const ctx = await baseContext()
     const items = Array.from({ length: 22 }, (_, index) => hit(`visible-${index}`, index))
     for (const item of items) {
-      ctx.sessions.create(item.header.id, { meta: item.header })
+      await createLiveSession(ctx, { id: item.header.id, meta: item.header })
     }
     const searchSessions = vi.fn()
       .mockResolvedValueOnce({
@@ -579,7 +585,7 @@ describe('session.search', () => {
     const ctx = await baseContext()
     const items = Array.from({ length: 21 }, (_, index) => hit(`visible-${index}`, index))
     for (const item of items) {
-      ctx.sessions.create(item.header.id, { meta: item.header })
+      await createLiveSession(ctx, { id: item.header.id, meta: item.header })
     }
     const invalidLimit = new SessionQueryError(
       'provider accepts at most 10 items',
@@ -625,7 +631,7 @@ describe('session.search', () => {
 
   it('counts a page-limit probe inside the 100-call budget', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const invalidLimit = new SessionQueryError(
       'provider accepts at most 10 items',
       'SESSION_QUERY_INVALID_LIMIT',
@@ -662,7 +668,7 @@ describe('session.search', () => {
     const freshFirst = hit('fresh-first', 2)
     const freshLast = hit('fresh-last', 3)
     for (const item of [oldOnly, shared, freshFirst, freshLast]) {
-      ctx.sessions.create(item.header.id, { meta: item.header })
+      await createLiveSession(ctx, { id: item.header.id, meta: item.header })
     }
     const late = hit('late-visible', 4)
     const stale = new SessionQueryError(
@@ -673,7 +679,7 @@ describe('session.search', () => {
       'provider accepts at most 10 items',
       'SESSION_QUERY_INVALID_LIMIT',
     )
-    const searchSessions = vi.fn((providerRequest: SessionSearchRequest) => {
+    const searchSessions = vi.fn(async (providerRequest: SessionSearchRequest) => {
       switch (searchSessions.mock.calls.length) {
         case 1:
           expect(providerRequest).toMatchObject({ limit: 20 })
@@ -689,7 +695,7 @@ describe('session.search', () => {
         case 3:
           expect(providerRequest).toMatchObject({ limit: 10 })
           expect(providerRequest.cursor).toBe('old-cursor')
-          ctx.sessions.create(late.header.id, { meta: late.header })
+          await createLiveSession(ctx, { id: late.header.id, meta: late.header })
           return Promise.reject(stale)
         case 4:
           expect(providerRequest).toMatchObject({ limit: 10 })
@@ -730,7 +736,7 @@ describe('session.search', () => {
   it('counts continuous stale restarts against the 100-call budget', async () => {
     const ctx = await baseContext()
     const partial = hit('partial')
-    ctx.sessions.create(partial.header.id, { meta: partial.header })
+    await createLiveSession(ctx, { id: partial.header.id, meta: partial.header })
     const stale = new SessionQueryError(
       'provider generation changed',
       'SESSION_QUERY_STALE_CURSOR',
@@ -762,7 +768,7 @@ describe('session.search', () => {
 
   it('gives abort priority over a coincident stale continuation failure', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const controller = new AbortController()
     const stale = new SessionQueryError(
       'provider generation changed',
@@ -790,7 +796,7 @@ describe('session.search', () => {
 
   it('does not retry a stale first-page failure', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const searchSessions = vi.fn(() => Promise.reject(new SessionQueryError(
       'provider generation changed before paging',
       'SESSION_QUERY_STALE_CURSOR',
@@ -812,7 +818,7 @@ describe('session.search', () => {
 
   it('does not adapt an invalid-limit continuation failure', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const searchSessions = vi.fn()
       .mockResolvedValueOnce({ items: [], nextCursor: 'page-2' })
       .mockRejectedValueOnce(new SessionQueryError(
@@ -839,7 +845,7 @@ describe('session.search', () => {
 
   it('stops page-limit adaptation at one item', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const searchSessions = vi.fn((providerRequest: SessionSearchRequest) => Promise.reject(
       new SessionQueryError(
         `provider rejects ${providerRequest.limit}`,
@@ -863,7 +869,7 @@ describe('session.search', () => {
 
   it('gives abort priority over a coincident invalid first-page limit', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const controller = new AbortController()
     const searchSessions = vi.fn(() => {
       controller.abort()
@@ -888,7 +894,7 @@ describe('session.search', () => {
 
   it('rejects an oversized provider page', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const oversized = Array.from({ length: 21 }, (_, index) => hit(`oversized-${index}`))
     const searchSessions = vi.fn(() => Promise.resolve({ items: oversized }))
     await installSearchQuery(ctx, searchSessions)
@@ -906,7 +912,7 @@ describe('session.search', () => {
 
   it('uses the learned provider limit for the overproduction guard', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const oversized = Array.from({ length: 11 }, (_, index) => hit(`oversized-${index}`))
     const searchSessions = vi.fn((providerRequest: SessionSearchRequest) => {
       if (providerRequest.limit === 20) {
@@ -934,7 +940,7 @@ describe('session.search', () => {
   it('bounds provider snippets to 240 Unicode code points without splitting astral text', async () => {
     const ctx = await baseContext()
     const visible = hit('visible')
-    ctx.sessions.create(visible.header.id, { meta: visible.header })
+    await createLiveSession(ctx, { id: visible.header.id, meta: visible.header })
     const expected = `${'x'.repeat(239)}😀`
     const overlong = {
       ...visible,
@@ -961,7 +967,7 @@ describe('session.search', () => {
 
   it('fails closed when the provider repeats a continuation cursor', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const searchSessions = vi.fn()
       .mockResolvedValueOnce({ items: [], nextCursor: 'repeated' })
       .mockResolvedValueOnce({ items: [], nextCursor: 'repeated' })
@@ -983,7 +989,7 @@ describe('session.search', () => {
     const ctx = await baseContext()
     const items = Array.from({ length: 21 }, (_, index) => hit(`visible-${index}`, index))
     for (const item of items) {
-      ctx.sessions.create(item.header.id, { meta: item.header })
+      await createLiveSession(ctx, { id: item.header.id, meta: item.header })
     }
     const searchSessions = vi.fn()
       .mockResolvedValueOnce({ items: items.slice(0, 20), nextCursor: 'repeated' })
@@ -1009,7 +1015,7 @@ describe('session.search', () => {
     const ctx = await baseContext()
     const items = Array.from({ length: 21 }, (_, index) => hit(`visible-${index}`, index))
     for (const item of items) {
-      ctx.sessions.create(item.header.id, { meta: item.header })
+      await createLiveSession(ctx, { id: item.header.id, meta: item.header })
     }
     const searchSessions = vi.fn()
       .mockResolvedValueOnce({ items: items.slice(0, 20), nextCursor: 'page-2' })
@@ -1035,7 +1041,7 @@ describe('session.search', () => {
 
   it('cancels on a continuation page and passes the carrier signal to both calls', async () => {
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const controller = new AbortController()
     const searchSessions = vi.fn()
       .mockResolvedValueOnce({ items: [], nextCursor: 'page-2' })
@@ -1152,7 +1158,7 @@ describe('session.search', () => {
 
   it('maps preflight cancellation, query cancellation, and provider failure', async () => {
     const missingCtx = await baseContext()
-    missingCtx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(missingCtx, { id: sid('visible'), meta: header('visible') })
     const missingApi = await createSessionTestRemote(missingCtx, defaults)
     const preAborted = new AbortController()
     preAborted.abort()
@@ -1166,7 +1172,7 @@ describe('session.search', () => {
     })
 
     const ctx = await baseContext()
-    ctx.sessions.create(sid('visible'), { meta: header('visible') })
+    await createLiveSession(ctx, { id: sid('visible'), meta: header('visible') })
     const aborted = new SessionQueryError('provider stopped', 'SESSION_QUERY_ABORTED')
     const searchSessions = vi.fn()
       .mockRejectedValueOnce(aborted)

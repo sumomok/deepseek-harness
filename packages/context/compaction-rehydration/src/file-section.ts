@@ -88,22 +88,19 @@ function pathWithin(cwd: string, path: string): boolean {
   return candidate === workspace || candidate.startsWith(`${workspace}/`)
 }
 
+const REFERENCE_DETAILS: Record<ReadReferenceReason, string> = {
+  missing: 'not found now',
+  unreadable: 'not readable now',
+  'not-file': 'no longer a regular file',
+  'partial-window': 'only a window was read earlier',
+  'changed-window': 'changed and only a window was read earlier',
+  oversized: 'too large to restate here',
+  unavailable: 'its state cannot be checked here',
+}
+
 /** One line naming a file the model does not need the content of. */
 function referenceLine(path: string, reason: ReadReferenceReason): string {
-  const detail = reason === 'missing'
-    ? 'not found now'
-    : reason === 'unreadable'
-      ? 'not readable now'
-      : reason === 'not-file'
-        ? 'no longer a regular file'
-        : reason === 'partial-window'
-          ? 'only a window was read earlier'
-          : reason === 'changed-window'
-            ? 'changed and only a window was read earlier'
-            : reason === 'oversized'
-              ? 'too large to restate here'
-              : 'its state cannot be checked here'
-  return `- \`${path}\` — ${detail}; read it again if needed.`
+  return `- \`${path}\` — ${REFERENCE_DETAILS[reason]}; read it again if needed.`
 }
 
 /** Render current content for one changed file, bounded and fenced safely. */

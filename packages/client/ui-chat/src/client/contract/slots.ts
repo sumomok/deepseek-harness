@@ -1,5 +1,5 @@
 /** Chat-owned Slot declarations and composed component props. */
-import type { ReactNode, RefObject } from 'react'
+import type { RefObject } from 'react'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { ChatRevealFailureReport } from './reveal.ts'
@@ -74,17 +74,10 @@ export interface AssistantActionOwnerProps {
   messageId: MessageId
 }
 
-/**
- * Owner currency of the user-message action strip: where the addressed message
- * sits in the durable log, plus the text its bubble rendered. A user message
- * carries no message id — `messageId` is the assistant-side identity space —
- * so `seq` addresses it.
- */
+/** Owner currency of durable user-message actions. */
 export interface UserActionOwnerProps {
-  /** Log position of the `user/message` event this strip addresses. */
-  seq: number
-  /** The message's joined text, the same string the built-in copy action writes. */
-  text: string
+  /** Durable identity of the message; a synthetic projection without one offers no actions. */
+  messageId: MessageId
 }
 
 /**
@@ -101,10 +94,6 @@ export interface StatsUsageOwnerProps {
    */
   cacheHitPercent: string | null
 }
-
-/** Slot-backed renderer for the actions one user-side message offers. */
-export type RenderUserActions = (owner: UserActionOwnerProps) => ReactNode
-
 /** Stable quota failure codes retained in the Session log; both raise the frame-wide notice. */
 export type QuotaNoticeCode = 'QUOTA' | 'ACCOUNT_QUOTA'
 
@@ -336,6 +325,7 @@ export interface ChatNodeHookContext {
   readonly turnData: ConversationLocationDataStore<ConversationTurnDataMap> | undefined
   readonly disclosureReset: ObservableSnapshot<number>
   readonly useGroupAction: UseGroupAction
+  readonly usePresentation: UsePresentation
 }
 
 /** Slot-level Hook factories for keyed Chat renderers. */
@@ -344,6 +334,8 @@ export interface ChatNodeInjected {
     turnData: SlotHookFactory<'conversation.chat.node', UseChatNodeTurnData>
     disclosure: SlotHookFactory<'conversation.chat.node', UseDisclosure>
     groupAction: SlotHookFactory<'conversation.chat.node', UseGroupAction>
+    /** Live work-details policy, for renderers whose presentation depends on the mode. */
+    presentation: SlotHookFactory<'conversation.chat.node', UsePresentation>
   }
 }
 
@@ -373,12 +365,6 @@ export interface ChatNodeOwnerProps {
   forkAt: (seq: number) => void
   /** Session-authorized image loader supplied by the Chat view. */
   loadImage: MessageImageLoader
-  /**
-   * Render the contributed actions of one user-side message. A chat node
-   * decides whether its message has a durable position to address; the pending
-   * steering bubble has none and receives no strip.
-   */
-  renderUserActions: RenderUserActions
   /** Resolve closing-Turn mentions with the supplied ordinary file gesture callback. */
   fileMentions: (owner: TurnTailOwnerProps, getFileTriggerProps: NonNullable<Parameters<ChatFileMentions['forClosing']>[2]>) => MarkdownFileMentions | undefined
   /**
@@ -435,14 +421,6 @@ export interface TurnProcessOwnerProps {
   readonly foldable: boolean
   readonly open: boolean
   setOpen(open: boolean): void
-}
-
-/** Shared presentation policy source for renderers that depend on the work-details mode. */
-export interface PresentationInjected {
-  hooks: {
-    /** Live presentation policy derived from the accepted work-details mode. */
-    presentation: ObservableSnapshot<ChatPresentationPolicy>
-  }
 }
 
 /** Full props of one keyed Chat renderer. */
@@ -571,7 +549,7 @@ export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps,
 /** Full props of the Chat-owned flow renderer. */
 export type ChatFlowSlotProps =
   PropsRuntime<'conversation.chat.flow'>
-  & PropsRenderSlots<'conversation.chat.node' | 'conversation.chat.user-actions'>
+  & PropsRenderSlots<'conversation.chat.node'>
   & PropsRenderFactories
   & PropsStore<ChatStore>
   & InjectFace<ChatFlowDataInjected>
@@ -703,14 +681,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      */
     'conversation.chat.assistant-actions': { kind: 'list'; scope: 'session'; owner: AssistantActionOwnerProps }
     /**
-     * Action strip attached to one user or admitted-steering message, rendered
-     * inside that message's IconActions row. The Chat flow declares this seat
-     * and hands every node a `renderUserActions` share: the `user` and
-     * `steering` entries both render it, and a child key has exactly one
-     * declaring entry. The render site passes the addressed message's log
-     * position and rendered text, so contributors add per-message actions
-     * without importing the chat implementation. Entries render by ascending
-     * `order`.
+     * Ordered actions for one durable user message. Each entry receives the
+     * message id; a fresh `id` adds an action and reusing one replaces that
+     * entry. With no entries, the standard action row remains unchanged.
      */
     'conversation.chat.user-actions': { kind: 'list'; scope: 'session'; owner: UserActionOwnerProps }
     /**

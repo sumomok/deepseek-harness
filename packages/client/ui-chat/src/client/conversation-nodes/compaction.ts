@@ -198,11 +198,10 @@ export const compactionDefinition: ConversationNodeDefinition<CompactionState> =
     // a live Context that already materialized the row may not withdraw it.
     const closed = bracketClosed(context)
     const settled = closed || bracketAbandoned(context)
-    const progress: CompactionProgress = closed
-      ? { kind: 'compaction-progress', status: 'ended' }
-      : settled
-        ? { kind: 'compaction-progress', status: 'interrupted' }
-        : { kind: 'compaction-progress', status: 'running' }
+    let status: CompactionProgress['status'] = 'running'
+    if (closed) status = 'ended'
+    else if (settled) status = 'interrupted'
+    const progress: CompactionProgress = { kind: 'compaction-progress', status }
     // The row ends the step run before it, so a folded step group never hides
     // it; whole-Turn folding still includes it.
     return chatNode(context, 'compaction', start.event.seq, progress, {

@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import Microcompact from '@deepseek-ai/dsh-compaction-microcompact'
@@ -25,6 +27,8 @@ describe('compaction-microcompact real Loader composition', () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-compact-microcompact-loader-'))
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, [
+      "- name: '@deepseek-ai/dsh-session-store'",
+      "- name: '@deepseek-ai/dsh-session-data-persisted'",
       "- name: '@deepseek-ai/dsh-session-projection'",
       "- name: '@deepseek-ai/dsh-token-meter'",
       "- name: '@deepseek-ai/dsh-compaction-microcompact'",
@@ -51,6 +55,8 @@ describe('compaction-microcompact real Loader composition', () => {
       value: {
         version: 'v2',
         async import(specifier: string) {
+          if (specifier === '@deepseek-ai/dsh-session-store') return SessionStore
+          if (specifier === '@deepseek-ai/dsh-session-data-persisted') return PersistedSessionDataService
           if (specifier === '@deepseek-ai/dsh-session-projection') return SessionProjectionRegistry
           if (specifier === '@deepseek-ai/dsh-token-meter') return TokenMeter
           if (specifier === '@deepseek-ai/dsh-compaction-microcompact') return Microcompact

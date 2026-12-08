@@ -11,13 +11,14 @@
  *   node_modules/.bin/vitest run tests/retention-experiment.spec.ts
  */
 import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { createMessage, createSystemMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { LlmAdapter, LlmRuntime } from '@deepseek-ai/dsh-llm'
 import type { LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
 import BasicCompactionEngine from '../src/index.ts'
 import type { SummarizationInput } from '../src/summarizer.ts'
@@ -64,8 +65,8 @@ const SIGNAL = new AbortController().signal
  * @param resultChars - Size of each tool result.
  * @returns The session, with a newer turn left open like a live one.
  */
-function workingSession(turns: number, resultChars: number): Session {
-  const session = Session.create(SessionId(`experiment-${String(turns)}`))
+async function workingSession(ctx: Context, turns: number, resultChars: number): Promise<Session> {
+  const session = await createUnpublishedSession(ctx, { id: SessionId(`experiment-${String(turns)}`) })
   const filler = 'x'.repeat(resultChars)
   for (let turn = 1; turn <= turns; turn += 1) {
     session.append('turn/start', { turn })
@@ -116,11 +117,12 @@ function workingSession(turns: number, resultChars: number): Session {
   return session
 }
 
-function createContext(): Context {
+async function createContext(): Promise<Context> {
   const ctx = new Context()
-  void new LlmRuntime(ctx)
-  new SessionProjectionRegistry(ctx)
-  void new TokenMeter(ctx)
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(TokenMeter)
   ctx.llm.registerAdapter([MODEL, 'actual'], new ContextAdapter(WINDOW))
   return ctx
 }
@@ -133,9 +135,9 @@ async function measure(configured: BasicCompactionConfig, turns: number, resultC
   ratio: number
   shadowed: number
 }> {
-  const ctx = createContext()
+  const ctx = await createContext()
   const engine = new ExperimentEngine(ctx, { auto: false, headroomTokens: 0, maxTokens: 8192, ...configured })
-  const session = workingSession(turns, resultChars)
+  const session = await workingSession(ctx, turns, resultChars)
   const before = ctx.tokenMeter.measure(session).surfaceTokens
   const result = await engine.compactIfNeeded(
     { session, options: { provider: MODEL, model: MODEL } } as never,

@@ -2,11 +2,12 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { SESSION_FORMAT_VERSION, Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SessionHeader } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { Session, SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
 import type {
   SessionEventSearchPage,
@@ -144,10 +145,16 @@ function digest(value: string): string {
   return createHash('sha256').update(value).digest('hex')
 }
 
+async function unpublished(sessionHeader: SessionHeader): Promise<Session> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  return createUnpublishedSession(ctx, { id: sessionHeader.id, header: sessionHeader })
+}
+
 describe('session memory recall', () => {
   it('injects one bounded untrusted message from the same workspace', async () => {
     const caller = header('caller', '/work/project')
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const prior = header('prior', '/work/project')
     const ctx = new Context()
     new FakeSessionQuery(ctx, [hit(prior, 7, 'Use pnpm test for the focused suite.')], traceFor(caller))
@@ -173,7 +180,7 @@ describe('session memory recall', () => {
 
   it('rejects a different workspace and a missing caller cwd', async () => {
     const caller = header('caller', '/work/project')
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const other = header('other', '/work/elsewhere')
     const ctx = new Context()
     new FakeSessionQuery(ctx, [hit(other, 1, 'other workspace secret')], traceFor(caller))
@@ -181,7 +188,7 @@ describe('session memory recall', () => {
     expect(await runPreStep(ctx, session)).toHaveLength(1)
 
     const noCwd = header('caller-no-cwd')
-    const noCwdSession = Session.create(noCwd.id, [], noCwd)
+    const noCwdSession = await unpublished(noCwd)
     const ctx2 = new Context()
     new FakeSessionQuery(ctx2, [hit(other, 1, 'other workspace secret')], traceFor(noCwd))
     apply(ctx2, { enabled: true })
@@ -193,7 +200,7 @@ describe('session memory recall', () => {
     const parent = header('parent', '/work/project')
     const child = header('child', '/work/project', { parentSession: caller.id })
     const subagent = header('subagent', '/work/project', { origin: 'subagent' })
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const ctx = new Context()
     new FakeSessionQuery(ctx, [
       hit(caller, 1, 'self'),
@@ -208,7 +215,7 @@ describe('session memory recall', () => {
 
   it('does not search on a later step or on an empty first entry', async () => {
     const caller = header('caller', '/work/project')
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const ctx = new Context()
     const query = new FakeSessionQuery(ctx, [hit(header('prior', '/work/project'), 1, 'x')], traceFor(caller))
     apply(ctx, { enabled: true })
@@ -219,7 +226,7 @@ describe('session memory recall', () => {
 
   it('escapes frame-closing history and keeps only allowed source metadata', async () => {
     const caller = header('caller', '/work/project')
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const prior = header('prior', '/work/project')
     const ctx = new Context()
     new FakeSessionQuery(ctx, [hit(
@@ -242,7 +249,7 @@ describe('session memory recall', () => {
 
   it('respects the UTF-8 byte budget', async () => {
     const caller = header('caller', '/work/project')
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const prior = header('prior', '/work/project')
     const ctx = new Context()
     new FakeSessionQuery(ctx, [hit(prior, 1, 'long '.repeat(5_000))], traceFor(caller))
@@ -258,7 +265,7 @@ describe('session memory recall', () => {
   it('injects once per turn and reuses the current surface for dedup', async () => {
     const caller = header('caller', '/work/project')
     const prior = header('prior', '/work/project')
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const ctx = new Context()
     const query = new FakeSessionQuery(ctx, [hit(prior, 4, 'cached guidance')], traceFor(caller))
     apply(ctx, { enabled: true })
@@ -283,7 +290,7 @@ describe('session memory recall', () => {
 
   it('caps the number of excerpts and tolerates a backend error', async () => {
     const caller = header('caller', '/work/project')
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const ctx = new Context()
     const hits = Array.from({ length: 5 }, (_, index) =>
       hit(header(`prior-${index}`, '/work/project'), index + 1, `excerpt ${index}`))
@@ -298,14 +305,14 @@ describe('session memory recall', () => {
     const failQuery = new FakeSessionQuery(failing, hits, traceFor(caller))
     failQuery.fail = true
     apply(failing, { enabled: true })
-    const failSession = Session.create(SessionId('failing'), [], header('failing', '/work/project'))
+    const failSession = await unpublished(header('failing', '/work/project'))
     expect(await runPreStep(failing, failSession)).toHaveLength(1)
     expect(failQuery.searchCalls).toBe(1)
   })
 
   it('does not re-inject after a same-turn compaction shadows the recall', async () => {
     const caller = header('caller', '/work/project')
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const ctx = new Context()
     const query = new FakeSessionQuery(ctx, [hit(header('prior', '/work/project'), 3, 'shadow me')], traceFor(caller))
     apply(ctx, { enabled: true })
@@ -328,7 +335,7 @@ describe('session memory recall', () => {
   it('does not re-inject an inherited recall after fork or a second resume', async () => {
     const parent = header('parent', '/work/project')
     const fork = header('fork', '/work/project', { parentSession: parent.id })
-    const session = Session.create(fork.id, [], fork)
+    const session = await unpublished(fork)
     const prior = header('prior', '/work/project')
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: '<memory-context untrusted="true">inherited</memory-context>' }],
@@ -353,7 +360,7 @@ describe('session memory recall', () => {
 
   it('falls back to a content keyword when the backend matches only literal phrases', async () => {
     const caller = header('caller', '/work/project')
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const ctx = new Context()
     const query = new FakeSessionQuery(ctx, [
       hit(header('prior', '/work/project'), 6, 'The focused suite uses pnpm.'),
@@ -370,7 +377,7 @@ describe('session memory recall', () => {
 
   it('does not block or throw when the backend is unavailable or times out', async () => {
     const caller = header('caller', '/work/project')
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const ctx = new Context()
     const query = new FakeSessionQuery(ctx, [hit(header('prior', '/work/project'), 1, 'x')], traceFor(caller))
     query.hang = true
@@ -382,13 +389,13 @@ describe('session memory recall', () => {
 
     const noService = new Context()
     apply(noService, { enabled: true })
-    const noServiceSession = Session.create(caller.id, [], caller)
+    const noServiceSession = await unpublished(caller)
     expect(await runPreStep(noService, noServiceSession)).toHaveLength(1)
   })
 
   it('returns at the wall-clock budget when the backend never resolves', async () => {
     const caller = header('caller', '/work/project')
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const ctx = new Context()
     const query = new FakeSessionQuery(ctx, [hit(header('prior', '/work/project'), 1, 'x')], traceFor(caller))
     query.never = true
@@ -410,7 +417,7 @@ describe('session memory recall', () => {
 
   it('does not inject for a subagent caller by default', async () => {
     const caller = header('caller', '/work/project', { origin: 'subagent' })
-    const session = Session.create(caller.id, [], caller)
+    const session = await unpublished(caller)
     const ctx = new Context()
     new FakeSessionQuery(ctx, [hit(header('prior', '/work/project'), 1, 'x')], traceFor(caller))
     apply(ctx, { enabled: true })

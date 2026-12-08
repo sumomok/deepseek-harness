@@ -137,6 +137,8 @@ export function ReadBlock({
 
   const onToggle = useCallback(() => { setExpanded(value => !value) }, [])
 
+  const onWrap = useCallback(() => { setWrapped(value => !value) }, [])
+
   // A read is a window when its returned lines are fewer than the file's total;
   // the note states that so a reader is not misled that the file ends here.
   const windowed = lines.length < totalLines
@@ -164,7 +166,7 @@ export function ReadBlock({
         lang={lang} title={label} status={windowed ? labels.window(lines.length, totalLines) : undefined}
         labels={labels} copyLabel={labels.copy} copiedLabel={labels.copied} copied={copied} wrapped={wrapped}
         // Empty files must not replace the clipboard with empty text.
-        onCopy={lines.length > 0 ? onCopy : undefined} onWrap={() => { setWrapped(value => !value) }}
+        onCopy={lines.length > 0 ? onCopy : undefined} onWrap={onWrap}
       />
       <div className={cardCss.body}>
         {renderRows(headSlice, headHighlighted)}

@@ -1,5 +1,5 @@
 /** File navigation feedback belongs to the individual inline reference that requested it. */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { UserTextNodeProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { Button, Modal, ReferenceChip, UserTextRun } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -45,9 +45,8 @@ export function FileReference({
   const [failedPath, setFailedPath] = useState<string | null>(null)
   const { path, label } = node.data
   const presence = usePathPresence(path)
-  if (presence !== 'present') return <UserTextRun text={raw} />
-  const close = () => { setFailedPath(null) }
-  const open = () => {
+  const close = useCallback((): void => { setFailedPath(null) }, [])
+  const open = useCallback((): void => {
     let opened: void | Promise<void>
     try {
       opened = openFile(path)
@@ -57,7 +56,8 @@ export function FileReference({
     }
     setFailedPath(null)
     if (opened instanceof Promise) void opened.catch(() => { setFailedPath(path) })
-  }
+  }, [openFile, path])
+  if (presence !== 'present') return <UserTextRun text={raw} />
   return <>
     <ReferenceChip
       appearance="file"

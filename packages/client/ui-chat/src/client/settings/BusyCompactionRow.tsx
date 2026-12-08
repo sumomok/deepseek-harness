@@ -1,5 +1,6 @@
 /** General Settings row for when `/compact` runs while the agent is running a turn. */
 
+import { useCallback } from 'react'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ManualCompactionWhileBusy } from '@deepseek-ai/dsh-compaction/types'
@@ -34,6 +35,9 @@ const LABELS: Readonly<Record<ManualCompactionWhileBusy, ChatKey>> = {
  */
 export function BusyCompactionRow({ useBusyCompaction, setBusyCompaction, t }: BusyCompactionRowProps) {
   const mode = useBusyCompaction(value => value)
+  const selectMode = useCallback((value: string) => {
+    setBusyCompaction(value as ManualCompactionWhileBusy)
+  }, [setBusyCompaction])
   return (
     <PreferenceRow
       title={t('settings.compaction.title')}
@@ -41,7 +45,7 @@ export function BusyCompactionRow({ useBusyCompaction, setBusyCompaction, t }: B
       value={mode}
       selectedLabel={t(LABELS[mode])}
       options={(['next-step', 'turn-end'] as const).map(id => ({ id, label: t(LABELS[id]) }))}
-      onSelect={(value) => { setBusyCompaction(value as ManualCompactionWhileBusy) }}
+      onSelect={selectMode}
     />
   )
 }

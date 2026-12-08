@@ -92,6 +92,13 @@ export const SESSION_QUERY_SQLITE_SNIPPET_CHARS = 240
 /** Default number of stored Sessions one reconciliation decides between event-loop yields. */
 const SESSION_QUERY_SQLITE_DEFAULT_RECONCILE_BATCH_SIZE = 16
 
+/** Compare strings in UTF-16 code-unit order to match SQLite's `ORDER BY ... ASC`. */
+function compareCodeUnits(left: string, right: string): number {
+  if (left < right) return -1
+  if (left > right) return 1
+  return 0
+}
+
 // One transient source change gets a retry; repeated churn fails rather than monopolizing the queue.
 const STABLE_OBSERVATION_ATTEMPTS = 2
 
@@ -1075,7 +1082,7 @@ export class SqliteSessionQueryEngine extends SessionQueryEngine {
       right.match_count - left.match_count
       || left.document_length - right.document_length
       || right.time - left.time
-      || (left.session_id < right.session_id ? -1 : left.session_id > right.session_id ? 1 : 0)
+      || compareCodeUnits(left.session_id, right.session_id)
       || right.seq - left.seq)
     return hits.slice(offset, offset + request.limit + 1)
   }

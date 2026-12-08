@@ -123,21 +123,26 @@ export function SearchPanel({
   const preparing = state.phase === 'loading' && index !== undefined && index.phase !== 'ready'
     ? t('panel.preparing', { examined: String(index.examined), total: String(index.total) })
     : undefined
-  const status = preparing
-    ?? (state.phase === 'loading'
-      ? t('panel.loading')
-      : state.phase === 'loadingMore'
-        ? t('panel.loadingMore')
-        : state.nextCursor === undefined
-          ? t('result.count', { count: String(count) })
-          : t('result.countMore', { count: String(count) }))
+  let status: string
+  if (preparing !== undefined) {
+    status = preparing
+  } else if (state.phase === 'loading') {
+    status = t('panel.loading')
+  } else if (state.phase === 'loadingMore') {
+    status = t('panel.loadingMore')
+  } else if (state.nextCursor === undefined) {
+    status = t('result.count', { count: String(count) })
+  } else {
+    status = t('result.countMore', { count: String(count) })
+  }
 
   const settled = state.phase !== 'loading' && state.phase !== 'loadingMore' && state.phase !== 'error'
-  const notice = state.query.trim() === ''
-    ? t('panel.idle')
-    : settled && state.rows.length === 0 && state.nextCursor === undefined
-      ? t('panel.empty')
-      : undefined
+  let notice: string | undefined
+  if (state.query.trim() === '') {
+    notice = t('panel.idle')
+  } else if (settled && state.rows.length === 0 && state.nextCursor === undefined) {
+    notice = t('panel.empty')
+  }
 
   return (
     <div className={css.backdrop} onPointerDown={(event) => { if (event.target === event.currentTarget) close() }}>

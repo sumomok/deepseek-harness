@@ -18,9 +18,10 @@ import { type ToolCallId, createMessage, createToolResultMessage, createUserMess
 import type SessionToolResults from '@deepseek-ai/dsh-client-ui-trajectory'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { parseSessionLog } from '@deepseek-ai/dsh-llm-replay'
-import { SESSION_FORMAT_VERSION, Session, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { sessionFormatLogFilename } from '@deepseek-ai/dsh-session-format'
 import type {} from '@deepseek-ai/dsh-session-title'
+import { openSyntheticSession } from './synthetic-session.ts'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden, fixtureUserPrompts,
   launchWebScaffold, recordFixture, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
@@ -68,8 +69,9 @@ const MEDIA_MARKER = 'MISSINGMEDIA'
 const MEDIA_DONE = 'MISSING_MEDIA_DONE'
 
 /** One closed turn whose user message references an attachment object that is not on disk. */
-function unreadableMediaFixture(): string {
-  const session = Session.create(brandString<SessionId>('navigation-panes-unreadable-media-source'))
+async function unreadableMediaFixture(): Promise<string> {
+  await using fixture = await openSyntheticSession('navigation-panes-unreadable-media-source')
+  const { session } = fixture
   const eventTimeOrigin = new Date().setHours(12, 0, 0, 0)
   session.append('turn/start', { turn: 1 })
   const user = session.append('user/message', createUserMessage({
@@ -207,7 +209,7 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
         .toEqual([PROMPT_TURN1, PROMPT_TURN2])
       // The inspector's calendar date must not depend on the day the test runs.
       await seedSession(scaffold, raw, SEED_ID, undefined, { createdAt: Date.UTC(2026, 0, 1) })
-      await seedSession(scaffold, unreadableMediaFixture(), MEDIA_SEED_ID)
+      await seedSession(scaffold, await unreadableMediaFixture(), MEDIA_SEED_ID)
     }
     browser = await chromium.launch()
   }, 120_000)
@@ -655,7 +657,7 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
   it.skipIf(MODE === 'record')('bash rows leave the right column at its rail; a file link opens the Sidebar', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-navigation-rightbar'))
     await ensureSeedOpen(page)
-    const bashRow = page.locator('[data-sample="bash"]').first()
+    const bashRow = page.locator('[data-sample="bash"] [data-disclosure-row]').first()
     await expandOwningTurnProcess(page, bashRow)
     await bashRow.waitFor({ timeout: 15_000 })
     const frame = page.locator('[style*="grid-template-columns"]').first()
@@ -666,7 +668,7 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     await expect.poll(() => frame.getAttribute('data-rightbar-collapsed'), { timeout: 5_000 }).toBe('true')
     // The card's own controls are outside the summary row and must not expand
     // the right column either — the expanded terminal card is read in place.
-    await page.locator('[data-sample="bash"] ~ div [data-terminal]').first().getByRole('button', { name: 'Copy', exact: true }).click()
+    await page.locator('[data-sample="bash"] [data-terminal]').first().getByRole('button', { name: 'Copy', exact: true }).click()
     await expect.poll(() => frame.getAttribute('data-rightbar-collapsed'), { timeout: 5_000 }).toBe('true')
     // Opening a file into the empty column creates only its preview tab.
     const fileLink = page.locator('[data-variant="read"] button').first()
@@ -687,11 +689,11 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     // tool-row interaction): open it if this fresh view leaves it collapsed.
     // Expanded, the recorded command's own output sits in the message flow,
     // derived from the logged call/result presentations alone.
-    const bashRow = page.locator('[data-sample="bash"]').first()
+    const bashRow = page.locator('[data-sample="bash"] [data-disclosure-row]').first()
     await expandOwningTurnProcess(page, bashRow)
     await bashRow.waitFor({ timeout: 15_000 })
     if (await bashRow.getAttribute('aria-expanded') !== 'true') await bashRow.click()
-    const card = page.locator('[data-sample="bash"] ~ div [data-terminal]').first()
+    const card = page.locator('[data-sample="bash"] [data-terminal]').first()
     await card.waitFor({ timeout: 15_000 })
     const commandWrap = await expectWrappedTerminalCommand(page, card, 'echo NAVIGATION_OK', 300)
     await compareOrRefreshGolden(COMMAND_WRAP_EXPECTED, JSON.stringify(commandWrap, null, 2), MODE)

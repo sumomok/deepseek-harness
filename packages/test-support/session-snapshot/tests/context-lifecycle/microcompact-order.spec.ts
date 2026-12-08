@@ -1,11 +1,12 @@
 import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import { createMessage, createToolResultMessage, createUserMessage, LlmAdapter, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
@@ -78,14 +79,15 @@ function appendTurn(session: Session, turn: number, results: number): void {
   session.append('turn/end', { turn, reason: { kind: 'completed' } })
 }
 
-function context(
+async function context(
   order: 'microcompact-first' | 'engine-first',
   minClearable = 20,
-): { readonly ctx: Context; readonly engine: RecordingEngine } {
+): Promise<{ readonly ctx: Context; readonly engine: RecordingEngine }> {
   const ctx = new Context()
-  void new LlmRuntime(ctx)
-  new SessionProjectionRegistry(ctx)
-  void new TokenMeter(ctx)
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(TokenMeter)
   ctx.llm.registerAdapter([MODEL], new Adapter())
   const microcompact = () => new Microcompact(ctx, {
     enabled: true,
@@ -113,8 +115,8 @@ function context(
   return { ctx, engine: subject }
 }
 
-function sessionWithHistory(): Session {
-  const session = Session.create(SessionId('microcompact-order'))
+async function sessionWithHistory(ctx: Context): Promise<Session> {
+  const session = await createUnpublishedSession(ctx, { id: SessionId('microcompact-order') })
   vi.setSystemTime(1_000)
   appendTurn(session, 1, 0)
   for (let turn = 2; turn <= 6; turn += 1) appendTurn(session, turn, 5)
@@ -142,16 +144,16 @@ describe('idle microcompact before pressure compaction', () => {
 
   for (const order of ['microcompact-first', 'engine-first'] as const) {
     it(`clears old results before pressure regardless of ${order} registration`, async () => {
-      const { ctx, engine } = context(order, 20)
-      const session = sessionWithHistory()
+      const { ctx, engine } = await context(order, 20)
+      const session = await sessionWithHistory(ctx)
       await preStep(ctx, session)
       expect(session.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(20)
       expect(engine.calls).toHaveLength(0)
     })
 
     it(`lets pressure compaction run after an insufficient microcompact (${order})`, async () => {
-      const { ctx, engine } = context(order, 100)
-      const session = sessionWithHistory()
+      const { ctx, engine } = await context(order, 100)
+      const session = await sessionWithHistory(ctx)
       await preStep(ctx, session)
       expect(session.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(0)
       expect(engine.calls).toHaveLength(1)

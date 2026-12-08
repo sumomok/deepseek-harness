@@ -1,12 +1,17 @@
+import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ToolResultMessage } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it } from 'vitest'
 import { originalToolResultSeq, recoveryNotice } from '@deepseek-ai/dsh-compaction'
 import type { RecoveryAddress } from '@deepseek-ai/dsh-compaction'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 
-function resultSession(): { readonly session: Session; readonly originalSeq: SessionSeq } {
-  const session = Session.create(SessionId('recovery-helper'))
+async function resultSession(): Promise<{ readonly session: Session; readonly originalSeq: SessionSeq }> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(ctx, { id: SessionId('recovery-helper') })
   const seq = session.append('tool/result', {
     turn: 1,
     step: 1,
@@ -33,13 +38,13 @@ function replaceResult(session: Session, cited: SessionSeq, text: string): Sessi
 }
 
 describe('originalToolResultSeq', () => {
-  it('returns an appended result unchanged', () => {
-    const { session, originalSeq } = resultSession()
+  it('returns an appended result unchanged', async () => {
+    const { session, originalSeq } = await resultSession()
     expect(originalToolResultSeq(session, originalSeq)).toBe(originalSeq)
   })
 
-  it('follows consecutive replacements with an unrelated event between them', () => {
-    const { session, originalSeq } = resultSession()
+  it('follows consecutive replacements with an unrelated event between them', async () => {
+    const { session, originalSeq } = await resultSession()
     const first = replaceResult(session, originalSeq, 'first replacement')
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'unrelated' }],
@@ -49,8 +54,8 @@ describe('originalToolResultSeq', () => {
     expect(originalToolResultSeq(session, second)).toBe(originalSeq)
   })
 
-  it('stops at the depth limit for an over-long replacement chain', () => {
-    const { session, originalSeq } = resultSession()
+  it('stops at the depth limit for an over-long replacement chain', async () => {
+    const { session, originalSeq } = await resultSession()
     let latest = originalSeq
     for (let index = 0; index < 33; index += 1) {
       latest = replaceResult(session, latest, `replacement ${String(index)}`)
@@ -58,8 +63,8 @@ describe('originalToolResultSeq', () => {
     expect(originalToolResultSeq(session, latest)).toBeUndefined()
   })
 
-  it('rejects a citation cycle instead of looping forever', () => {
-    const { session, originalSeq } = resultSession()
+  it('rejects a citation cycle instead of looping forever', async () => {
+    const { session, originalSeq } = await resultSession()
     const source = session.eventAt(originalSeq)
     if (source?.type !== 'tool/result') throw new Error('expected a tool result')
     const first = structuredClone(source)
@@ -75,7 +80,11 @@ describe('originalToolResultSeq', () => {
       sourceEventSeqs: [SessionSeq(1)],
     })
     const cyclic = Object.create(Session.prototype) as Session
-    cyclic.eventAt = (seq: SessionSeq) => seq === 1 ? first : seq === 2 ? second : undefined
+    cyclic.eventAt = (seq: SessionSeq) => {
+      if (seq === 1) return first
+      if (seq === 2) return second
+      return undefined
+    }
     expect(originalToolResultSeq(cyclic, SessionSeq(1))).toBeUndefined()
   })
 })

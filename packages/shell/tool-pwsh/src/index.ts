@@ -542,16 +542,18 @@ export function apply(ctx: Context, config: Config = {}): void {
           ],
         },
         /* jscpd:ignore-end */
-        render: (args, value) => [{
-          type: 'text',
-          text: value.kind === 'background'
-            ? (args.notify ?? 'quiet') === 'wake'
-              ? `started background job ${value.jobId}. Its completion will reopen your turn — do not poll it; job_output reads what it has produced so far.`
-              : `started background job ${value.jobId}. It will not reopen your turn — do not wait for it; job_output reads what it has produced so far.`
-            : value.kind === 'promoted'
-              ? renderPwshPromoted(value)
-              : renderPwshResult(value as RenderablePwshResult, escalationModes),
-        }],
+        render: (args, value) => {
+          if (value.kind === 'background') {
+            return [{
+              type: 'text',
+              text: (args.notify ?? 'quiet') === 'wake'
+                ? `started background job ${value.jobId}. Its completion will reopen your turn — do not poll it; job_output reads what it has produced so far.`
+                : `started background job ${value.jobId}. It will not reopen your turn — do not wait for it; job_output reads what it has produced so far.`,
+            }]
+          }
+          if (value.kind === 'promoted') return [{ type: 'text', text: renderPwshPromoted(value) }]
+          return [{ type: 'text', text: renderPwshResult(value as RenderablePwshResult, escalationModes) }]
+        },
         presentationMeta: (_args, value) => ({ cwd: value.cwd }),
       },
       /* jscpd:ignore-start -- the execute path mirrors dsh-tool-bash's by design (see the pwsh-tool-and-executor Agent Note). */

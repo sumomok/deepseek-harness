@@ -4,7 +4,7 @@
  * control.
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -55,6 +55,27 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
     setConfirmingFullAccess(false)
   }, [state.status, state.writable])
 
+  const closeMenu = useCallback(() => { setOpen(false) }, [])
+  const selectPreset = useCallback((id: string): void => {
+    setOpen(false)
+    if (id === state.currentValue) return
+    if (id === FULL_ACCESS_PRESET) {
+      setAcknowledged(false)
+      setConfirmingFullAccess(true)
+      return
+    }
+    void select(id)
+  }, [select, state.currentValue])
+  const cancelFullAccess = useCallback((): void => {
+    setAcknowledged(false)
+    setConfirmingFullAccess(false)
+  }, [])
+  const confirmFullAccess = useCallback((): void => {
+    setAcknowledged(false)
+    setConfirmingFullAccess(false)
+    void select(FULL_ACCESS_PRESET)
+  }, [select])
+
   if (state.status === 'unavailable') return null
   const selected = state.options.find(option => option.id === state.currentValue)
   const busy = state.status === 'loading' || state.status === 'saving' || confirmingFullAccess
@@ -72,7 +93,7 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
         </div>
         <Menu
           open={open}
-          onClose={() => { setOpen(false) }}
+          onClose={closeMenu}
           items={state.options.map(option => ({
             id: option.id,
             label: optionLabel(option),
@@ -80,16 +101,7 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
             ...option.tone === 'danger' ? { danger: true } : {},
           }))}
           selectedId={state.currentValue}
-          onSelect={(id) => {
-            setOpen(false)
-            if (id === state.currentValue) return
-            if (id === FULL_ACCESS_PRESET) {
-              setAcknowledged(false)
-              setConfirmingFullAccess(true)
-              return
-            }
-            void select(id)
-          }}
+          onSelect={selectPreset}
           align="end"
           portal
           anchor={(
@@ -118,15 +130,8 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
         acknowledged={acknowledged}
         disabled={!state.writable || state.status === 'saving'}
         onAcknowledgedChange={setAcknowledged}
-        onCancel={() => {
-          setAcknowledged(false)
-          setConfirmingFullAccess(false)
-        }}
-        onConfirm={() => {
-          setAcknowledged(false)
-          setConfirmingFullAccess(false)
-          void select(FULL_ACCESS_PRESET)
-        }}
+        onCancel={cancelFullAccess}
+        onConfirm={confirmFullAccess}
       />
     </>
   )

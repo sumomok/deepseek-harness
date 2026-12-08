@@ -88,7 +88,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
   }
   if (withBrowserRegistry) runtime.ctx.provide('sidebarRightTabs', sidebarRightTabs as never)
   runtime.ctx.provide('resources', { register: vi.fn(() => () => {}) } as never)
-  const openWorkspacePath = vi.fn<ClientRemote['session']['openWorkspacePath']>(
+  const open = vi.fn<ClientRemote['desktopFiles']['open']>(
     () => Promise.resolve({ ok: true, value: { opened: true } }),
   )
   const events = vi.fn<ClientRemote['session']['events']>(async ({ throughSeq }) => ({
@@ -96,7 +96,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       type: 'compaction/summary', seq: throughSeq ?? 42, time: 0, data: { summary: [{ type: 'text', text: '# Summary' }] },
     } }] },
   }))
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath, events } })
+  runtime.remote.provideNamespaces({ desktopFiles: { open }, session: { events } })
   const openSession = vi.fn<(id: SessionId) => void>()
   runtime.ctx.provide('uiWorkspace', {
     openWorkspace: vi.fn(async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => {
@@ -167,7 +167,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       return preference as LinkOpeningRowInjected
     },
     events, runtime, chat, chatSettings, browserAvailable,
-    layout, openWorkspacePath, sidebarRight, sidebarRightTabs, session, chatViewApi, chatFlowApi, rootReference, openSession,
+    layout, open, sidebarRight, sidebarRightTabs, session, chatViewApi, chatFlowApi, rootReference, openSession,
     composerApi,
   }
 }
@@ -342,7 +342,7 @@ describe('Chat inject API', () => {
     // address under this session's scope, not to a desktop opener. The address
     // carries the path joined to the Session's directory.
     expect(b.sidebarRight.openResource).toHaveBeenCalledWith('dsh-resource://file/session/root-1//proj/src/a.ts')
-    expect(b.openWorkspacePath).not.toHaveBeenCalled()
+    expect(b.open).not.toHaveBeenCalled()
 
     // The absolute spelling of the same file is the same address, so the Sidebar reuses its tab.
     await injected.openFile('/proj/src/a.ts')
@@ -812,14 +812,14 @@ describe('Chat inject API', () => {
     await b.runtime.dispose()
   })
 
-  it('referents.open falls through to openWorkspacePath for an unclaimed file/dir span', async () => {
+  it('referents.open falls through to desktopFiles.open for an unclaimed file/dir span', async () => {
     const b = await bench()
     const span = { start: 0, end: 8, kind: 'file' as const, target: '/proj/src/a.ts', raw: 'src/a.ts' }
     b.runtime.ctx.provide('proseReferents', { scan: () => [span] })
     const { injected } = b.chatViewApi(b.rootReference)
     injected.referents!.open(span)
     await vi.waitFor(() => {
-      expect(b.openWorkspacePath).toHaveBeenCalledWith({ path: '/proj/src/a.ts' })
+      expect(b.open).toHaveBeenCalledWith({ path: '/proj/src/a.ts' })
     })
     await b.runtime.dispose()
   })
@@ -851,7 +851,7 @@ describe('Chat inject API', () => {
     const b = await bench()
     const span = { start: 0, end: 8, kind: 'file' as const, target: '/proj/deleted.md', raw: 'deleted.md' }
     b.runtime.ctx.provide('proseReferents', { scan: () => [span] })
-    b.openWorkspacePath.mockResolvedValueOnce({
+    b.open.mockResolvedValueOnce({
       ok: false,
       error: new RemoteError('session/path-not-found', 'path does not exist: /proj/deleted.md', { path: '/proj/deleted.md' }),
     })
@@ -885,7 +885,7 @@ describe('Chat inject API', () => {
     const span = { start: 0, end: 8, kind: 'file' as const, target: '/proj/deleted.md', raw: 'deleted.md' }
     b.runtime.ctx.provide('proseReferents', { scan: () => [span] })
     let settle: (() => void) | undefined
-    b.openWorkspacePath.mockImplementationOnce(async () => {
+    b.open.mockImplementationOnce(async () => {
       await new Promise<void>((resolve) => { settle = resolve })
       return { ok: false, error: new RemoteError('session/path-not-found', 'gone', { path: '/proj/deleted.md' }) }
     })
@@ -897,7 +897,7 @@ describe('Chat inject API', () => {
     // the scope that owns it, are gone by the time the failure comes back.
     await b.runtime.sessions.remove(ROOT)
     settle!()
-    await vi.waitFor(() => { expect(b.openWorkspacePath).toHaveBeenCalled() })
+    await vi.waitFor(() => { expect(b.open).toHaveBeenCalled() })
     await Promise.resolve()
     expect(errorSpy).not.toHaveBeenCalled()
     errorSpy.mockRestore()
@@ -908,7 +908,7 @@ describe('Chat inject API', () => {
     const b = await bench()
     const span = { start: 0, end: 8, kind: 'file' as const, target: '/proj/a.ts', raw: 'a.ts' }
     b.runtime.ctx.provide('proseReferents', { scan: () => [span] })
-    b.openWorkspacePath.mockResolvedValueOnce({
+    b.open.mockResolvedValueOnce({
       ok: false,
       error: new RemoteError('gateway/internal', 'xdg-open is not available', {}),
     })

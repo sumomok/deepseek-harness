@@ -4,8 +4,10 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
 import { classifyRead, readRegistry, readWindowDigest } from '../src/read-registry.ts'
 import type { ReadFsLike } from '../src/read-registry.ts'
 
@@ -55,8 +57,10 @@ function keyOf(target: object): string {
 }
 
 /** One Session with a user turn and one successful `read` call. */
-function bench(): Session {
-  const session = Session.create(SessionId('read-registry'))
+async function bench(): Promise<Session> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(ctx, { id: SessionId('read-registry') })
   session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'go' }],
     source: { kind: 'user' },
@@ -111,8 +115,8 @@ function fullMeta(text: string, overrides: ReadMeta = {}): ReadMeta {
 }
 
 describe('the read registry a Session log can replay', () => {
-  it('folds a successful read with its version, coverage, and digest', () => {
-    const session = bench()
+  it('folds a successful read with its version, coverage, and digest', async () => {
+    const session = await bench()
     recordRead(session, 'c1', '/abs/a.txt', fullMeta('one\ntwo'))
     const registry = readRegistry(session)
     expect(registry.records).toHaveLength(1)
@@ -129,8 +133,8 @@ describe('the read registry a Session log can replay', () => {
     expect(registry.records[0]?.callSeq).toBe(1)
   })
 
-  it('keeps the newest successful read per path and does not duplicate it', () => {
-    const session = bench()
+  it('keeps the newest successful read per path and does not duplicate it', async () => {
+    const session = await bench()
     recordRead(session, 'c1', '/abs/a.txt', fullMeta('first'))
     recordRead(session, 'c2', '/abs/a.txt', fullMeta('second'))
     const records = readRegistry(session).records
@@ -138,8 +142,8 @@ describe('the read registry a Session log can replay', () => {
     expect(records[0]?.lines[0]?.text).toBe('second')
   })
 
-  it('records a failed read without erasing the earlier success', () => {
-    const session = bench()
+  it('records a failed read without erasing the earlier success', async () => {
+    const session = await bench()
     recordRead(session, 'c1', '/abs/a.txt', fullMeta('kept'))
     recordRead(session, 'c2', '/abs/a.txt', {}, { isError: true })
     const registry = readRegistry(session)
@@ -147,8 +151,8 @@ describe('the read registry a Session log can replay', () => {
     expect(registry.failures).toEqual([{ path: '/abs/a.txt', callSeq: 3 }])
   })
 
-  it('follows a pruned replacement back to the original result sequence', () => {
-    const session = bench()
+  it('follows a pruned replacement back to the original result sequence', async () => {
+    const session = await bench()
     recordRead(session, 'c1', '/abs/a.txt', fullMeta('one'))
     const original = session.snapshotEvents().findLast(event => event.type === 'tool/result')!
     if (original.type !== 'tool/result') throw new Error('no original result')
@@ -169,8 +173,8 @@ describe('the read registry a Session log can replay', () => {
     expect(record.readSeq).not.toBe(replacement.seq)
   })
 
-  it('ignores non-read calls and malformed metadata', () => {
-    const session = bench()
+  it('ignores non-read calls and malformed metadata', async () => {
+    const session = await bench()
     session.append('tool/call', {
       turn: 1, step: 1, callId: ToolCallId('bash-1'), name: 'bash', arguments: '{"command":"ls"}',
     })
@@ -188,14 +192,14 @@ describe('the read registry a Session log can replay', () => {
     expect(readRegistry(session).records).toHaveLength(0)
   })
 
-  it('returns no records for a session that never read a file', () => {
-    expect(readRegistry(bench())).toEqual({ records: [], failures: [] })
+  it('returns no records for a session that never read a file', async () => {
+    expect(readRegistry(await bench())).toEqual({ records: [], failures: [] })
   })
 })
 
 describe('classifying a recorded read against the current file', () => {
   it('accepts a full read whose recorded version still matches without reading content', async () => {
-    const session = bench()
+    const session = await bench()
     recordRead(session, 'c1', '/abs/a.txt', fullMeta('one\ntwo'))
     const fs = new FakeReadFs()
     fs.add('/abs/a.txt', { text: 'one\ntwo', version: 'v1' })
@@ -206,7 +210,7 @@ describe('classifying a recorded read against the current file', () => {
   })
 
   it('returns current content for a full read whose version changed', async () => {
-    const session = bench()
+    const session = await bench()
     recordRead(session, 'c1', '/abs/a.txt', fullMeta('old'))
     const fs = new FakeReadFs()
     fs.add('/abs/a.txt', { text: 'new', version: 'v2' })
@@ -215,7 +219,7 @@ describe('classifying a recorded read against the current file', () => {
   })
 
   it('never restores a recorded window as a full read', async () => {
-    const session = bench()
+    const session = await bench()
     recordRead(session, 'c1', '/abs/a.txt', fullMeta('one\ntwo', { offset: 2, read: 'window', totalLines: 2 }))
     const fs = new FakeReadFs()
     fs.add('/abs/a.txt', { text: 'one\ntwo', version: 'v1' })
@@ -228,7 +232,7 @@ describe('classifying a recorded read against the current file', () => {
     delete legacy['version']
     delete legacy['read']
     delete legacy['size']
-    const session = bench()
+    const session = await bench()
     recordRead(session, 'c1', '/abs/a.txt', legacy)
     const fs = new FakeReadFs()
     fs.add('/abs/a.txt', { text: 'one\ntwo\n', version: 'v1' })
@@ -243,7 +247,7 @@ describe('classifying a recorded read against the current file', () => {
     const legacy = fullMeta('one\ntwo', { offset: 2, totalLines: 2 })
     delete legacy['version']
     delete legacy['read']
-    const session = bench()
+    const session = await bench()
     recordRead(session, 'c1', '/abs/a.txt', legacy)
     const fs = new FakeReadFs()
     fs.add('/abs/a.txt', { text: 'one\ntwo', version: 'v1' })
@@ -254,7 +258,7 @@ describe('classifying a recorded read against the current file', () => {
   })
 
   it('reports missing, non-file, unreadable, oversized, and absent-service cases', async () => {
-    const session = bench()
+    const session = await bench()
     recordRead(session, 'c1', '/abs/a.txt', fullMeta('one'))
     const record = readRegistry(session).records[0]!
 

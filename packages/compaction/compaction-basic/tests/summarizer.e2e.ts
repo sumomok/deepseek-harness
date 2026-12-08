@@ -1,9 +1,10 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LlmRuntime, { createAssistantMessage, createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import * as LlmDeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { afterEach, describe, expect, it } from 'vitest'
 import { summarizeWithLlm } from '../src/summarizer.ts'
@@ -20,11 +21,11 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('default summarizer with real Dee
     contexts.push(ctx)
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(LlmDeepSeek, { thinking: 'disabled' })
-    await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const provider = 'deepseek-official'
     const model = 'deepseek-v4-flash'
-    const session = ctx.sessions.create(brandString<SessionId>('real-summary-language'))
+    const session: Session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('real-summary-language') })
     const owner = { session, options: { provider, model } } as Agent
     const source = { provider, model }
     const priorCheckpoint = [
