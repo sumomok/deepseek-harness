@@ -50,7 +50,7 @@ export const PROGRESS_INTERVAL_MS = 100
 export const MOVE_STALL_TIMEOUT_MS = 120_000
 
 /** Thrown in the main thread when a job failed in the worker. */
-export class MoveJobError extends Error {
+export class MoveJobError extends /* plain-error: worker failure class; move modules avoid workspace imports */ Error {
   /** The failing file, for a copy mismatch. */
   readonly rel: string | undefined
   /** Whether the job stopped because it was aborted. */

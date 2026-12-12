@@ -272,7 +272,7 @@ export async function acquireMoveLock(
     if (state.kind !== 'ours') return state
     claimLock(path, state.owner)
   }
-  throw new Error(`the move lock in ${dir} kept changing while this process tried to take it`)
+  throw /* plain-error: lock contention exceeded 3 attempts; move modules import only node: and local files */ new Error(`the move lock in ${dir} kept changing while this process tried to take it`)
 }
 
 /**
@@ -288,7 +288,7 @@ export type LockCheck = { kind: 'ours' } | { kind: 'lost'; cause: LockLoss; deta
  * Thrown when a move no longer holds its lock where the data is: another
  * installation discarded it or took the data over, so the move stops.
  */
-export class MoveLockLostError extends Error {
+export class MoveLockLostError extends /* plain-error: move lock loss class matched by executor and UI without workspace imports */ Error {
   /** @param detail - which place lost the lock, and how. */
   constructor(detail: string) {
     super(`data move: the move lock is no longer this move's: ${detail}`)

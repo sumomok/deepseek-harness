@@ -58,7 +58,7 @@ export function planLink(raw: string, rel: string, move: LinkMove): LinkPlan {
   const api = pathApi(move.platform)
   const text = fromExtendedLengthPath(raw)
   const [canonical] = move.sourceRoots
-  if (canonical === undefined) throw new Error('planLink: no source root')
+  if (canonical === undefined) throw /* plain-error: caller precondition invariant; LinkMove.sourceRoots requires at least one root */ new Error('planLink: no source root')
   if (api.isAbsolute(text)) {
     for (const root of move.sourceRoots) {
       if (!isInsidePath(text, root, move.platform)) continue
@@ -227,7 +227,7 @@ export function rewriteInPlace(
 ): RewriteOutcome {
   const api = pathApi(platform)
   const path = nativePathFor(api, root, rel)
-  if (!fs.isLink(path)) throw new Error(`${path} is no longer a link`)
+  if (!fs.isLink(path)) throw /* plain-error: target ceased to be a symlink before rewrite; caught by advanceMove to roll back or rethrow */ new Error(`${path} is no longer a link`)
   const current = fs.readlink(path)
   const linkDir = api.dirname(path)
   if (sameTarget(current, to, linkDir, platform)) return 'already'

@@ -632,7 +632,7 @@ export function ensureLink(link: string, target: string): boolean {
     existing = undefined
   }
   if (existing !== undefined) {
-    if (!existing.isSymbolicLink()) throw new Error(`${link} exists and is not a symlink`)
+    if (!existing.isSymbolicLink()) throw /* plain-error: refuses overwriting non-symlink directory; callers record message in report.skipped */ new Error(`${link} exists and is not a symlink`)
     if (sameLinkTarget(readlinkSync(link), target, dirname(link))) return false
     // unlink removes the reparse point itself on Windows; rmSync would treat a
     // junction as a directory and refuse it.

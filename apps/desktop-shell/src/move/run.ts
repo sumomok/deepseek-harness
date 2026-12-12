@@ -341,7 +341,7 @@ export function lockExpectedAt(journal: MoveJournal, facts: Pick<MoveFacts, 'sou
 }
 
 /** Thrown when a step changes nothing, so repeating it would never end. */
-export class MoveStuckError extends Error {
+export class MoveStuckError extends /* plain-error: step non-progress error; move modules avoid workspace imports */ Error {
   /** @param detail - the step and the facts it saw. */
   constructor(detail: string) {
     super(`data move made no progress: ${detail}`)
@@ -350,7 +350,7 @@ export class MoveStuckError extends Error {
 }
 
 /** A step's error with the failure kind the step found for it from what is on disk; the message is the error's. */
-export class StepFailure extends Error {
+export class StepFailure extends /* plain-error: step failure with MoveFailureKind; move modules avoid workspace imports */ Error {
   /** Why the step failed. */
   readonly kind: MoveFailureKind
 
@@ -925,7 +925,7 @@ async function perform(action: MoveAction, journal: MoveJournal, context: StepCo
     case 'await-health':
       return { kind: 'switched' }
     case 'remove-hidden': {
-      if (journal.keepOriginal) throw new Error('refusing to delete the original the person kept')
+      if (journal.keepOriginal) throw /* plain-error: safety invariant guard refusing to delete kept original even if journal phase drifted */ new Error('refusing to delete the original the person kept')
       progress('finishing')
       const report = await effects.remove(journal.hidden)
       if (report.leftovers.length === 0) return undefined
@@ -935,7 +935,7 @@ async function perform(action: MoveAction, journal: MoveJournal, context: StepCo
     }
     case 'remove-partial':
     case 'remove-target': {
-      if (action.kind === 'remove-target' && journal.targetExposed) throw new Error('refusing to delete a new location that may have been used')
+      if (action.kind === 'remove-target' && journal.targetExposed) throw /* plain-error: safety invariant guard refusing to delete an exposed target directory */ new Error('refusing to delete a new location that may have been used')
       const path = action.kind === 'remove-partial' ? journal.partial : journal.target
       const report = await effects.remove(path)
       if (report.leftovers.length > 0) save({ ...journal, leftovers: [...journal.leftovers, { path, bytes: report.leftoverBytes }] })
@@ -1079,7 +1079,7 @@ function freeSibling(effects: MoveEffects, path: string, kind: KeptFolderKind): 
     const candidate = join(dirname(path), effects.keptFolderName(kind, now, attempt))
     if (effects.fs.kind(candidate) === 'absent') return candidate
   }
-  throw new Error(`no free name beside ${path}`)
+  throw /* plain-error: sibling-folder naming exhausted 1000 attempts; move modules import only node: and local files */ new Error(`no free name beside ${path}`)
 }
 
 /**

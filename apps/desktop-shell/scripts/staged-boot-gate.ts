@@ -43,19 +43,21 @@ export const LOAD_FAILURE_MARKERS = ['skipping profile bundle', 'disabling profi
  * `@deepseek-ai/dsh-tool-session-query`, are not withheld: dsh-base's
  * `session-query-sqlite` row, which the desktop composition layer configures,
  * mounts the first, and that layer's own `tool-session-query` row mounts the
- * second. `@deepseek-ai/dsh-experimental-inspector` and
- * `@deepseek-ai/dsh-experimental-session-inspector` are the two plugins
+ * second. `@deepseek-ai/dsh-client-ui-slot-inspector`,
+ * `@deepseek-ai/dsh-experimental-inspector`, and
+ * `@deepseek-ai/dsh-experimental-session-inspector` are plugins only
  * `@deepseek-ai/dsh-experimental-inspector-profile` depends on, and
- * `@deepseek-ai/dsh-frame-forwarding` and
- * `@deepseek-ai/dsh-client-ui-office-frame-forwarding` are the two plugins
- * `@deepseek-ai/dsh-office-frame-forwarding-bundle` depends on; nothing else
- * in the closure depends on any of the four, so with those bundles withheld
+ * `@deepseek-ai/dsh-client-ui-office-frame-forwarding` is only depended on by
+ * `@deepseek-ai/dsh-office-frame-forwarding-bundle` (`@deepseek-ai/dsh-frame-forwarding`
+ * is required by `@deepseek-ai/dsh-cua-bundle` and stays in the payload); nothing
+ * else in the closure depends on any of the four, so with those bundles withheld
  * nothing can load them and they get no placeholder.
  */
 export const WITHHELD_PACKAGES: readonly string[] = [
   ...PLACEHOLDER_BUNDLES,
+  '@deepseek-ai/dsh-client-ui-slot-inspector',
   '@deepseek-ai/dsh-experimental-inspector', '@deepseek-ai/dsh-experimental-session-inspector',
-  '@deepseek-ai/dsh-frame-forwarding', '@deepseek-ai/dsh-client-ui-office-frame-forwarding',
+  '@deepseek-ai/dsh-client-ui-office-frame-forwarding',
 ]
 
 /**

@@ -154,7 +154,7 @@ export function appMoveMainEffects(window: BrowserWindow, dir: string, log: (lin
       const now = await host.readPersistentEnv()
       if (now.kind === 'unknown') {
         log(`[desktop] data move: could not read the terminal setting after the failed restore; the new location is recorded as seen: ${now.detail}\n`)
-        throw new Error(now.detail)
+        throw /* plain-error: caught by record-terminal-as-seen in move/run.ts to fall back to journal.target */ new Error(now.detail)
       }
       const seen = terminalSeenAfterRestore(before, now, host.osHome)
       const reads = now.kind === 'set' ? `DSH_HOME=${now.value}` : 'no DSH_HOME'

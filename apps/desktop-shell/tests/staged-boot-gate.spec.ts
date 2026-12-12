@@ -128,8 +128,9 @@ describe('findWithheldDirectories', () => {
       '@deepseek-ai/dsh-experimental-auto-review', '@deepseek-ai/dsh-experimental-inspector-profile',
       '@deepseek-ai/dsh-experimental-session-search', '@deepseek-ai/dsh-office-frame-forwarding-bundle',
       '@deepseek-ai/dsh-session-auto-resume',
+      '@deepseek-ai/dsh-client-ui-slot-inspector',
       '@deepseek-ai/dsh-experimental-inspector', '@deepseek-ai/dsh-experimental-session-inspector',
-      '@deepseek-ai/dsh-frame-forwarding', '@deepseek-ai/dsh-client-ui-office-frame-forwarding',
+      '@deepseek-ai/dsh-client-ui-office-frame-forwarding',
     ])
     expect(PLACEHOLDER_BUNDLES).toEqual([
       '@deepseek-ai/dsh-experimental-auto-review', '@deepseek-ai/dsh-experimental-inspector-profile',

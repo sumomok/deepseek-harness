@@ -361,7 +361,7 @@ async function stopServerCompletely(): Promise<TreeCheck> {
  * install handoff and takes its install-failure path, which restarts what the
  * teardown closed and keeps the downloaded candidate.
  */
-class UpdateStopIncomplete extends Error {
+class UpdateStopIncomplete extends /* plain-error: main-process teardown refusal carrying UPDATE_STOP_INCOMPLETE code for updater */ Error {
   /** Stable machine identity of the refusal, for the log. */
   readonly code = 'UPDATE_STOP_INCOMPLETE'
 
@@ -855,9 +855,9 @@ async function retireReturnedCopies(home: string): Promise<void> {
   const effects = nodeMoveEffects({
     userData: app.getPath('userData'), defaultHome: defaultHarnessHome(app.getPath('home')), platform: process.platform,
     locale: nameLocale(app.getLocale()),
-    syncTerminal: () => Promise.reject(new Error('retiring copies never writes the terminal')),
-    restoreTerminal: () => Promise.reject(new Error('retiring copies never writes the terminal')),
-    terminalSeen: () => Promise.reject(new Error('retiring copies never reads the terminal')),
+    syncTerminal: () => Promise.reject(/* plain-error: unreachable MoveEffects stub because retiring abandoned copies never writes terminal config */ new Error('retiring copies never writes the terminal')),
+    restoreTerminal: () => Promise.reject(/* plain-error: unreachable MoveEffects stub because retiring abandoned copies never writes terminal config */ new Error('retiring copies never writes the terminal')),
+    terminalSeen: () => Promise.reject(/* plain-error: unreachable MoveEffects stub because retiring abandoned copies never reads terminal config */ new Error('retiring copies never reads the terminal')),
   })
   try {
     const retired = await retireAbandonedCopies(moveDir(app.getPath('userData')), home, effects, (a, b) => samePathText(a, b, process.platform))

@@ -47,6 +47,7 @@ import * as Persona from '@deepseek-ai/dsh-persona'
 import { createScope, scopeOf, type Scope, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import { applyChildComposition } from '@deepseek-ai/dsh-subagent'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as ToolSessionQuery from '@deepseek-ai/dsh-tool-session-query'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -275,6 +276,7 @@ describe('the session tools in composed sessions', () => {
   async function session(presetId: string): Promise<{ root: Context; presetKey: ScopeKey; agent: Scope }> {
     const root = new Context()
     roots.push(root)
+    await root.plugin(MemorySessionDataService)
     await root.plugin(SessionProjectionRegistry)
     await root.plugin(SystemPrompt, entry(desktop, 'system-prompt').config ?? {})
     root.systemPrompt.variable('cwd', () => '/workspace')
@@ -635,6 +637,7 @@ describe('the protected-directories section in composed sessions', () => {
   async function session(presetId: string): Promise<{ root: Context; presetKey: ScopeKey; agent: Scope }> {
     const root = new Context()
     roots.push(root)
+    await root.plugin(MemorySessionDataService)
     await root.plugin(SessionProjectionRegistry)
     await root.plugin(SystemPrompt, entry(desktop, 'system-prompt').config ?? {})
     root.systemPrompt.variable('cwd', () => '/workspace')

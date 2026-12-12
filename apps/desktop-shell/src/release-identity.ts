@@ -122,7 +122,7 @@ export type ReleaseIdentityErrorCode =
  * A refusal this module raises, carrying the stable discriminant callers branch
  * on and the field that failed for the log.
  */
-export class ReleaseIdentityError extends Error {
+export class ReleaseIdentityError extends /* plain-error: desktop release-identity refusal with code and subject */ Error {
   /** Stable machine identity; never parsed out of [[message]]. */
   readonly code: ReleaseIdentityErrorCode
 

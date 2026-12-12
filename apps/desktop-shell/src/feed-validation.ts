@@ -91,25 +91,25 @@ function displayForbiddenChar(char: string): string {
  */
 export function validateFeedVersion(version: unknown): string {
   if (typeof version !== 'string') {
-    throw new Error('更新源的 version 字段必须是字符串')
+    throw /* plain-error: update-feed version validation guard for publisher CLI and feed callers */ new Error('更新源的 version 字段必须是字符串')
   }
 
   if (version.length === 0) {
-    throw new Error('更新源的 version 字段不能为空')
+    throw /* plain-error: update-feed version validation guard for publisher CLI and feed callers */ new Error('更新源的 version 字段不能为空')
   }
 
   if (version.length > MAX_VERSION_LENGTH) {
-    throw new Error(`更新源的 version 字段过长(${String(version.length)} 字符,上限 ${String(MAX_VERSION_LENGTH)})`)
+    throw /* plain-error: update-feed version validation guard for publisher CLI and feed callers */ new Error(`更新源的 version 字段过长(${String(version.length)} 字符,上限 ${String(MAX_VERSION_LENGTH)})`)
   }
 
   if (!VERSION_PATTERN.test(version)) {
-    throw new Error(`更新源的 version 字段格式无效:${version}`)
+    throw /* plain-error: update-feed version validation guard for publisher CLI and feed callers */ new Error(`更新源的 version 字段格式无效:${version}`)
   }
 
   // Check for forbidden characters
   for (const char of FORBIDDEN_CHARS) {
     if (version.includes(char)) {
-      throw new Error(`更新源的 version 字段包含非法字符:${displayForbiddenChar(char)}`)
+      throw /* plain-error: update-feed version validation guard for publisher CLI and feed callers */ new Error(`更新源的 version 字段包含非法字符:${displayForbiddenChar(char)}`)
     }
   }
 
@@ -117,7 +117,7 @@ export function validateFeedVersion(version: unknown): string {
   const lowerVersion = version.toLowerCase()
   for (const substring of FORBIDDEN_SUBSTRINGS) {
     if (lowerVersion.includes(substring.toLowerCase())) {
-      throw new Error(`更新源的 version 字段包含非法序列:${substring}`)
+      throw /* plain-error: update-feed version validation guard for publisher CLI and feed callers */ new Error(`更新源的 version 字段包含非法序列:${substring}`)
     }
   }
 
@@ -162,7 +162,7 @@ export function ensurePathContainment(root: string, path: string): void {
 
   // If relative path starts with '..' or is absolute, it's outside root
   if (rel.startsWith(`..${sep}`) || rel === '..' || isAbsolute(rel)) {
-    throw new Error(`路径超出缓存目录:${path} 不在 ${root} 内`)
+    throw /* plain-error: cache path-traversal containment guard for updater cache and publisher CLI */ new Error(`路径超出缓存目录:${path} 不在 ${root} 内`)
   }
 }
 
@@ -179,30 +179,30 @@ export function ensurePathContainment(root: string, path: string): void {
  */
 export function validateFeedFileName(fileName: unknown): string {
   if (typeof fileName !== 'string') {
-    throw new Error('更新源的文件名必须是字符串')
+    throw /* plain-error: update-feed filename validation guard for cache, manifest parser, and publisher CLI */ new Error('更新源的文件名必须是字符串')
   }
 
   if (fileName.length === 0) {
-    throw new Error('更新源的文件名不能为空')
+    throw /* plain-error: update-feed filename validation guard for cache, manifest parser, and publisher CLI */ new Error('更新源的文件名不能为空')
   }
 
   if (fileName.length > 255) {
-    throw new Error(`更新源的文件名过长(${String(fileName.length)} 字符)`)
+    throw /* plain-error: update-feed filename validation guard for cache, manifest parser, and publisher CLI */ new Error(`更新源的文件名过长(${String(fileName.length)} 字符)`)
   }
 
   // Check for path separators in the file name
   if (fileName.includes('/') || fileName.includes('\\')) {
-    throw new Error(`更新源的文件名不能包含路径分隔符:${fileName}`)
+    throw /* plain-error: update-feed filename validation guard for cache, manifest parser, and publisher CLI */ new Error(`更新源的文件名不能包含路径分隔符:${fileName}`)
   }
 
   // Check for null bytes
   if (fileName.includes('\0')) {
-    throw new Error('更新源的文件名不能包含空字节')
+    throw /* plain-error: update-feed filename validation guard for cache, manifest parser, and publisher CLI */ new Error('更新源的文件名不能包含空字节')
   }
 
   // Check for parent directory traversal
   if (fileName === '.' || fileName === '..') {
-    throw new Error(`更新源的文件名无效:${fileName}`)
+    throw /* plain-error: update-feed filename validation guard for cache, manifest parser, and publisher CLI */ new Error(`更新源的文件名无效:${fileName}`)
   }
 
   // Check for Windows reserved names (case-insensitive)
@@ -210,7 +210,7 @@ export function validateFeedFileName(fileName: unknown): string {
   const reserved = ['CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9', 'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9']
   for (const name of reserved) {
     if (upperName === name || upperName.startsWith(`${name}.`)) {
-      throw new Error(`更新源的文件名是 Windows 保留名:${fileName}`)
+      throw /* plain-error: update-feed filename validation guard for cache, manifest parser, and publisher CLI */ new Error(`更新源的文件名是 Windows 保留名:${fileName}`)
     }
   }
 

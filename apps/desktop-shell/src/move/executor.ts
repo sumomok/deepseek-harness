@@ -120,7 +120,7 @@ export interface ExecutorThread {
 }
 
 /** Thrown when the move failed in the worker, or the worker went away or stopped reporting. */
-export class ExecutorError extends Error {
+export class ExecutorError extends /* plain-error: executor error with stalled and kind; move modules avoid workspace imports */ Error {
   /** Whether the move was given up because it stopped reporting. */
   readonly stalled: boolean
   /** Why the move failed, as the worker named what it caught; `other` when the worker went away or stopped reporting. */

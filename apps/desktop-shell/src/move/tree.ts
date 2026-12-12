@@ -193,7 +193,7 @@ function clashes(names: readonly string[], key: (name: string) => string): strin
  */
 export async function scanTree(root: string, options: ScanOptions): Promise<TreeScan> {
   const rootStats = await lstat(root)
-  if (!rootStats.isDirectory()) throw new Error(`${root} is not a directory (a link is refused: pass its real path)`)
+  if (!rootStats.isDirectory()) throw /* plain-error: caller precondition guard requiring a real directory; move modules import only node: and local files */ new Error(`${root} is not a directory (a link is refused: pass its real path)`)
   const excluded = exclusionOf(options.exclude)
   const scan: TreeScan = {
     root, entries: [], files: 0, dirs: 0, links: 0, others: 0, bytes: 0, allocatedBytes: 0, excluded: [],

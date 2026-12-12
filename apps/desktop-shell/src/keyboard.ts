@@ -131,7 +131,7 @@ export function createShortcutBridge(options: ShortcutBridgeOptions): ShortcutBr
 
   const requireActive = (sender: unknown): ActiveShortcutSession => {
     if (active === undefined || active.disposed || active.window.isDestroyed() || sender !== active.window.webContents) {
-      throw new Error('desktop shortcuts: inactive window')
+      throw /* plain-error: Electron shortcut IPC refusal when sender is not the active window */ new Error('desktop shortcuts: inactive window')
     }
     return active
   }

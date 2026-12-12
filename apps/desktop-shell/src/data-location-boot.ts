@@ -538,7 +538,7 @@ export async function settleDataLocation(host: DataLocationHost, launchEnv: stri
  */
 function makeFolderCurrent(host: DataLocationHost, folder: string, read: PointerRead): void {
   const id = readDataId(folder)
-  if (id.kind !== 'ok') throw new Error(`${folder} carries no data identity`)
+  if (id.kind !== 'ok') throw /* plain-error: invariant guard; escapable folders carry a data identity unless altered concurrently on disk */ new Error(`${folder} carries no data identity`)
   const reference = dataReference(read, host.defaultHome)
   const generation = Math.max(reference?.dataId === id.id ? reference.generation : 0, readGeneration(folder)) + 1
   writeGeneration(folder, generation)

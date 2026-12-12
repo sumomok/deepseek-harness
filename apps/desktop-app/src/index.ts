@@ -100,7 +100,7 @@ function checkPlaceholders(field: string, template: string, required: readonly s
   const unknown = [...found].filter(placeholder => !required.includes(placeholder))
   if (missing.length === 0 && unknown.length === 0) return
   const list = (names: readonly string[]): string => names.map(placeholder => `{${placeholder}}`).join(', ')
-  throw new Error(`desktop-app: ${field} must contain exactly ${list(required)}`
+  throw /* plain-error: plugin mount-time config template validation before section registration */ new Error(`desktop-app: ${field} must contain exactly ${list(required)}`
     + (missing.length > 0 ? `; missing ${list(missing)}` : '')
     + (unknown.length > 0 ? `; unknown ${list(unknown)}` : ''))
 }

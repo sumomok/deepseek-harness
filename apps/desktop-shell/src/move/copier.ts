@@ -183,7 +183,8 @@ export interface CopyReport {
 }
 
 /** Thrown when a file reads back different from what was written. */
-export class CopyMismatchError extends Error {
+export class CopyMismatchError
+  extends /* plain-error: serialized copy-mismatch class; move modules import only node: and sibling files */ Error {
   /** The file's relative path. */
   readonly rel: string
 
@@ -302,7 +303,7 @@ async function lstatOrUndefined(path: string): Promise<Stats | undefined> {
  */
 async function clear(path: string, platform: NodeJS.Platform): Promise<void> {
   const report = await removeTree(path, { platform })
-  if (report.leftovers.length > 0) throw new Error(`cannot replace ${path}: ${report.leftovers.map(left => `${left.path} ${left.code}`).join(', ')}`)
+  if (report.leftovers.length > 0) throw /* plain-error: leftover entries abort copy replacement for failureKindOf; move modules import only node: and local files */ new Error(`cannot replace ${path}: ${report.leftovers.map(left => `${left.path} ${left.code}`).join(', ')}`)
 }
 
 /**

@@ -133,7 +133,7 @@ export async function listenLoopback(server: Server, label: string): Promise<str
   })
   const address = server.address()
   if (address === null || typeof address === 'string') {
-    throw new Error(`${label}: the loopback listener reported no TCP address`)
+    throw /* plain-error: loopback HTTP service startup invariant when Server.address() has no TCP port */ new Error(`${label}: the loopback listener reported no TCP address`)
   }
   return `http://${LOOPBACK_HOST}:${String(address.port)}`
 }

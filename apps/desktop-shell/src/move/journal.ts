@@ -417,7 +417,7 @@ export function newJournal(start: MoveStart, options: { pid: number; now: Date; 
 }
 
 /** Why a journal file cannot be used. */
-export class JournalError extends Error {
+export class JournalError extends /* plain-error: journal error matched by instanceof; move modules avoid workspace imports */ Error {
   /** @param message - what is wrong. */
   constructor(message: string) {
     super(message)

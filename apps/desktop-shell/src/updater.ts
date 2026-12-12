@@ -635,7 +635,7 @@ async function fetchManifest(url: string): Promise<unknown> {
   const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(MAC_FEED_TIMEOUT_MS) })
   if (!response.ok) {
     throw Object.assign(
-      new Error(`更新源返回 ${String(response.status)} ${response.statusText}(${url})`),
+      /* plain-error: attaches httpErrorCode(status) for download-retry classification */ new Error(`更新源返回 ${String(response.status)} ${response.statusText}(${url})`),
       { code: httpErrorCode(response.status) },
     )
   }
@@ -977,12 +977,12 @@ async function runAcceptedCheck(host: UpdateHost): Promise<UpdateOffer | undefin
   const accepted = takeAcceptedOffer()
   if (result?.isUpdateAvailable !== true) {
     if (accepted !== undefined) {
-      throw new Error('the update library reported no update while its candidate callback accepted one')
+      throw /* plain-error: updater check invariant mismatch between library status and accepted candidate */ new Error('the update library reported no update while its candidate callback accepted one')
     }
     return undefined
   }
   if (accepted === undefined) {
-    throw new Error('the update library reported an update without asking this product for a candidate')
+    throw /* plain-error: updater check invariant when library reports update without selecting a candidate */ new Error('the update library reported an update without asking this product for a candidate')
   }
   const reported = parseReleaseIdentity(result.updateInfo)
   if (!isSameBuild(accepted.identity, reported)) {
@@ -1907,7 +1907,7 @@ function sweepAfterInstall(host: UpdateHost): void {
       return
     default: {
       const unreachable: never = sweep
-      throw new Error(`unhandled pending sweep: ${JSON.stringify(unreachable)}`)
+      throw /* plain-error: unreachable exhaustiveness guard for InstalledBuildSweep union */ new Error(`unhandled pending sweep: ${JSON.stringify(unreachable)}`)
     }
   }
 }

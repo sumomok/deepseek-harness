@@ -159,7 +159,7 @@ async function applyCookies(session: Session, cookies: readonly RenderCookie[]):
 async function delay(ms: number, signal: AbortSignal): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>()
   const timer = setTimeout(resolve, ms)
-  const abort = (): void => { reject(new Error('render aborted')) }
+  const abort = (): void => { reject(/* plain-error: render abort-signal rejection caught by render service cleanup */ new Error('render aborted')) }
   signal.addEventListener('abort', abort, { once: true })
   try {
     await promise

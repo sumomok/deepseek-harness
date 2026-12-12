@@ -12,7 +12,7 @@ import { verifyTree } from './verify.ts'
 import { PROGRESS_INTERVAL_MS, type MoveJob, type MoveJobResult, type WorkerMessage } from './worker.ts'
 
 const port = parentPort
-if (port === null) throw new Error('move-worker runs only as a worker thread')
+if (port === null) throw /* plain-error: worker-thread entrypoint invariant guard before parentPort IPC exists */ new Error('move-worker runs only as a worker thread')
 const job = workerData as MoveJob
 const controller = new AbortController()
 port.on('message', (message: unknown) => {
@@ -66,7 +66,9 @@ run().then(
     port.close()
   },
   (error: unknown) => {
-    const failure = error instanceof Error ? error : new Error(String(error))
+    const failure = error instanceof Error
+      ? error
+      : /* plain-error: normalizes non-Error values for worker IPC */ new Error(String(error))
     const message: WorkerMessage = {
       type: 'failed',
       name: failure.name,

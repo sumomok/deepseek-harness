@@ -281,7 +281,7 @@ export function readDataId(dir: string): DataIdRead {
 export function ensureDataId(dir: string): DataId {
   const existing = readDataId(dir)
   if (existing.kind === 'ok') return existing.id
-  if (existing.kind === 'unreadable') throw new Error(`${join(dir, DATA_ID_FILENAME)}: ${existing.detail}`)
+  if (existing.kind === 'unreadable') throw /* plain-error: matches Node filesystem errors thrown by ensureDataId when the identity marker cannot be read */ new Error(`${join(dir, DATA_ID_FILENAME)}: ${existing.detail}`)
   const id = randomUUID() as DataId
   try {
     const fd = openSync(join(dir, DATA_ID_FILENAME), 'wx', 0o600)
@@ -294,7 +294,7 @@ export function ensureDataId(dir: string): DataId {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     const raced = readDataId(dir)
-    if (raced.kind !== 'ok') throw new Error(`${join(dir, DATA_ID_FILENAME)}: written concurrently and unreadable`)
+    if (raced.kind !== 'ok') throw /* plain-error: matches Node filesystem errors thrown by ensureDataId when a concurrently created marker is unreadable */ new Error(`${join(dir, DATA_ID_FILENAME)}: written concurrently and unreadable`)
     return raced.id
   }
   return id

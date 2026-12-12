@@ -19,7 +19,7 @@ import {
 import { PROGRESS_INTERVAL_MS } from './worker.ts'
 
 const port = parentPort
-if (port === null) throw new Error('executor-worker runs only as a worker thread')
+if (port === null) throw /* plain-error: worker-thread entrypoint invariant guard before parentPort IPC exists */ new Error('executor-worker runs only as a worker thread')
 const request = workerData as ExecutorRequest
 const lockProbes = nodeLockProbes(request.platform)
 const cancel = new AbortController()
@@ -36,7 +36,7 @@ port.on('message', (command: ExecutorCommand) => {
   const waiting = replies.get(command.id)
   replies.delete(command.id)
   if (command.ok) waiting?.resolve(command.value)
-  else waiting?.reject(new Error(command.message))
+  else waiting?.reject(/* plain-error: terminal effect failure reconstructed from main-thread IPC */ new Error(command.message))
 })
 
 let lastAlive = 0
@@ -124,7 +124,9 @@ Promise.resolve().then(() => {
     port.close()
   },
   (error: unknown) => {
-    const failure = error instanceof Error ? error : new Error(String(error))
+    const failure = error instanceof Error
+      ? error
+      : /* plain-error: normalizes non-Error values for worker IPC */ new Error(String(error))
     post({ type: 'failed', name: failure.name, message: failure.message, kind: failureKindOf(error) })
     port.close()
   },

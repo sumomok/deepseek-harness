@@ -106,7 +106,10 @@ interface PartOrigin {
  * @returns the error to throw.
  */
 function cutTransfer(message: string, cause?: unknown): Error {
-  return Object.assign(new Error(message, { cause }), { code: TRANSFER_CUT_CODE })
+  return Object.assign(
+    /* plain-error: attaches TRANSFER_CUT_CODE for download-retry classification */ new Error(message, { cause }),
+    { code: TRANSFER_CUT_CODE },
+  )
 }
 
 /**
@@ -270,7 +273,7 @@ export async function resumeDownload(target: ResumableTarget, options: ResumeOpt
         // later, which the `.part` file on disk is worth another attempt for,
         // and a 404 is an answer no attempt changes.
         throw Object.assign(
-          new Error(`更新源返回 ${String(response.status)} ${response.statusText}(${target.url})`),
+          /* plain-error: attaches httpErrorCode(status) for download-retry classification */ new Error(`更新源返回 ${String(response.status)} ${response.statusText}(${target.url})`),
           { code: httpErrorCode(response.status) },
         )
       }
@@ -295,7 +298,7 @@ export async function resumeDownload(target: ResumableTarget, options: ResumeOpt
       // dropping it would spend the whole artifact again over one bad answer.
       if (start === undefined || (start !== 0 && start !== have)) {
         await response.body?.cancel()
-        throw new Error(`更新源答复的区间与请求不符:${response.headers.get('content-range') ?? '缺少 Content-Range'}(${target.url})`)
+        throw /* plain-error: fatal mismatched Content-Range refusal classified by download-retry */ new Error(`更新源答复的区间与请求不符:${response.headers.get('content-range') ?? '缺少 Content-Range'}(${target.url})`)
       }
       const append = start > 0
       if (!append) have = 0
@@ -308,7 +311,7 @@ export async function resumeDownload(target: ResumableTarget, options: ResumeOpt
         }
       }
       const body = response.body
-      if (body === null) throw new Error(`更新源没有返回内容(${target.url})`)
+      if (body === null) throw /* plain-error: fatal missing response body refusal classified by download-retry */ new Error(`更新源没有返回内容(${target.url})`)
       const hash = createHash('sha512')
       if (append) await hashPrefix(target.partFile, have, hash)
       const out = createWriteStream(target.partFile, { flags: append ? 'a' : 'w' })
@@ -369,12 +372,12 @@ export async function resumeDownload(target: ResumableTarget, options: ResumeOpt
       const digest = hash.digest('base64')
       if (digest !== target.sha512) {
         discardPart(target.partFile)
-        throw new Error(`下载完成但校验不符:期望 ${target.sha512},实得 ${digest}(${target.url})`)
+        throw /* plain-error: fatal SHA-512 verification mismatch after deleting partial file */ new Error(`下载完成但校验不符:期望 ${target.sha512},实得 ${digest}(${target.url})`)
       }
       return size
     } finally {
       clearTimeout(idle)
     }
   }
-  throw new Error(`更新源对 ${target.url} 反复回答 416`)
+  throw /* plain-error: fatal repeated HTTP 416 range refusal classified by download-retry */ new Error(`更新源对 ${target.url} 反复回答 416`)
 }

@@ -200,7 +200,7 @@ export async function readWindowsUserDshHome(run: PowerShellRunner): Promise<Exp
  */
 export async function writeWindowsUserDshHome(run: PowerShellRunner, value: string | undefined): Promise<void> {
   const result = await run(WRITE_USER_ENV_SCRIPT, value === undefined ? {} : { [WRITE_VALUE_ENV]: value })
-  if (result.code !== 0) throw new Error(`PowerShell exited with ${String(result.code)} setting DSH_HOME`)
+  if (result.code !== 0) throw /* plain-error: Windows PowerShell non-zero exit updating DSH_HOME user environment */ new Error(`PowerShell exited with ${String(result.code)} setting DSH_HOME`)
 }
 
 /** A Windows path that names its drive and starts at its root (`C:\…`), or a UNC path (`\\server\…`). */

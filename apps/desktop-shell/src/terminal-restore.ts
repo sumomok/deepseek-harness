@@ -187,7 +187,7 @@ export async function restoreTerminal(snapshot: TerminalSnapshot, run: PowerShel
     }
     case 'user-environment': {
       const result = await run(RESTORE_USER_ENV_SCRIPT, restoreScriptEnv(snapshot.value))
-      if (result.code !== 0) throw new Error(`PowerShell exited with ${String(result.code)} restoring DSH_HOME`)
+      if (result.code !== 0) throw /* plain-error: Windows PowerShell non-zero exit restoring DSH_HOME user environment */ new Error(`PowerShell exited with ${String(result.code)} restoring DSH_HOME`)
       const done = snapshot.value.kind === 'unset' ? 'user DSH_HOME removed' : `user DSH_HOME restored as ${snapshot.value.type}`
       const at = result.stdout.indexOf(BROADCAST_FAILED_PREFIX)
       if (at === -1) return done
@@ -198,7 +198,7 @@ export async function restoreTerminal(snapshot: TerminalSnapshot, run: PowerShel
     case 'unsupported-platform':
       return `nothing to restore (${snapshot.kind})`
     case 'unknown':
-      throw new Error(`no terminal snapshot to restore from: ${snapshot.detail}`)
+      throw /* plain-error: precondition violation when move rollback receives an unrecorded terminal snapshot */ new Error(`no terminal snapshot to restore from: ${snapshot.detail}`)
     default:
       return snapshot satisfies never
   }

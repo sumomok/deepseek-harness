@@ -380,29 +380,29 @@ async function downloadBlockmap(url: string, fetchImpl: typeof globalThis.fetch)
     })
     if (response.status !== 200) {
       await response.body?.cancel()
-      throw new Error(`the blockmap request answered ${String(response.status)} ${response.statusText}`)
+      throw /* plain-error: non-200 blockmap response caught by prepareDifferentialBase to fall back to full download */ new Error(`the blockmap request answered ${String(response.status)} ${response.statusText}`)
     }
     const declared = Number(response.headers.get('content-length') ?? '0')
     if (Number.isFinite(declared) && declared > MAX_BLOCKMAP_BYTES) {
       await response.body?.cancel()
-      throw new Error(`the blockmap is ${String(declared)} bytes, above the ${String(MAX_BLOCKMAP_BYTES)} byte limit`)
+      throw /* plain-error: oversized blockmap header caught by prepareDifferentialBase to fall back to full download */ new Error(`the blockmap is ${String(declared)} bytes, above the ${String(MAX_BLOCKMAP_BYTES)} byte limit`)
     }
     const chunks: Buffer[] = []
     let received = 0
     const reader = response.body?.getReader()
-    if (reader === undefined) throw new Error('the blockmap answer carried no body')
+    if (reader === undefined) throw /* plain-error: empty blockmap response body caught by prepareDifferentialBase to fall back to full download */ new Error('the blockmap answer carried no body')
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
       received += value.byteLength
       if (received > MAX_BLOCKMAP_BYTES) {
         await reader.cancel()
-        throw new Error(`the blockmap is above the ${String(MAX_BLOCKMAP_BYTES)} byte limit`)
+        throw /* plain-error: oversized blockmap stream caught by prepareDifferentialBase to fall back to full download */ new Error(`the blockmap is above the ${String(MAX_BLOCKMAP_BYTES)} byte limit`)
       }
       chunks.push(Buffer.from(value))
     }
     const bytes = Buffer.concat(chunks)
-    if (!isBlockmap(bytes)) throw new Error('the answer is not a blockmap this updater can use')
+    if (!isBlockmap(bytes)) throw /* plain-error: invalid blockmap payload caught by prepareDifferentialBase to fall back to full download */ new Error('the answer is not a blockmap this updater can use')
     return bytes
   } finally {
     clearTimeout(timer)

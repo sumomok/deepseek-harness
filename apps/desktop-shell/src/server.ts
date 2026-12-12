@@ -305,7 +305,7 @@ export interface ServerHandle {
  * needs the line that names a plugin, which the message's last 15 lines may
  * not include.
  */
-export class ServerExitedBeforeUrl extends Error {
+export class ServerExitedBeforeUrl extends /* plain-error: server startup failure carrying process output */ Error {
   /** Every stdout/stderr chunk this boot attempt produced, concatenated whole. */
   readonly output: string
 
@@ -324,7 +324,7 @@ export class ServerExitedBeforeUrl extends Error {
  * process has exited by the time this is thrown, so the caller can start the
  * server without the socket at once.
  */
-export class ListenHandoffFailed extends Error {
+export class ListenHandoffFailed extends /* plain-error: listen-handoff failure carrying reason and output */ Error {
   /** Why the handoff failed, in one line. */
   readonly reason: string
   /** Every stdout/stderr chunk this boot attempt produced, concatenated whole. */
@@ -475,7 +475,7 @@ export async function startServer(
     windowsHide: true,
   })
   const { stdout, stderr } = child
-  if (stdout === null || stderr === null) throw new Error('dsh server was spawned without its output pipes')
+  if (stdout === null || stderr === null) throw /* plain-error: child-process stdio pipe invariant when starting dsh server */ new Error('dsh server was spawned without its output pipes')
   let collected = ''
   const recentOutput = tailBuffer(RECENT_OUTPUT_TAIL_LINES)
   // Raised by `stop()` (and by the startup-timeout kill below, which is this
@@ -514,7 +514,7 @@ export async function startServer(
       settle(() => {
         expectedExit = true
         void killTree(child)
-        reject(new Error(`dsh server printed no URL line within ${String(STARTUP_TIMEOUT_MS / 1000)}s.\n${tail(collected)}`))
+        reject(/* plain-error: embedded dsh server startup timeout rejecting startServer promise */ new Error(`dsh server printed no URL line within ${String(STARTUP_TIMEOUT_MS / 1000)}s.\n${tail(collected)}`))
       })
     }, STARTUP_TIMEOUT_MS)
     // A handoff failure is this shell's own decision to stop the server, like
@@ -582,7 +582,7 @@ export async function startServer(
     // must not reach Electron's main process as an unhandled one.
     child.on('error', (error) => {
       logSink(`[desktop] dsh server process error: ${error.message}\n`)
-      settle(() => { reject(new Error(`dsh server failed to spawn: ${error.message}`)) })
+      settle(() => { reject(/* plain-error: child process spawn error rejecting startServer promise */ new Error(`dsh server failed to spawn: ${error.message}`)) })
     })
     onDrainedExit = (code, signal) => {
       const how = code === null ? `signal ${signal ?? 'unknown'}` : `code ${String(code)}`

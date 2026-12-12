@@ -62,7 +62,7 @@ export function appDataLocationHost(
       })
       block('')
       const chosen = view.buttons[answer.response] ?? view.buttons[view.cancelIndex]
-      if (chosen === undefined) throw new Error('a data-location prompt has no cancel button')
+      if (chosen === undefined) throw /* plain-error: invariant guard; promptView always includes a cancel button at cancelIndex */ new Error('a data-location prompt has no cancel button')
       return chosen.answer
     },
     chooseFolder: async (title) => {

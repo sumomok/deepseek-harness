@@ -49,7 +49,7 @@ export const TERMINAL_SYNC_VERSION = 1
  */
 export async function syncMoveTerminal(host: TerminalSyncHost, dir: string, userData: string, target: string): Promise<string | undefined> {
   const journal = readJournal(dir)
-  if (journal === undefined) throw new Error('no data move is recorded')
+  if (journal === undefined) throw /* plain-error: precondition violation when syncMoveTerminal runs without a move journal */ new Error('no data move is recorded')
   const pointer: DataLocationPointer = {
     version: POINTER_VERSION, path: target, dataId: journal.dataId,
     ...journal.lastSeenEnvBefore === undefined ? {} : { lastSeenEnv: journal.lastSeenEnvBefore },

@@ -1299,7 +1299,7 @@ export interface RenderServiceHandle {
  * built from the request's own {@link RenderTrace} rather than from the
  * deadline alone.
  */
-class RenderTimeout extends Error {
+class RenderTimeout extends /* plain-error: local render-service timeout error carrying RenderReport for HTTP 504 response */ Error {
   /** The record the answer carries on {@link REPORT_HEADER}. */
   readonly report: RenderReport
 
@@ -1318,7 +1318,7 @@ class RenderTimeout extends Error {
  * Thrown when the renderer refused to produce an image; what answers 500 with a
  * report beside the Chromium error the body carries.
  */
-class RenderFailure extends Error {
+class RenderFailure extends /* plain-error: local render-service failure error carrying RenderReport for HTTP 500 response */ Error {
   /** The record the answer carries on {@link REPORT_HEADER}. */
   readonly report: RenderReport
 

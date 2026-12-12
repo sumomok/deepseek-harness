@@ -574,7 +574,7 @@ export async function exchangeLaunchToken(authenticatedUrl: string): Promise<str
   const setCookie = exchange.headers.get('set-cookie')
   const pair = setCookie?.split(';', 1)[0]
   if (exchange.status !== 303 || pair === undefined || pair === '') {
-    throw new Error(`launch token exchange answered ${String(exchange.status)} without a session cookie`)
+    throw /* plain-error: launch-token cookie exchange failure caught by subscribe reconnect loop */ new Error(`launch token exchange answered ${String(exchange.status)} without a session cookie`)
   }
   return pair
 }
@@ -619,13 +619,13 @@ async function rpc(generation: Generation, endpoint: string, args: unknown): Pro
     generation.cookie = undefined
     response = await post()
   }
-  if (!response.ok) throw new Error(`${endpoint} answered HTTP ${String(response.status)}`)
+  if (!response.ok) throw /* plain-error: desktop notification RPC HTTP refusal caught and logged by caller */ new Error(`${endpoint} answered HTTP ${String(response.status)}`)
   const body: unknown = await response.json()
   const result = typeof body === 'object' && body !== null ? nested(body as Record<string, unknown>, 'result') : undefined
-  if (result === undefined) throw new Error(`${endpoint} answered without a result`)
+  if (result === undefined) throw /* plain-error: desktop notification RPC response validation failure caught and logged by caller */ new Error(`${endpoint} answered without a result`)
   if (result['ok'] !== true) {
     const error = nested(result, 'error')
-    throw new Error(`${endpoint} failed: ${error === undefined ? 'unknown' : `${text(error, 'code') ?? '?'}: ${text(error, 'message') ?? ''}`}`)
+    throw /* plain-error: desktop notification RPC endpoint failure caught and logged by caller */ new Error(`${endpoint} failed: ${error === undefined ? 'unknown' : `${text(error, 'code') ?? '?'}: ${text(error, 'message') ?? ''}`}`)
   }
   return result['value']
 }
@@ -1203,7 +1203,7 @@ function subscribe(generation: Generation, host: NotifyHost, attempt = 1): void 
 function open(generation: Generation, url: string, host: NotifyHost, attempt: number, cookie: string): void {
   let socket: WebSocket
   try {
-    if (!isNodeWebSocket(WebSocket)) throw new Error('WebSocket is not the Node runtime implementation')
+    if (!isNodeWebSocket(WebSocket)) throw /* plain-error: Node WebSocket runtime check caught below to schedule reconnect */ new Error('WebSocket is not the Node runtime implementation')
     socket = new WebSocket(url, { headers: { cookie } })
   } catch (error) {
     // A constructor that throws (a runtime without the `headers` init, say)

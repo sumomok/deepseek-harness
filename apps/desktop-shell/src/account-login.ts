@@ -33,7 +33,7 @@ function authorizationUrl(value: string): string {
   const url = new URL(value)
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
   if (url.username || url.password || !(url.protocol === 'https:' || (loopback && url.protocol === 'http:'))) {
-    throw new Error('desktop account: invalid authorization destination')
+    throw /* plain-error: malformed authorization URL caught by stream message handler to close socket and retry */ new Error('desktop account: invalid authorization destination')
   }
   return url.href
 }
@@ -46,28 +46,28 @@ function authorizationUrl(value: string): string {
 function waitingAttempt(value: unknown): WaitingAttempt | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)
     || !('type' in value) || !('state' in value)) {
-    throw new Error('desktop account: invalid update')
+    throw /* plain-error: malformed account wire update caught by stream message handler to close socket and retry */ new Error('desktop account: invalid update')
   }
   switch (value.type) {
     case 'snapshot':
     case 'credentials-changed':
       break
     default:
-      throw new Error('desktop account: unknown update type')
+      throw /* plain-error: unexpected account wire update type caught by stream message handler to close socket and retry */ new Error('desktop account: unknown update type')
   }
   const state: unknown = value.state
   if (typeof state !== 'object' || state === null || Array.isArray(state) || !('attempt' in state)) {
-    throw new Error('desktop account: invalid state')
+    throw /* plain-error: malformed account wire state caught by stream message handler to close socket and retry */ new Error('desktop account: invalid state')
   }
   const attempt: unknown = state.attempt
   if (attempt === null) return undefined
   if (typeof attempt !== 'object' || !('id' in attempt) || typeof attempt.id !== 'string'
     || !('phase' in attempt) || typeof attempt.phase !== 'string') {
-    throw new Error('desktop account: invalid attempt')
+    throw /* plain-error: malformed account wire attempt caught by stream message handler to close socket and retry */ new Error('desktop account: invalid attempt')
   }
   if (attempt.phase !== 'waiting-browser') return undefined
   if (!('authorizeUrl' in attempt) || typeof attempt.authorizeUrl !== 'string') {
-    throw new Error('desktop account: waiting attempt omitted its authorization URL')
+    throw /* plain-error: missing authorization URL caught by stream message handler to close socket and retry */ new Error('desktop account: waiting attempt omitted its authorization URL')
   }
   return { id: attempt.id, authorizeUrl: authorizationUrl(attempt.authorizeUrl) }
 }
@@ -110,7 +110,7 @@ export function watchAccountLogin(origin: string, host: AccountLoginHost): () =>
           else if (Buffer.isBuffer(data)) bytes = data
           else bytes = Buffer.from(data)
           const frame = parseRemoteStreamServerMessage(bytes.toString('utf8'))
-          if (frame.streamId !== streamId) throw new Error('desktop account: unexpected stream')
+          if (frame.streamId !== streamId) throw /* plain-error: mismatched stream frame caught by stream message handler to close socket and retry */ new Error('desktop account: unexpected stream')
           if (frame.type !== 'item') {
             socket?.close()
             return

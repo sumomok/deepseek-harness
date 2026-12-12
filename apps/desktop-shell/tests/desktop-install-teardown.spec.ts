@@ -61,7 +61,7 @@ describe('the teardown before an install', () => {
   })
 
   it('names the refusal with a stable code, so the failure is observable', () => {
-    expect(source).toMatch(/class UpdateStopIncomplete extends Error \{/u)
+    expect(source).toMatch(/class UpdateStopIncomplete extends (?:\/\*[^*]*\*\/\s*)?Error \{/u)
     expect(source).toContain("readonly code = 'UPDATE_STOP_INCOMPLETE'")
     expect(source).toContain("this.name = 'UpdateStopIncomplete'")
   })
