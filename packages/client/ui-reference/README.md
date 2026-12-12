@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-client-ui-reference` to mention files, folders, Workspace roots, or sessions from one `@` menu. It lists files, then registered Workspace roots, then sessions; a failed lookup leaves the other groups available. Picking any row, or dropping a Session row on a composer, inserts an atomic reference with a stable clipboard form, and folder rows still let users descend without closing completion. File rows omit redundant root locations, workspace roots name their absolute path so same-titled roots stay distinct, and session rows show a workspace only when it differs from the current one. Session mentions are validated before model context is captured; browsing candidates has no model effect.
+Use `dsh-client-ui-reference` to mention files, folders, Workspace roots, or sessions from one `@` menu. It lists files, Workspace roots, then sessions; a lookup failure leaves the other groups available. Picking a row or dropping a Session onto a composer inserts an atomic reference with stable clipboard text; folders can descend without closing completion. Files omit redundant roots, Workspace roots show absolute paths to stay distinct, and sessions show differing workspaces only. Session mentions validate before capturing model context; browsing candidates has no model effect.
 
 ## Table of Contents
 
