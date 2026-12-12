@@ -528,10 +528,10 @@ describe('job_output', () => {
 })
 
 describe('job_list', () => {
-  it('marks all job tools environment-independent', async () => {
+  it('marks all job tools host-independent', async () => {
     const { ctx } = await setup()
     expect(ctx.tools.get('job_list')?.isConcurrencySafe?.({})).toBe(true)
-    expect(['job_output', 'job_list', 'job_kill'].map(name => ctx.tools.get(name)?.environment))
+    expect(['job_output', 'job_list', 'job_kill'].map(name => ctx.tools.get(name)?.host))
       .toEqual(['independent', 'independent', 'independent'])
     for (const name of ['job_output', 'job_kill']) {
       expect(ctx.tools.get(name)).toBeDefined()

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Save plugin configuration in the active profile’s patch and apply it immediately. Callers can also add a row, remove a row that the patch added, and replace the config of a row that is switched off or failed. Writes serialize with profile changes and HMR. A running plugin validates the complete candidate before the file changes, and higher-layer overrides and a new or changed `!!js` expression in an edit leave the file unchanged. When a written row does not start, the file gets its prior content back.
+Save plugin configuration in the active profile patch. If the Harness home patch overrides the config of an entry declared by a bundle or the profile patch, the editor saves it to the home patch instead. Callers can also add a row, remove a row that the profile patch added, and replace the config of a row that is switched off or failed. A new or changed `!!js` expression in an edit leaves the file unchanged.
 
 ## Table of Contents
 
@@ -42,9 +42,9 @@ A row that `insert()` or `editRow()` writes must be active afterwards unless it 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The [editor](src/index.ts) reconciles external changes before deriving a candidate, locks the profile manifest alongside other profile operations, and atomically replaces the profile patch. A config edit replaces the row’s config override. An insertion goes to the end of the file: into the last patch item when that item inserts top-level rows, and into a new insert item otherwise, so that no existing profile patch item applies to the new row. The editor preserves YAML comments and `!!js` expressions outside replaced values; the comment above a deleted top-level patch item, which for the first item is the file header, stays in the file. A failed reconciliation restores the prior document and reloads the prior patches, and the caller receives the rejection of its own write.
+The [editor](src/index.ts) reconciles external changes before deriving a candidate and holds the profile manifest and home patch locks during edits. Before writing, it checks that the composed configuration uses the new value. It atomically replaces the patch, preserves a symlink on the home patch, and keeps YAML comments and `!!js` expressions outside replaced values. Insertions and removals target the profile patch. A failed reconciliation restores the prior document and reloads the prior patches.
 
-Configuration reads share one composition for entries without profile config overrides. Overridden entries are composed separately with only their own override removed; profile inserts and other entries' overrides remain effective. Returned configs are detached, and compositions are not cached between reads.
+Configuration reads share one composition for entries without profile or home config overrides. Overridden entries are composed through their write target with only their own override in that layer removed; inserts and other entries' overrides remain effective. Returned configs are detached, and compositions are not cached between reads.
 
 </details>
 
@@ -68,8 +68,9 @@ Consumers that change request prefixes determine cache effects.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Edits target the active profile patch. Home patches and command-line overlays are read for precedence but are not write targets.
-- A complete config override preserves ordinary fields but pins their current raw values at the profile layer.
+- The editor does not save config edits to entries added by the home patch or a command-line overlay. A command-line overlay can also block an edit by overriding the value.
+- Every profile shares the home patch. Resetting a home-owned entry to its inherited value removes the home override for all profiles, and the form cannot change the active profile's own override for that entry.
+- A complete config override preserves ordinary fields but pins their current raw values at the written layer.
 - Only uniquely addressed entries owned by the profile’s root Include are editable.
 - A Loader expression is any object with a string `__jsExpr` key, whatever the object’s other keys. An edit may carry one only where the current or inherited config holds an identical object at the same path; otherwise `edit()` and `editRow()` throw `ConfigExpressionRejectedError` before validation, so the expression is never evaluated and the file is unchanged. Settings forms that write existing expressions back unchanged are unaffected.
 - Array indices are part of that path, so removing an array element ahead of one that holds an expression moves the expression and is refused.
