@@ -6,6 +6,7 @@ import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import LlmRuntime, { createMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionId, type Session } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import type { SummarizationInput, SummaryResult } from '@deepseek-ai/dsh-compaction-basic/src/summarizer.ts'
@@ -89,6 +90,7 @@ async function mount(adapter: PricingAdapter): Promise<{ ctx: Context; session: 
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(TokenMeter)
   ctx.llm.registerAdapter([MODEL], adapter)

@@ -695,13 +695,11 @@ export class SessionInputShell implements SessionInput {
   }
 
   /**
-   * Return the keyboard to the composer with the caret it last held. Lexical's
-   * own focus restores its stored selection; a bare DOM focus on the
-   * contenteditable would land the caret at the start instead.
+   * Return the keyboard to the composer with the caret its editor last held;
+   * a bare DOM focus on the contenteditable would land the caret at the start instead.
    */
   focus(): void {
-    this.editor.getRootElement()?.focus({ preventScroll: true })
-    this.editor.focus()
+    this.draftEditor.focus()
   }
 
   // ---- wiring-layer extras (not on the frozen SessionInput face) ----
@@ -930,7 +928,9 @@ export class SessionInputShell implements SessionInput {
     Promise.resolve()
       .then(async () => {
         if ((this.deps.referenceCount?.(attachmentIds) ?? 0) > 0) {
-          throw new Error(this.deps.commandAttachments.unsupportedNotice(claim.token))
+          throw /* plain-error: internal rejection caught by submit-settled handler for InputState. */ new Error(
+            this.deps.commandAttachments.unsupportedNotice(claim.token),
+          )
         }
         const attachments = attachmentIds.length > 0 ? await this.deps.commandAttachments.serialize(attachmentIds) : []
         // Serialization may outlive the attempt (large files, session

@@ -43,7 +43,8 @@ import { checkGitConnection, checkGithubConnection, type GithubConnectionFailure
 import { chooseGitTransport, sshGitSpec } from './git-transport.ts'
 import { newerVersions, VERSION_FIELDS, VERSION_LIST_FIELDS, versionFacts } from './versions.ts'
 import type {
-  BundleDetail, BundleInfo, BundleRowInfo, ChangeResult, InspectOptions, InstallBundleOptions, ListVersionsOptions, ManagementError,
+  BundleDetail, BundleInfo, BundleRowInfo, ChangeResult, InspectOptions, InstallBundleOptions, ListBundlesOptions, ListVersionsOptions,
+  ManagementError,
   PackageResult, PluginChange, PluginEntryId, PluginInfo, PluginInstallCancellation, PluginInstallProgress,
   PluginInstallRequestId, PluginOperation, PluginOperationId, PluginRegistries, PluginSpecInspection,
   PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, ReadOnlyReason, Registry,
@@ -421,7 +422,7 @@ export class PluginManager extends TypertRemoteService {
     ctx.effect(() => installPluginReference(
       ctx,
       {
-        listBundles: names => Promise.resolve().then(() => this.listing(new Set(names))),
+        listBundles: names => this.listBundles({ names }),
         readInventory: () => readPluginInventory(ctx, (specifier, parentURL) => this.metaOf(specifier, parentURL)),
         bundleDir: name => resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir),
         profile: this.profile,
@@ -452,7 +453,7 @@ export class PluginManager extends TypertRemoteService {
   }
 
   private async listedBundle(name: string): Promise<BundleInfo> {
-    const bundle = (await this.listBundles()).find(candidate => candidate.name === name)
+    const [bundle] = await this.listBundles({ names: [name] })
     if (bundle === undefined) throw new RemoteError('plugin-manager/unknown-bundle', `No such bundle: ${name}`, { name })
     return bundle
   }
@@ -531,6 +532,7 @@ export class PluginManager extends TypertRemoteService {
   /** Read installed, installation-provided, launcher-shipped, and offline Official catalog bundles, plus selected
    * non-bundle names; the profile manifest's `dsh.profile.shipped` names the launcher-shipped ones.
    * A dependency without a bundle patch is listed, as a `not-bundle` problem, only while it is selected or shipped.
+   * @param options - `names` limits the listing to those packages; absent, every bundle.
    * @returns Package versions, manifest descriptions, the installable spec of profile dependencies, rows, optional
    * display metadata, activation selections, whether the installation offers the bundle, whether the launcher ships it,
    * and removal availability.
@@ -538,9 +540,9 @@ export class PluginManager extends TypertRemoteService {
    *   installation manifest cannot be read; Remote callers receive `gateway/internal`.
    */
   @Remote
-  listBundles(): Promise<BundleInfo[]> {
+  listBundles(options?: ListBundlesOptions): Promise<BundleInfo[]> {
     // The profile reads throw synchronously; starting from a resolved promise reports that as a rejection.
-    return Promise.resolve().then(() => this.listing())
+    return Promise.resolve().then(() => this.listing(options?.names === undefined ? undefined : new Set(options.names)))
   }
 
   /** The `listBundles()` records, limited to `only` when given; each named record equals its full-listing record. */

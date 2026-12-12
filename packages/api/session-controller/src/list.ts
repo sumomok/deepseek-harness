@@ -7,7 +7,6 @@ import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type { ImageAttachmentLimits } from '@deepseek-ai/dsh-attachment'
 import type { Session, SessionHeader, SessionId, SessionOrigin } from '@deepseek-ai/dsh-session'
 import type { ProjectionSnapshot } from '@deepseek-ai/dsh-session-projection'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type SessionQueryEngine from '@deepseek-ai/dsh-session-query'
 import {
   SessionQueryError,
@@ -71,7 +70,7 @@ function decodeMessageContinuation(raw: SessionSearchCursor | undefined): Messag
       || !Number.isSafeInteger(limit)
       || limit < 1
       || limit > SESSION_SEARCH_RESULT_LIMIT) {
-      throw new Error('continuation does not carry a cursor and a permitted page size')
+      throw /* plain-error: Caught immediately below and mapped to RemoteError('gateway/bad-request'). */ new Error('continuation does not carry a cursor and a permitted page size')
     }
     return { cursor: SessionSearchCursor(cursor), limit }
   } catch {
@@ -332,7 +331,7 @@ export class ApiSessionList {
           throw error
         }
         if (page.items.length > pageLimit) {
-          throw new Error(`session search provider returned ${String(page.items.length)} items; maximum is ${String(pageLimit)}`)
+          throw /* plain-error: Caught below and mapped to RemoteError('gateway/internal'), matching collectSearchHits. */ new Error(`session search provider returned ${String(page.items.length)} items; maximum is ${String(pageLimit)}`)
         }
         const items: SessionMessageSearchItem[] = []
         const accepted = new Set<string>()
@@ -399,11 +398,11 @@ export class ApiSessionList {
     }
     const visible = await provider.listSessions(signal)
     signal.throwIfAborted()
-    // Subagent children and side conversations are not sidebar rows, so they take no result slot.
+    // Subagent children and side conversations are not sidebar rows, so they take no result slot; a rewind child is one.
     return {
       provider,
       visibleIds: new Set(visible
-        .filter(record => record.header.cwd !== undefined && record.header.origin === undefined)
+        .filter(record => record.header.cwd !== undefined && record.header.origin !== 'subagent' && record.header.origin !== 'side')
         .map(record => record.header.id)),
     }
   }
@@ -525,13 +524,18 @@ export class ApiSessionList {
       if (session !== undefined) {
         // The live registry computes the block for this Session: its watermark
         // shares the sequence space of the Session's baselines and frames.
-        return hintsOf('sequenced', this.ctx.sessionProjections.snapshot(session, keys))
+        const snapshot = this.ctx.sessionProjections.getProjections(session, keys)
+        // A unit stopped by a failed transition drops the column as its own fold did.
+        if ('error' in snapshot) throw snapshot.error
+        return hintsOf('sequenced', snapshot)
       }
-      // A cold row reads the persisted cache by header alone; the cache serves
+      // A cold row reads the persisted states by header alone; they serve
       // seeded and unseeded lifecycles alike because a listing never seeds a
-      // fold. The watermark is the stored record's own.
-      const cache = this.ctx.get('sessionProjectionCache')
-      return hintsOf('cached', cache?.cachedSnapshot(header, keys) ?? cache?.cachedPredecessorTitle(header))
+      // fold. The watermark is the stored record's own. A record written under
+      // an earlier Session format still lends its title.
+      const projections = this.ctx.sessionProjections
+      return hintsOf('cached', projections.getProjectionsFromCache(header, keys)
+        ?? projections.getProjectionsFromCache(header, ['title'], { acceptLowerFormatVersion: true }))
     } catch (error) {
       this.ctx.logger.warn(
         `api-session.list: projection column for "${header.id}" failed; serving the row without it: ${String(error)}`,

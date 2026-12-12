@@ -166,7 +166,7 @@ export class HostConnectionService extends Service implements HostConnectionHand
   private installAdmitter(owner: Context, admitter: PeerAdmitter): () => Promise<void> {
     return owner.effect(() => {
       if (this.admitter !== undefined) {
-        throw new Error('connection: a Peer admitter is already installed')
+        throw /* plain-error: synchronous duplicate Peer admitter registration is a composition invariant violation matching sibling connection checks. */ new Error('connection: a Peer admitter is already installed')
       }
       this.admitter = admitter
       return () => {

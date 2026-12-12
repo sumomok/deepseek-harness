@@ -10,6 +10,7 @@ import { CompactionEngine, ManualCompactionError } from '@deepseek-ai/dsh-compac
 import { isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction'
 import type { CompactionResult, CompactionTrigger, ManualCompactionWhileBusy } from '@deepseek-ai/dsh-compaction'
 import type { TokenMeasurement } from '@deepseek-ai/dsh-token-meter'
+import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { EpochHeader, Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError } from '@deepseek-ai/dsh-llm'
@@ -752,7 +753,7 @@ export class BasicCompactionEngine extends CompactionEngine {
         }
         return result
       }
-      if (this.isOnlyCheckpointRange(agent.session, range)) {
+      if (await this.isOnlyCheckpointRange(agent.session, range)) {
         this.ctx.logger.info(
           'compaction (pressure): skipping; the selected span is only the previous checkpoint, '
           + 'so another summary would be a summary of a summary',
@@ -820,8 +821,10 @@ export class BasicCompactionEngine extends CompactionEngine {
         previewApplied = true
       }
       const committed = result
-      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-      const summaryEvent = agent.session.eventAt(committed.summarySeq)
+      const [summaryEvent] = await agent.session.readEvents(
+        SessionLogOffset(committed.summarySeq),
+        SessionLogOffset(committed.summarySeq + 1),
+      )
       const usage = summaryEvent?.type === 'compaction/summary' ? summaryEvent.data.usage : undefined
       this.ctx.logger.info(
         'compaction (pressure): committed %d shadowed nodes (~%d tokens) in %dms; route=%s/%s usage=%s',
@@ -850,7 +853,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       )
       return result
     }
-    throw new Error(
+    throw /* plain-error: automatic compaction retry exhaustion caught by pre-step and request-error listeners */ new Error(
       `compaction still above threshold after ${spec.compactionRetries + 1} compaction attempts `
       + `(${occupancy} estimated tokens >= threshold ${spec.thresholdTokens})`,
     )
@@ -887,8 +890,9 @@ export class BasicCompactionEngine extends CompactionEngine {
    */
   private occupancyTokens(session: Session, measurement: TokenMeasurement): number {
     if (measurement.baseline.kind !== 'usage') return measurement.totalTokens
-    const pressure = this.ctx.sessionProjections
-      .snapshot(session, ['contextPressure']).values.contextPressure
+    const snapshot = this.ctx.sessionProjections.getProjections(session, ['contextPressure'])
+    if ('error' in snapshot) throw snapshot.error
+    const pressure = snapshot.values.contextPressure
     /* v8 ignore next -- a usage-anchored meter implies a folded usage sample, so the projected figure is present here */
     return pressure?.projectedTokens ?? measurement.totalTokens
   }
@@ -929,19 +933,26 @@ export class BasicCompactionEngine extends CompactionEngine {
    * @param range - selected inclusive positional span.
    * @returns true when the whole span is checkpoint user messages.
    */
-  private isOnlyCheckpointRange(
+  private async isOnlyCheckpointRange(
     session: Session,
     range: { readonly start: SessionSeq; readonly end: SessionSeq },
-  ): boolean {
+  ): Promise<boolean> {
     const surface = session.surface.nodes
     const start = surface.indexOf(range.start)
     const end = surface.indexOf(range.end)
     if (start < 0 || end < start) return false
-    for (let index = start; index <= end; index += 1) {
-      const seq = surface[index]
-      if (seq === undefined) return false
-      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-      const event = session.eventAt(seq)
+    const seqs = surface.slice(start, end + 1)
+    let minSeq = seqs[0]
+    let maxSeq = seqs[0]
+    if (minSeq === undefined || maxSeq === undefined) return false
+    for (const seq of seqs) {
+      if (seq < minSeq) minSeq = seq
+      if (seq > maxSeq) maxSeq = seq
+    }
+    const events = await session.readEvents(SessionLogOffset(minSeq), SessionLogOffset(maxSeq + 1))
+    const bySeq = new Map(events.map(event => [event.seq, event]))
+    for (const seq of seqs) {
+      const event = bySeq.get(seq)
       if (event?.type !== 'user/message' || !isCompactCheckpointSource(event.data.source)) return false
     }
     return true
@@ -966,8 +977,9 @@ export class BasicCompactionEngine extends CompactionEngine {
     if (!hasTools && !this.ctx.tokenMeter.hasSystemMessage(session)) {
       return { system: 0, tools: 0, total: 0 }
     }
-    const breakdown = this.ctx.sessionProjections
-      .snapshot(session, ['contextBreakdown']).values.contextBreakdown
+    const snapshot = this.ctx.sessionProjections.getProjections(session, ['contextBreakdown'])
+    if ('error' in snapshot) throw snapshot.error
+    const breakdown = snapshot.values.contextBreakdown
     if (breakdown === undefined) return undefined
     return {
       system: breakdown.systemTokens,
@@ -1165,7 +1177,7 @@ export class BasicCompactionEngine extends CompactionEngine {
     for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
       const range = selectCompactableRange(agent.session, measurement, spec.retainTokens)
       if (range === null) {
-        throw new Error(
+        throw /* plain-error: internal model-switch failure cause wrapped into LlmError('MODEL_SWITCH_COMPACTION_FAILED') */ new Error(
           'no safe compaction range can reduce context below threshold '
           + `(${occupancy} estimated tokens >= threshold ${spec.thresholdTokens})`,
         )
@@ -1179,7 +1191,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       if (occupancy < spec.thresholdTokens) return result
     }
 
-    throw new Error(
+    throw /* plain-error: internal model-switch retry exhaustion cause wrapped into LlmError('MODEL_SWITCH_COMPACTION_FAILED') */ new Error(
       `compaction still above threshold after ${spec.compactionRetries + 1} compaction attempts `
       + `(${occupancy} estimated tokens >= threshold ${spec.thresholdTokens})`,
     )

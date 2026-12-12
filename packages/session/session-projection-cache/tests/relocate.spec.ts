@@ -12,9 +12,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import { SessionPersistenceRevision } from '@deepseek-ai/dsh-session-persistence'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -109,7 +111,8 @@ async function boot(identity?: CheckpointRecord['identity'], stored: CheckpointR
   await ctx.plugin({ name: storageJsonName, inject: storageJsonInject, apply: storageJsonApply, Config: storageJsonConfig }, { root })
   await ctx.plugin({ name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig }, { backend: 'json' })
   await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(JsonlPersistence, { root: join(root, 'sessions'), compression: 'none' })
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.sessionProjections.register(titleUnit)
   await ctx.sessionProjections.register(directoryUnit)
@@ -123,19 +126,27 @@ async function boot(identity?: CheckpointRecord['identity'], stored: CheckpointR
       header: { ...previous, cwd: TO },
       revision: SessionPersistenceRevision('moved'),
     })
-  return { ctx, root, cache: ctx.sessionProjectionCache, puts, relocate }
+  return { ctx, root, puts, relocate }
 }
 
 describe('SessionProjectionCache on session-persistence/relocated', () => {
   it('rebinds a current record to the new cwd and keeps its rows', async () => {
-    const { root, cache, puts, relocate } = await boot(identityAt(FROM))
-    expect(cache.cachedSnapshot(headerAt(FROM))).toEqual({ asOfSeq: 4, values: { title: 'kept title' } })
+    const { ctx, root, puts, relocate } = await boot(identityAt(FROM))
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerAt(FROM))).toEqual({
+      asOfSeq: 4,
+      values: { title: 'kept title' },
+      meta: { title: { seq: 4, stateVersion: 1, registered: true, error: false } },
+    })
 
     await relocate(headerAt(FROM))
     await vi.waitFor(() => { expect(puts).toEqual([ID]) })
 
-    expect(cache.cachedSnapshot(headerAt(TO))).toEqual({ asOfSeq: 4, values: { title: 'kept title' } })
-    expect(cache.cachedSnapshot(headerAt(FROM))).toBeUndefined()
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerAt(TO))).toEqual({
+      asOfSeq: 4,
+      values: { title: 'kept title' },
+      meta: { title: { seq: 4, stateVersion: 1, registered: true, error: false } },
+    })
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerAt(FROM))).toBeUndefined()
     expect(await storedRecord(root)).toEqual({ identity: identityAt(TO), rows })
   })
 
@@ -145,31 +156,56 @@ describe('SessionProjectionCache on session-persistence/relocated', () => {
       workingDirectory: { ver: 1, seq: SessionSeq(4), val: FROM },
       unregistered: { ver: 1, seq: SessionSeq(4), val: 'unit absent at the move' },
     }
-    const { ctx, root, cache, puts, relocate } = await boot(identityAt(FROM), moved)
-    expect(cache.cachedSnapshot(headerAt(FROM))?.values).toEqual({ title: 'kept title', workingDirectory: FROM })
+    const { ctx, root, puts, relocate } = await boot(identityAt(FROM), moved)
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerAt(FROM))?.values)
+      .toEqual({ title: 'kept title', workingDirectory: FROM })
 
     await relocate(headerAt(FROM))
     await vi.waitFor(() => { expect(puts).toEqual([ID]) })
 
     expect(await storedRecord(root)).toEqual({ identity: identityAt(TO), rows })
-    expect(cache.cachedSnapshot(headerAt(TO))).toEqual({ asOfSeq: 4, values: { title: 'kept title' } })
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerAt(TO))).toEqual({
+      asOfSeq: 4,
+      values: { title: 'kept title' },
+      meta: { title: { seq: 4, stateVersion: 1, registered: true, error: false } },
+    })
     // The log of the moved session: five events, none of them a working-directory change.
-    const log: SessionEvent[] = Array.from({ length: 5 }, (_, seq) => (
-      { type: 'turn/start', seq: SessionSeq(seq), time: seq, data: { turn: seq + 1 } }
-    ))
-    const rebuilt = ctx.sessionProjections.restore({}, log, SessionLogOffset(0), headerAt(TO), SessionLogOffset(0))
-    expect(cache.coldSnapshot(headerAt(TO), SessionLogOffset(0), log).values.workingDirectory)
-      .toBe(rebuilt.snapshot.values.workingDirectory)
-    expect(rebuilt.snapshot.values.workingDirectory).toBe(TO)
+    const log: SessionEvent[] = [
+      { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } },
+      { type: 'turn/end', seq: SessionSeq(1), time: 1, data: { turn: 1, reason: { kind: 'completed' } } },
+      { type: 'turn/start', seq: SessionSeq(2), time: 2, data: { turn: 2 } },
+      { type: 'turn/end', seq: SessionSeq(3), time: 3, data: { turn: 2, reason: { kind: 'completed' } } },
+      { type: 'session/title', seq: SessionSeq(4), time: 4, data: { title: 'ignored', messageSeqs: [], source: { kind: 'user' } } },
+    ]
+    const handle = await ctx.sessionPersistence.create(headerAt(TO), { inheritedEventCount: SessionLogOffset(0) })
+    try {
+      await handle.append(log)
+    } finally {
+      await handle.close()
+    }
+    const data = await ctx.sessionData.open(ID, { mode: 'read' })
+    expect(ctx.sessionProjections.getProjections(data)).toEqual({
+      asOfSeq: 4,
+      values: { title: 'kept title', workingDirectory: TO },
+      meta: {
+        title: { seq: 4, stateVersion: 1, registered: true, error: false },
+        workingDirectory: { seq: 4, stateVersion: 1, registered: true, error: false },
+      },
+    })
   })
 
   it('rebinds a predecessor record so its title hint survives the move', async () => {
-    const { root, cache, puts, relocate } = await boot(identityAt(FROM, SESSION_FORMAT_VERSION - 1))
+    const { ctx, root, puts, relocate } = await boot(identityAt(FROM, SESSION_FORMAT_VERSION - 1))
 
     await relocate(headerAt(FROM))
     await vi.waitFor(() => { expect(puts).toEqual([ID]) })
 
-    expect(cache.cachedPredecessorTitle(headerAt(TO))).toEqual({ asOfSeq: 4, values: { title: 'kept title' } })
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerAt(TO), ['title'], { acceptLowerFormatVersion: true }))
+      .toEqual({
+        asOfSeq: 4,
+        values: { title: 'kept title' },
+        meta: { title: { seq: 4, stateVersion: 1, registered: true, error: false } },
+      })
     expect((await storedRecord(root)).identity).toEqual(identityAt(TO, SESSION_FORMAT_VERSION - 1))
   })
 
@@ -189,20 +225,20 @@ describe('SessionProjectionCache on session-persistence/relocated', () => {
     const absent = await boot()
     await absent.relocate(headerAt(FROM))
     // A later put on the same write chain proves the relocation queued nothing before it.
-    const probe = { ...headerAt(TO), id: SessionId('probe') }
-    unrelated.cache.coldSnapshot(probe, SessionLogOffset(0), [])
-    absent.cache.coldSnapshot(probe, SessionLogOffset(0), [])
+    const probe = SessionId('probe')
+    await createLiveSession(unrelated.ctx, { id: probe, meta: { cwd: TO } })
+    await createLiveSession(absent.ctx, { id: probe, meta: { cwd: TO } })
     await vi.waitFor(() => {
-      expect(unrelated.puts).toEqual([probe.id])
-      expect(absent.puts).toEqual([probe.id])
+      expect(unrelated.puts).toEqual([probe])
+      expect(absent.puts).toEqual([probe])
     })
 
     expect(await storedRecord(unrelated.root)).toEqual({ identity: identityAt(FROM), rows })
-    expect(absent.cache.cachedSnapshot(headerAt(TO))).toBeUndefined()
+    expect(absent.ctx.sessionProjections.getProjectionsFromCache(headerAt(TO))).toBeUndefined()
   })
 
   it('logs a failed rebind and keeps the old record', async () => {
-    const { ctx, root, cache, relocate } = await boot(identityAt(FROM))
+    const { ctx, root, relocate } = await boot(identityAt(FROM))
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     // A directory where the record document must land makes the atomic replacement fail.
     await rm(recordPath(root))
@@ -212,6 +248,10 @@ describe('SessionProjectionCache on session-persistence/relocated', () => {
     await vi.waitFor(() => {
       expect(warn).toHaveBeenCalledWith(expect.stringContaining(`re-keying relocated "${ID}" failed (cache stays stale)`))
     }, { timeout: 5_000 })
-    expect(cache.cachedSnapshot(headerAt(FROM))).toEqual({ asOfSeq: 4, values: { title: 'kept title' } })
+    expect(ctx.sessionProjections.getProjectionsFromCache(headerAt(FROM))).toEqual({
+      asOfSeq: 4,
+      values: { title: 'kept title' },
+      meta: { title: { seq: 4, stateVersion: 1, registered: true, error: false } },
+    })
   })
 })

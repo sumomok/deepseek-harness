@@ -112,6 +112,7 @@ export const GENERATED_PATHSPECS = [
   'packages/extensions/cordis-client-runner/src/client/slot-catalog.ts',
   'packages/extensions/cordis-client-runner/src/client/api-catalog.ts',
   'packages/extensions/cordis-host-runner/src/api-catalog.ts',
+  'packages/bundle/sdk-preset/presets/*.patch.yml',
   'snapshots/**/*.expected.md',
   'apps/web/tests/expected/**',
 ] as const

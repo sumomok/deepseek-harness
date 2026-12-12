@@ -9,8 +9,8 @@
   en: 78a7e99d2d912768
   zh: 0c2e12bc70916265
 /deepseek-ai-dsh-client-ui-reference/summary:
-  en: 6b1e76336d3fca62
-  zh: 1fdbdcbe0a80918e
+  en: ce4fed400ce40f85
+  zh: 352f086c19949ab4
 /deepseek-ai-dsh-client-ui-reference/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -19,7 +19,10 @@
   zh: f0e07075a6d1fca0
 /deepseek-ai-dsh-client-ui-reference/use-this-package/what-a-pick-inserts:
   en: 57f084865751020a
-  zh: eab5cd5014065df1
+  zh: 795f707dd983ba01
+/deepseek-ai-dsh-client-ui-reference/use-this-package/drag-a-session-onto-the-composer:
+  en: 54a618ffb5597cad
+  zh: 8c97888b3b32778d
 /deepseek-ai-dsh-client-ui-reference/use-this-package/sent-file-and-folder-mentions:
   en: 87c27115eae5a660
   zh: a9a20431928072ec
@@ -32,6 +35,9 @@
 /deepseek-ai-dsh-client-ui-reference/understand-the-implementation/candidate-flow:
   en: 57377bbd140b41de
   zh: 1c6390000b1ed9f8
+/deepseek-ai-dsh-client-ui-reference/understand-the-implementation/session-drops:
+  en: 62f19c5ffd09bb0a
+  zh: 000a7fb60fd32921
 /deepseek-ai-dsh-client-ui-reference/understand-the-implementation/serialization:
   en: 43a3d29970b06fe9
   zh: 64aa332fe4faac62
@@ -45,8 +51,8 @@
   en: 09e961dbf72035d7
   zh: c3b7710e2b281b9b
 /deepseek-ai-dsh-client-ui-reference/known-limitations-and-deferred-work:
-  en: 258fcd7ee7bdcdbc
-  zh: 30a49d7dc900b7c6
+  en: ab864086b83308b5
+  zh: 24e6aca8367ffe41
 /deepseek-ai-dsh-client-ui-reference/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

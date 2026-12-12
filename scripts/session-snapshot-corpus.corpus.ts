@@ -37,11 +37,13 @@ const profileByLane: Record<string, SnapshotProfile> = {
 }
 const profiles = Object.keys(profileByLane)
 const snapshotAdapters = [
+  'apps/web/tests/chat-preset.snapshot.ts',
   'apps/web/tests/code-language.snapshot.ts',
   'apps/web/tests/message-feedback-protocol.snapshot.ts',
   'apps/web/tests/minimal-preset.snapshot.ts',
   'apps/web/tests/preset-migration.snapshot.ts',
   'apps/web/tests/session-send-message.snapshot.ts',
+  'apps/web/tests/sidechat-branch-reminder.snapshot.ts',
   'apps/web/tests/subagent-fork-schedule.snapshot.ts',
   'snapshots/acp/acp.snapshot.ts',
   'snapshots/desktop/desktop.snapshot.ts',
@@ -73,7 +75,7 @@ async function scenarios(): Promise<Scenario[]> {
       const manifest = parseSnapshotManifest(await readFile(path, 'utf8'), path)
       expect(manifest.scenario, `${profile}/${entry.name}: scenario`).toBe(entry.name)
       if (profile === 'sdk') {
-        expect(['sdk', 'sdk-minimal'], `${profile}/${entry.name}: profile`).toContain(manifest.profile)
+        expect(['sdk', 'sdk-preset', 'sdk-minimal'], `${profile}/${entry.name}: profile`).toContain(manifest.profile)
       } else {
         expect(manifest.profile, `${profile}/${entry.name}: profile`).toBe(profileByLane[profile])
       }

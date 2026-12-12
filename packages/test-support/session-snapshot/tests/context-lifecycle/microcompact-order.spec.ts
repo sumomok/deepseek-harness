@@ -7,6 +7,7 @@ import { createMessage, createToolResultMessage, createUserMessage, LlmAdapter, 
 import type { ContentBlock, GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import { SessionId, type Session } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
@@ -86,6 +87,7 @@ async function context(
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(TokenMeter)
   ctx.llm.registerAdapter([MODEL], new Adapter())

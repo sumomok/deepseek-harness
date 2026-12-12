@@ -67,7 +67,7 @@ export async function modelSelectionFixture() {
     generations.push({ ctx, childAdapter })
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(JsonlSessionPersistence, { root })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop)
     await ctx.plugin(TestSessionQuery)
     await mountWorkingDirectoryFixture(ctx)
     await ctx.plugin(SubagentRuntime)

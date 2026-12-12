@@ -97,7 +97,7 @@ interface Bench {
 async function bench(script: Reply[]): Promise<Bench> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(TokenMeter)
   const adapter = new ScriptedAdapter(script)
   ctx.llm.registerAdapter([MODEL], adapter)

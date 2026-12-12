@@ -730,7 +730,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
   override async relocate(id: SessionId, cwd: string, options?: SessionPersistenceRelocateOptions): Promise<SessionPersistenceSnapshot> {
     const signal = options?.signal
     signal?.throwIfAborted()
-    if (!isAbsolute(cwd)) throw new TypeError(`relocate cwd must be an absolute path, got ${JSON.stringify(cwd)}`)
+    if (!isAbsolute(cwd)) throw /* plain-error: documented TypeError validation contract on SessionPersistence.relocate. */ new TypeError(`relocate cwd must be an absolute path, got ${JSON.stringify(cwd)}`)
     await this.ensureRootEncoding()
     signal?.throwIfAborted()
     if (this.tracker.isClaimed(id)) throw new SessionAlreadyOwnedError(id, RELOCATE_WHILE_OWNED)
@@ -743,7 +743,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
       const failure = cancellationOf(error, signal)
       const releaseFailure = await this.releaseRelocation(id, leases)
       if (releaseFailure !== undefined) {
-        throw new AggregateError([failure, releaseFailure], `session "${id}": relocation failed and its lock release failed`)
+        throw /* plain-error: built-in AggregateError joining relocation failure with lock-release failure so callers inspect both. */ new AggregateError([failure, releaseFailure], `session "${id}": relocation failed and its lock release failed`)
       }
       throw failure
     }
@@ -785,7 +785,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
     // The format is checked before the log is read, so a refusal prepares no migration.
     const selected = await this.findLog(id, signal)
     if (selected !== undefined && selected.sourceVersion < SESSION_FORMAT_VERSION) {
-      throw new Error(`session "${id}" is stored in log format v${selected.sourceVersion}; ${RELOCATE_BEFORE_MIGRATION}`)
+      throw /* plain-error: documented Error refusal for historical log relocation matching SessionPersistence.relocate contract. */ new Error(`session "${id}" is stored in log format v${selected.sourceVersion}; ${RELOCATE_BEFORE_MIGRATION}`)
     }
     const stored = await this.requireStoredLog(id, signal)
     signal?.throwIfAborted()
@@ -839,7 +839,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
         throw error
       }
       if (!isDirectory) {
-        throw new Error(`cannot relocate session "${id}": "${dir}" is a symbolic link or another non-directory, which session discovery does not list`)
+        throw /* plain-error: documented Error refusal for unlisted symlink or non-directory relocation target matching SessionPersistence.relocate contract. */ new Error(`cannot relocate session "${id}": "${dir}" is a symbolic link or another non-directory, which session discovery does not list`)
       }
     }
   }
@@ -905,7 +905,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
     }
     this.tracker.releaseClaim(id)
     this.coldLogMemo.delete(id)
-    return failures.length > 0 ? new AggregateError(failures, `session "${id}": relocation could not release its write locks`) : undefined
+    return failures.length > 0 ? /* plain-error: built-in AggregateError collecting multiple lock-release errors for relocation reporting. */ new AggregateError(failures, `session "${id}": relocation could not release its write locks`) : undefined
   }
 
   /**

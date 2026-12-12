@@ -275,7 +275,7 @@ export class ConversationGroupStore<Data> implements ConversationGroupedView<Dat
     const keys = new Set<GroupKey>()
     for (const entry of entries) {
       if (entry.kind !== 'group') continue
-      if (keys.has(entry.key)) throw new Error(`conversation group "${entry.key}" has duplicate root references`)
+      if (keys.has(entry.key)) throw /* plain-error: duplicate group root reference is a synchronous group-store invariant check matching sibling validation checks. */ new Error(`conversation group "${entry.key}" has duplicate root references`)
       keys.add(entry.key)
     }
     return keys

@@ -18,7 +18,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { originalToolResultSeq, recoveryNotice } from '@deepseek-ai/dsh-compaction'
 import { SessionSeq } from '@deepseek-ai/dsh-session'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 // Type-only privileges for optional sibling services.
 import type {} from '@deepseek-ai/dsh-jobs'
@@ -162,8 +162,7 @@ export class Microcompact extends Service {
     if (last.data.shadowedSeqs.length !== 1) return false
     const seq = last.data.shadowedSeqs[0]
     if (seq === undefined || !session.surface.nodes.includes(seq)) return false
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing synchronous history read; migration deferred for this pack.
-    const event = session.eventAt(seq)
+    const event = events[seq]
     if (event?.type !== 'tool/result') return false
     const message = session.deriveEventMessage(event)
     if (message === null || message.role !== 'tool') return false
@@ -186,13 +185,14 @@ export class Microcompact extends Service {
   async preview(session: Session, scope?: Agent): Promise<MicrocompactPreview> {
     if (!this.config.enabled) return empty('disabled')
     if (!this.readbackAvailable(scope)) return empty('no-readback')
-    if (this.hasActiveCompaction(session)) return empty('active-compaction')
-    if (this.hasActiveJob(session)) return empty('active-job')
-    if (await this.hasActiveSubagent(session)) return empty('active-subagent')
-    const idle = this.idleInfo(session)
+    const events = await session.readEvents()
+    if (this.hasActiveCompaction(events)) return empty('active-compaction')
+    if (this.hasActiveJob(session, events)) return empty('active-job')
+    if (await this.hasActiveSubagent(session, events)) return empty('active-subagent')
+    const idle = this.idleInfo(events)
     if (idle === null) return empty('not-idle')
 
-    const candidates = this.candidates(session)
+    const candidates = this.candidates(session, events)
     if (candidates.length < this.config.minClearableToolUses) {
       return { ...empty('below-count'), idleSeconds: Math.round(idle.idleMs / 1000) }
     }
@@ -289,14 +289,18 @@ export class Microcompact extends Service {
   async runIdle(agent: Agent): Promise<MicrocompactResult> {
     if (!this.config.enabled) return { cleared: [], skipped: 0 }
     const session = agent.session
-    if (!this.readbackAvailable(agent) || this.hasActiveCompaction(session)) return { cleared: [], skipped: 0 }
-    if (this.hasActiveJob(session) || await this.hasActiveSubagent(session)) {
+    if (!this.readbackAvailable(agent)) return { cleared: [], skipped: 0 }
+    const initialEvents = await session.readEvents()
+    if (this.hasActiveCompaction(initialEvents)) return { cleared: [], skipped: 0 }
+    if (this.hasActiveJob(session, initialEvents) || await this.hasActiveSubagent(session, initialEvents)) {
       return { cleared: [], skipped: 0 }
     }
-    if (this.healOrphanMarker(session)) {
+    const healed = this.healOrphanMarker(session)
+    if (healed) {
       this.ctx.logger.info('idle microcompact: healed an interrupted compaction/prune marker')
     }
-    const idle = this.idleInfo(session)
+    const events = healed ? await session.readEvents() : initialEvents
+    const idle = this.idleInfo(events)
     if (idle === null) return { cleared: [], skipped: 0 }
     const key = `${String(idle.previousActivitySeq)}:${String(idle.currentUserSeq)}`
     if (this.attemptedIdle.get(session) === key) return { cleared: [], skipped: 0 }
@@ -318,10 +322,9 @@ export class Microcompact extends Service {
   }
 
   /** Whether a compaction bracket is still open. */
-  private hasActiveCompaction(session: Session): boolean {
+  private hasActiveCompaction(events: readonly SessionEvent[]): boolean {
     let open = false
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing synchronous history read; migration deferred for this pack.
-    for (const event of session.snapshotEvents()) {
+    for (const event of events) {
       if (event.type === 'compaction/start') open = true
       if (event.type === 'compaction/end') open = false
     }
@@ -329,8 +332,8 @@ export class Microcompact extends Service {
   }
 
   /** Whether this session still owns a running or unsettled job. */
-  private hasActiveJob(session: Session): boolean {
-    const durable = this.durableActiveJob(session)
+  private hasActiveJob(session: Session, events: readonly SessionEvent[]): boolean {
+    const durable = this.durableActiveJob(events)
     const jobs = this.ctx.get('jobs')
     if (jobs === undefined) return durable
     try {
@@ -345,9 +348,7 @@ export class Microcompact extends Service {
   }
 
   /** Unsettled job registrations in the current lifecycle (after the newest restart boundary). */
-  private durableActiveJob(session: Session): boolean {
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing synchronous history read; migration deferred for this pack.
-    const events = session.snapshotEvents()
+  private durableActiveJob(events: readonly SessionEvent[]): boolean {
     let boundary = 0
     for (const [index, event] of events.entries()) {
       if (event.type === 'session/end-seed') boundary = index + 1
@@ -362,7 +363,7 @@ export class Microcompact extends Service {
   }
 
   /** Whether a direct child is active or cannot be proven inactive. */
-  private async hasActiveSubagent(session: Session): Promise<boolean> {
+  private async hasActiveSubagent(session: Session, events: readonly SessionEvent[]): Promise<boolean> {
     const subagents = this.ctx.get('subagent') as SubagentRuntime | undefined
     const sessions = this.ctx.get('sessions')
     if (subagents !== undefined) {
@@ -383,7 +384,7 @@ export class Microcompact extends Service {
           const childSession = sessions.get(child.id)
           // A catalog child whose Session is not loaded is unknown, not finished.
           if (childSession === undefined) return true
-          if (hasOpenTurn(childSession)) return true
+          if (hasOpenTurn(await childSession.readEvents())) return true
         }
         return false
       } catch {
@@ -392,13 +393,11 @@ export class Microcompact extends Service {
     }
     // No live catalog service: durable catalog evidence makes the child state
     // unknown, so refuse to clear rather than guessing it inactive.
-    return this.durableSubagentEvidence(session)
+    return this.durableSubagentEvidence(events)
   }
 
   /** Current-lifecycle catalog entries when no live subagent service is mounted. */
-  private durableSubagentEvidence(session: Session): boolean {
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing synchronous history read; migration deferred for this pack.
-    const events = session.snapshotEvents()
+  private durableSubagentEvidence(events: readonly SessionEvent[]): boolean {
     let boundary = 0
     for (const [index, event] of events.entries()) {
       if (event.type === 'session/end-seed') boundary = index + 1
@@ -407,9 +406,7 @@ export class Microcompact extends Service {
   }
 
   /** Latest durable activity before the current turn, measured against its real user message. */
-  private idleInfo(session: Session): IdleInfo | null {
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing synchronous history read; migration deferred for this pack.
-    const events = session.snapshotEvents()
+  private idleInfo(events: readonly SessionEvent[]): IdleInfo | null {
     let turnStart = -1
     for (let index = events.length - 1; index >= 0; index -= 1) {
       if (events[index]?.type === 'turn/start') {
@@ -429,17 +426,16 @@ export class Microcompact extends Service {
   }
 
   /** Select old text results after keep-recent and every exclusion. */
-  private candidates(session: Session): Candidate[] {
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing synchronous history read; migration deferred for this pack.
-    const events = session.snapshotEvents()
+  private candidates(session: Session, events: readonly SessionEvent[]): Candidate[] {
     const calls = new Map<string, string>()
+    const bySeq = new Map<SessionSeq, SessionEvent>()
     for (const event of events) {
+      bySeq.set(event.seq, event)
       if (event.type === 'tool/call') calls.set(String(event.data.callId), event.data.name)
     }
     const completed: Array<{ seq: SessionSeq; message: ToolResultMessage; name: string }> = []
     for (const seq of session.surface.nodes) {
-      // oxlint-disable-next-line typescript/no-deprecated -- Existing synchronous history read; migration deferred for this pack.
-      const event = session.eventAt(seq)
+      const event = bySeq.get(seq)
       if (event?.type !== 'tool/result') continue
       const message = session.deriveEventMessage(event)
       if (message === null || message.role !== 'tool') continue
@@ -475,10 +471,9 @@ function isClearNotice(blocks: readonly ContentBlock[]): boolean {
 }
 
 /** True while a child session has an unmatched turn/start. */
-function hasOpenTurn(session: Session): boolean {
+function hasOpenTurn(events: readonly SessionEvent[]): boolean {
   let open = false
-  // oxlint-disable-next-line typescript/no-deprecated -- Existing synchronous history read; migration deferred for this pack.
-  for (const event of session.snapshotEvents()) {
+  for (const event of events) {
     if (event.type === 'turn/start') open = true
     if (event.type === 'turn/end') open = false
   }

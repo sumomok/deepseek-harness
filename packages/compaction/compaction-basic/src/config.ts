@@ -78,7 +78,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
     throw new Error('BasicCompactionConfig: auto must be a boolean')
   }
   if (config.checkpointReadback !== undefined && typeof config.checkpointReadback !== 'boolean') {
-    throw new Error('BasicCompactionConfig: checkpointReadback must be a boolean')
+    throw /* plain-error: plugin load-time config validation matching sibling resolveConfig checks */ new Error('BasicCompactionConfig: checkpointReadback must be a boolean')
   }
 
   const headroomTokens = config.headroomTokens ?? 65_536

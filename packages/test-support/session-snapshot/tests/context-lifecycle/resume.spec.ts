@@ -20,11 +20,11 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk, ToolCallId } from '@deepseek-ai/dsh-llm'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
-import { buildSessionHeader, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -95,25 +95,27 @@ async function mount(root: string): Promise<Context> {
   await ctx.plugin(TokenMeter)
   await ctx.plugin(JsonlSessionPersistence, { root })
   await ctx.plugin(CompactionRehydration)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   ctx.llm.registerAdapter([MODEL], new TextAdapter())
   return ctx
 }
 
 /** Two complete turns, then whatever the interruption builds on top. */
-async function baseSession(id: SessionId, turns = 2, seedEarly?: (session: Session) => void): Promise<Session> {
-  const dataCtx = new Context()
-  await dataCtx.plugin(MemorySessionDataService)
-  const session = await createUnpublishedSession(dataCtx, {
-    id,
-    header: {
-      version: SESSION_FORMAT_VERSION,
-      id,
-      createdAt: Date.now(),
-      cwd: '/abs',
-      isSeeded: false,
-    },
-  })
+async function baseSession(
+  id: SessionId,
+  turns = 2,
+  seedEarly?: (session: Session) => void,
+  targetCtx?: Context,
+): Promise<Session> {
+  const header = buildSessionHeader(id, { cwd: '/abs' })
+  let session: Session
+  if (targetCtx === undefined) {
+    const dataCtx = new Context()
+    await dataCtx.plugin(MemorySessionDataService)
+    session = await createUnpublishedSession(dataCtx, { id, header })
+  } else {
+    session = await createDetachedSession(targetCtx, { id, header })
+  }
   for (let turn = 1; turn <= turns; turn += 1) {
     session.append('turn/start', { turn })
     session.append('user/message', createUserMessage({
@@ -275,7 +277,7 @@ async function compactionCycle(id: SessionId): Promise<{ events: readonly Sessio
         totalLines: 1,
       },
     }, { surfaceOp: 'append' })
-  })
+  }, ctx)
   const engineUnderTest = new SummaryStubEngine(ctx, {
     auto: false, headroomTokens: 0, maxTokens: 8192, thresholdRatio: 0.3, retainTokens: 20,
   })

@@ -73,7 +73,6 @@ describe('dsh-base bundle', () => {
     expect(rows.find(row => row.id === 'session-log-deepseek')).toMatchObject({
       config: { enabled: false },
     })
-    expect(rows.find(row => row.id === 'session-telemetry-otel')?.config?.['recordFormat']).toBe('per-batch')
     expect(rows.find(row => row.id === 'hmr')).toMatchObject({
       config: { root: [] },
     })

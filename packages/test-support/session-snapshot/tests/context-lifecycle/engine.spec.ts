@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
@@ -13,6 +13,7 @@ import LlmRuntime, {
 } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -68,6 +69,7 @@ async function createContext(contextWindow = 1_000): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(TokenMeter)
   ctx.llm.registerAdapter([MODEL], new ContextAdapter(contextWindow))
@@ -83,10 +85,8 @@ function agent(session: Session, model: string | undefined = MODEL): Agent {
 }
 
 /** Closed two-message turns; `system` puts a system message at surface node 0. */
-async function conversation(turns = 4, text = 'fixture '.repeat(40).trim(), system?: string): Promise<Session> {
-  const dataCtx = new Context()
-  await dataCtx.plugin(MemorySessionDataService)
-  const session = await createUnpublishedSession(dataCtx, { id: brandString<SessionId>(`conversation-${String(turns)}`) })
+async function conversation(ctx: Context, turns = 4, text = 'fixture '.repeat(40).trim(), system?: string): Promise<Session> {
+  const session = await createDetachedSession(ctx, { id: brandString<SessionId>(`conversation-${String(turns)}`) })
   for (let turn = 1; turn <= turns; turn += 1) {
     session.append('turn/start', { turn })
     if (turn === 1 && system !== undefined) {
@@ -128,8 +128,9 @@ function compact(
 
 describe('fixed prefix precheck', () => {
   it('refuses to summarize when the fixed prefix alone crosses the threshold', async () => {
-    const subject = await engine({ auto: false, thresholdRatio: 0.5, retainTokens: 180 })
-    const session = await conversation(1)
+    const ctx = await createContext()
+    const subject = await engine({ auto: false, thresholdRatio: 0.5, retainTokens: 180 }, ctx)
+    const session = await conversation(ctx, 1)
     session.append('request/header', {
       header: {
         config: { provider: MODEL, model: MODEL },
@@ -144,7 +145,7 @@ describe('fixed prefix precheck', () => {
   it('does not call the summarizer when a single compaction cannot restore the threshold', async () => {
     const ctx = await createContext(1_000)
     const subject = await engine({ auto: false, thresholdRatio: 0.5, retainTokens: 250, maxTokens: 1 }, ctx)
-    const session = await conversation(4, 'x'.repeat(600))
+    const session = await conversation(ctx, 4, 'x'.repeat(600))
     session.append('request/header', {
       header: {
         config: { provider: MODEL, model: MODEL },
@@ -163,8 +164,9 @@ describe('fixed prefix precheck', () => {
 
 describe('semantic tail', () => {
   it('leaves a complete user turn at the head of the retained tail', async () => {
-    const session = await conversation(10, 'body '.repeat(120).trim())
-    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20 })
+    const ctx = await createContext()
+    const session = await conversation(ctx, 10, 'body '.repeat(120).trim())
+    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20 }, ctx)
     const result = await compact(subject, session)
     expect(result).not.toBeNull()
     const nodes = session.surface.nodes
@@ -178,8 +180,9 @@ describe('semantic tail', () => {
 
   // Holds on the current engine: retention already lands on a user message.
   it('never starts the retained tail on an assistant message', async () => {
-    const session = await conversation(10, 'body '.repeat(120).trim())
-    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20 })
+    const ctx = await createContext()
+    const session = await conversation(ctx, 10, 'body '.repeat(120).trim())
+    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20 }, ctx)
     await compact(subject, session)
     const nodes = session.surface.nodes
     const summaryIndex = nodes.findIndex(seq => session.snapshotEvents().some(event =>
@@ -192,8 +195,9 @@ describe('semantic tail', () => {
 
 describe('consecutive compaction', () => {
   it('closes the first bracket before any second attempt starts', async () => {
-    const session = await conversation(10, 'body '.repeat(120).trim())
-    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20, compactionRetries: 1 })
+    const ctx = await createContext()
+    const session = await conversation(ctx, 10, 'body '.repeat(120).trim())
+    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20, compactionRetries: 1 }, ctx)
     await compact(subject, session)
     const brackets = session.snapshotEvents().filter(event => event.type === 'compaction/start' || event.type === 'compaction/end')
     const firstEnd = brackets.findIndex(event => event.type === 'compaction/end')
@@ -206,8 +210,9 @@ describe('consecutive compaction', () => {
   // that is only the previous checkpoint, so exactly one summary is written and
   // no attempt ends with the "summary is not smaller" error.
   it('does not re-summarize its own checkpoint on retry', async () => {
-    const session = await conversation(10, 'body '.repeat(120).trim())
-    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20, compactionRetries: 1 })
+    const ctx = await createContext()
+    const session = await conversation(ctx, 10, 'body '.repeat(120).trim())
+    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20, compactionRetries: 1 }, ctx)
     await compact(subject, session)
     const events = session.snapshotEvents()
     expect(events.filter(event => event.type === 'compaction/summary')).toHaveLength(1)
@@ -249,6 +254,7 @@ describe('stale route', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TokenMeter)
     const adapter = new ScriptedAdapter([{ type: 'text', text: 'summary' }])
@@ -262,7 +268,7 @@ describe('stale route', () => {
 
   it('routes the summary to the pending model selection, not the stale header', async () => {
     const { ctx, adapter, compactEngine } = await routeHarness()
-    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('stale-route-pending') })
+    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('stale-route-pending') })
     session.append('request/header', {
       header: { config: { provider: 'header-provider', model: 'header-model' } },
       reason: 'initial',
@@ -277,7 +283,7 @@ describe('stale route', () => {
 
   it('falls back to the durable header route when no pending selection exists', async () => {
     const { ctx, adapter, compactEngine } = await routeHarness()
-    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('stale-route-header') })
+    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('stale-route-header') })
     session.append('request/header', {
       header: { config: { provider: 'header-provider', model: 'header-model' } },
       reason: 'initial',
@@ -292,19 +298,21 @@ describe('failure circuit survives a restart', () => {
   // A fresh engine folds trailing `compaction/end` errors from the durable log
   // on its first check, so a restarted process keeps backing off.
   it('seeds the circuit from trailing compaction/end errors', async () => {
-    const session = await conversation(4, 'body '.repeat(40).trim())
+    const ctx = await createContext()
+    const session = await conversation(ctx, 4, 'body '.repeat(40).trim())
     session.append('compaction/end', { compactionId: brandString<CompactionId>('failed-1'), turn: 2, error: 'Connection error.' })
     session.append('compaction/end', { compactionId: brandString<CompactionId>('failed-2'), turn: 3, error: 'Connection error.' })
-    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 40, maxConsecutiveFailures: 2 })
+    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 40, maxConsecutiveFailures: 2 }, ctx)
     const result = await compact(subject, session)
     expect(result).toBeNull()
     expect(subject.calls).toHaveLength(0)
   })
 
   it('still compacts when the trailing failures are below the configured limit', async () => {
-    const session = await conversation(10, 'body '.repeat(120).trim())
+    const ctx = await createContext()
+    const session = await conversation(ctx, 10, 'body '.repeat(120).trim())
     session.append('compaction/end', { compactionId: brandString<CompactionId>('failed-1'), turn: 2, error: 'Connection error.' })
-    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20, maxConsecutiveFailures: 3 })
+    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20, maxConsecutiveFailures: 3 }, ctx)
     await compact(subject, session)
     expect(subject.calls.length).toBeGreaterThan(0)
   })
@@ -320,9 +328,10 @@ describe('interruption points (engine-level restart)', () => {
   }
 
   it('refuses a new compaction while an earlier start is still open', async () => {
-    const session = await conversation(10, 'body '.repeat(120).trim())
+    const ctx = await createContext()
+    const session = await conversation(ctx, 10, 'body '.repeat(120).trim())
     withOpenStart(session)
-    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20 })
+    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20 }, ctx)
     let outcome: 'busy' | 'null' | 'compacted'
     try {
       const result = await compact(subject, session)
@@ -334,10 +343,11 @@ describe('interruption points (engine-level restart)', () => {
   })
 
   it('never appends a replacement for the interrupted attempt', async () => {
-    const session = await conversation(10, 'body '.repeat(120).trim())
+    const ctx = await createContext()
+    const session = await conversation(ctx, 10, 'body '.repeat(120).trim())
     withOpenStart(session)
     const before = session.snapshotEvents().length
-    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20 })
+    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20 }, ctx)
     try { await compact(subject, session) } catch { /* busy is expected for this point */ }
     const appended = session.snapshotEvents().slice(before)
     expect(appended.filter(event => event.type === 'compaction/summary')).toEqual([])
@@ -345,10 +355,11 @@ describe('interruption points (engine-level restart)', () => {
   })
 
   it('treats an unmatched start before a newer end-seed as stale evidence', async () => {
-    const session = await conversation(10, 'body '.repeat(120).trim())
+    const ctx = await createContext()
+    const session = await conversation(ctx, 10, 'body '.repeat(120).trim())
     withOpenStart(session)
     session.append('session/end-seed', {})
-    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20 })
+    const subject = await engine({ auto: false, thresholdRatio: 0.3, retainTokens: 20 }, ctx)
     let outcome: 'busy' | 'null' | 'compacted'
     try {
       const result = await compact(subject, session)

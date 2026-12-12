@@ -19,7 +19,7 @@ import WorkspaceController from '@deepseek-ai/dsh-api-workspace-controller'
 import type { WorkspaceFollowFrame } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { SessionAlreadyOwnedError } from '@deepseek-ai/dsh-session-persistence'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { sessionDir, toHeaderLine } from '@deepseek-ai/dsh-session-persistence-jsonl/src/format.ts'
@@ -134,14 +134,8 @@ async function stop(ctx: Context): Promise<void> {
 /** The working directory the stored log of the Session folds to. */
 async function loggedDirectory(ctx: Context): Promise<string | null | undefined> {
   await ctx.sessionPersistence.flush()
-  const handle = await ctx.sessionPersistence.open(SESSION, 'read')
-  try {
-    const { events } = await handle.read()
-    return ctx.sessionProjections.restore({}, events, SessionLogOffset(0), handle.header, handle.inheritedEventCount)
-      .snapshot.values.workingDirectory
-  } finally {
-    await handle.close()
-  }
+  const data = await ctx.sessionData.open(SESSION, { mode: 'read' })
+  return ctx.sessionProjections.getProjections(data, ['workingDirectory']).values.workingDirectory
 }
 
 /** Whether the last model request carries `text` in any message or context part. */
@@ -201,11 +195,11 @@ describe('Session relocation in a composed Host', () => {
   it('shows the moved directory its log records in the followed Session\'s projections and to the model', async () => {
     const { ctx, origin, destination, adapter, sessionRemote } = await host()
     const stored = (await ctx.sessionPersistence.stat(SESSION))!.header
-    expect(ctx.sessionProjectionCache.cachedSnapshot(stored)?.values.workingDirectory).toBe(origin)
+    expect(ctx.sessionProjections.getProjectionsFromCache(stored)?.values.workingDirectory).toBe(origin)
 
     const moved = (await ctx.sessionPersistence.relocate!(SESSION, destination)).header
     // The cache rebinds its record on the relocation event; the move does not wait for that write.
-    await vi.waitFor(() => { expect(ctx.sessionProjectionCache.cachedSnapshot(moved)).toBeDefined() })
+    await vi.waitFor(() => { expect(ctx.sessionProjections.getProjectionsFromCache(moved)).toBeDefined() })
     const follow = new AbortController()
     const history = sessionRemote.follow({ address: { kind: 'session', sessionId: SESSION }, activate: true }, follow.signal)[Symbol.asyncIterator]()
     // The snapshot hydrates the stored Session from the cached checkpoint.

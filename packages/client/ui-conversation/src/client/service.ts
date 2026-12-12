@@ -543,7 +543,7 @@ export class ConversationController extends Service implements IConversation {
     const uploads = this.fileUploads.getSnapshot()
     const media = attachments.filter(isMediaAttachment)
     if (media.length !== attachments.length) {
-      throw new Error('conversation.serializeDraftAttachments: commands do not accept reference drafts')
+      throw /* plain-error: client service serialization refusal caught by command submit settlement, matching sibling serializeDraftAttachments checks. */ new Error('conversation.serializeDraftAttachments: commands do not accept reference drafts')
     }
     return {
       attachments: await Promise.all(media.map(async (attachment) => {

@@ -244,6 +244,8 @@ export function ChatView({
     notifyRevealFailure,
     setTurnProcessOpen: actions.setTurnProcessOpen,
   })
+  const { listRef } = scroll
+  const focusTranscript = useCallback(() => { listRef.current?.focus({ preventScroll: true }) }, [listRef])
   // Reaching the end of a direct history window reads the next page, the way
   // scrolling up has always continued the transcript in that direction.
   // A wheel at the end of a history window cannot scroll, so it would never
@@ -273,13 +275,14 @@ export function ChatView({
           activeTurn={scroll.activeTurn}
           busyTurn={scroll.busyTurn}
           onNavigate={scroll.navigateToTurn}
+          onHiddenBlur={focusTranscript}
           t={t}
         />
       )}
       <ChatAside renderSlot={renderSlot} />
       <div className={css.root} data-chat-following-tail={scroll.followingTail ? '' : undefined}
         data-conversation-overscroll="none" data-conversation-scroll-anchor={scroll.followingTail ? 'none' : undefined}>
-        <div ref={scroll.listRef} className={css.scroll} onScroll={onScrollNearNewer} onWheel={onWheelPastNewer}>
+        <div ref={listRef} className={css.scroll} tabIndex={-1} onScroll={onScrollNearNewer} onWheel={onWheelPastNewer}>
           <div ref={scroll.columnRef} className={css.column} data-chat-flow=""
             data-chat-motion={deferCompletedTurns && scroll.initialized
               && (running || motionTail || pendingInputs.length > 0) ? '' : undefined}>
