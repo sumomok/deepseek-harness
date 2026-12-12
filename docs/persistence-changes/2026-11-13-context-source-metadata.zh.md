@@ -27,20 +27,20 @@ id: 2026-11-13-context-source-metadata
 baseline: false
 changes:
   - root: "event:agent/inbox/spliced"
-    previous: "2026-11-24-session-auto-resume-source"
-    after: "dc7f49a5a7d1b5973302e89d5cd502a2c16d8e95397d2f41554d40c24bac9d0b"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "b5d1c95b4f189de055a7babc538697eafff9abfecb07e2aea103ee62ed31c297"
     decision: same-version
   - root: "event:developer/message"
-    previous: "2026-11-24-session-auto-resume-source"
-    after: "1157ed8115bee24e32322f2c985d7a2a81cee49f653114e78161f1bcebfe29c4"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "d2c8a74ac19e27435a3fcc2be12feee4ff34e759e9fb44d5c6a04539c4aba25b"
     decision: same-version
   - root: "event:session/title-llm-request"
-    previous: "2026-11-24-session-auto-resume-source"
-    after: "592870a503861074d8dfd7383f84cf9e574734eaa400289cbe1b604443fec360"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "4454e08e7c083cfb533201fe1eef8b63db0ccbbbdc836a6e30807b6680e2be58"
     decision: same-version
   - root: "event:user/message"
-    previous: "2026-11-24-session-auto-resume-source"
-    after: "bc7d441c69e175ebf482636bc48070ed52cf268692985b48eff9ebcb837aa15b"
+    previous: "2026-11-25-latest-reminder-source"
+    after: "590e6294ab94de34bbc90dee73db78ae07ce70ed147fd5d91e2a8ff2576189bb"
     decision: same-version
 ```
 
