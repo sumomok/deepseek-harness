@@ -19,7 +19,8 @@ import type {
 import type { ContentBlock, ToolCallId, ToolResultMessage } from '@deepseek-ai/dsh-llm'
 import type { SpillLocator } from '@deepseek-ai/dsh-spill'
 import { formatSpillNotice, hasSpillNotice } from '@deepseek-ai/dsh-spill-policy/notice'
-import type { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { PrunedEntry, PruneResult } from './types.ts'
 
 export { originalToolResultSeq, recoveryNotice }
@@ -107,10 +108,9 @@ export function splitSpillNotice(blocks: readonly ContentBlock[]): {
 }
 
 /** Find the tool name paired with a call id, searching inherited and live events. */
-function toolName(session: Session, callId: ToolCallId): string {
+function toolName(events: readonly SessionEvent[], callId: ToolCallId): string {
   let name: string | undefined
-  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-  for (const event of session.snapshotEvents()) {
+  for (const event of events) {
     if (event.type === 'tool/call' && event.data.callId === callId) name = event.data.name
   }
   return name ?? 'tool-result'
@@ -144,8 +144,7 @@ export async function resolveRecoveryAddress(
 ): Promise<{ readonly address: RecoveryAddress; readonly notice: string }> {
   const originalSeq = originalToolResultSeq(session, seq)
   if (originalSeq === undefined) return { address: { kind: 'unavailable', reason: 'original-missing' }, notice: '' }
-  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-  const event = session.eventAt(originalSeq)
+  const [event] = await session.readEvents(SessionLogOffset(originalSeq), SessionLogOffset(originalSeq + 1))
   if (event?.type !== 'tool/result') return { address: { kind: 'unavailable', reason: 'original-missing' }, notice: '' }
   const message = session.deriveEventMessage(event)
   if (message === null || message.role !== 'tool') return { address: { kind: 'unavailable', reason: 'not-a-tool-result' }, notice: '' }
@@ -170,9 +169,10 @@ export async function resolveRecoveryAddress(
   }
   const callId = message.source.callId
   try {
+    const events = await session.readEvents()
     const ref = await options.spillStore.saveText({
       owner: { sessionId: session.header.id },
-      source: { kind: 'tool', toolName: toolName(session, callId), callId, label: 'result' },
+      source: { kind: 'tool', toolName: toolName(events, callId), callId, label: 'result' },
       suggestedName: `tool-result-${String(originalSeq)}.txt`,
       content: complete.text,
     })

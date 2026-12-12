@@ -928,7 +928,9 @@ export class SessionInputShell implements SessionInput {
     Promise.resolve()
       .then(async () => {
         if ((this.deps.referenceCount?.(attachmentIds) ?? 0) > 0) {
-          throw new Error(this.deps.commandAttachments.unsupportedNotice(claim.token))
+          throw /* plain-error: internal rejection caught by submit-settled handler for InputState. */ new Error(
+            this.deps.commandAttachments.unsupportedNotice(claim.token),
+          )
         }
         const attachments = attachmentIds.length > 0 ? await this.deps.commandAttachments.serialize(attachmentIds) : []
         // Serialization may outlive the attempt (large files, session

@@ -56,7 +56,7 @@ for (const { fixture, slot } of CASES) {
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSettings(page, 'en')
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-    await settings.getByRole('button', { name: 'General', exact: true }).click()
+    await settings.getByRole('button', { name: 'General settings', exact: true }).click()
     const outlet = settings.locator(`[data-slot="${slot}"]`)
     const row = (id: string) => outlet.locator(`[data-slot-repro-row="${id}"]`)
     await row('bordered').waitFor()

@@ -41,9 +41,8 @@ describe('dsh-sdk-preset bundle', () => {
     expect(patches.find(patch => patch.id === 'agent-preset-registry')).toEqual({
       id: 'agent-preset-registry', disabled: false, config: { default: 'standard' },
     })
-    expect(patches.flatMap(patch => patch.insert ?? [])).toEqual([
-      { id: 'subagent-model-selection-settings', name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings' },
-    ])
+    // Fork mounts `subagent-model-selection-settings` in `dsh-base`, so this bundle inserts no rows.
+    expect(patches.flatMap(patch => patch.insert ?? [])).toEqual([])
     const named = ['sdk-app-startup', 'hmr', 'agent-preset-registry']
     const others = patches.filter(patch => patch.id !== undefined && !named.includes(patch.id))
     expect(others.length).toBeGreaterThan(0)

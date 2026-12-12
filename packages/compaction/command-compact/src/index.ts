@@ -95,7 +95,7 @@ export function apply(ctx: Context): void {
     // Yield drain before registration: composite teardown is LIFO, so no new
     // invocation can enter while already-started handler promises quiesce.
     yield async () => {
-      teardown.abort(new Error('command-compact stopped'))
+      teardown.abort(/* plain-error: internal plugin-teardown abort reason; executeCompact maps signal.aborted to cancelled */ new Error('command-compact stopped'))
       await Promise.allSettled(active)
     }
     yield ctx.commands.register({

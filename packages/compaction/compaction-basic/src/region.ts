@@ -100,7 +100,8 @@ class SurfaceChangedError extends Error {}
 export const SUMMARY_REJECTED_MESSAGE = 'compaction: a summary-review listener rejected the summary'
 
 /** A synchronous `compaction/summary-review` listener refused the framed summary. */
-export class SummaryRejectedError extends Error {}
+export class SummaryRejectedError
+  extends /* plain-error: internal marker error matched by instanceof to skip the circuit breaker */ Error {}
 
 /** Whether the summary may still replace the span it was built from. */
 type StabilityCheck = (
@@ -208,7 +209,7 @@ export function selectCompactableRangeAtTurnBoundary(
   const surfaceNodes = session.surface.nodes
   if (surfaceNodes.length !== pricedNodes.length
     || surfaceNodes.some((seq, index) => seq !== pricedNodes[index]?.seq)) {
-    throw new Error('compaction: token-meter surface does not match the current session surface')
+    throw /* plain-error: caller precondition invariant matching selectCompactableRange */ new Error('compaction: token-meter surface does not match the current session surface')
   }
   // oxlint-disable-next-line typescript/no-non-null-assertion
   const firstIdx = systemHead(session, surfaceNodes[0]!) === undefined ? 0 : 1
@@ -632,7 +633,7 @@ async function summarizeCompaction(
   const denseSummaryTokenCount = estimateDenseMessageTokens(checkpointMessage)
   const summaryCeiling = Math.floor(prepared.shadowedRouteTokenCount * prepared.summaryMaxRatio)
   if (denseSummaryTokenCount >= summaryCeiling) {
-    throw new Error(
+    throw /* plain-error: shrink guard wrapped into ManualCompactionError('summary') for manual compaction */ new Error(
       `summary is not small enough for the shadowed content (${denseSummaryTokenCount} dense tokens > `
       + `${summaryCeiling} = ${prepared.summaryMaxRatio} of ${prepared.shadowedRouteTokenCount} route tokens)`,
     )

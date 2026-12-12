@@ -514,6 +514,20 @@ export abstract class SessionDataService extends Service {
   }
 
   /**
+   * Compute the initial state of every live persisted registration for `header`
+   * and `inheritedEventCount`, without installing or mutating cells.
+   * @param header - immutable metadata of the Session.
+   * @param inheritedEventCount - exact fork-inherited prefix length.
+   * @returns initial states keyed by each live persisted state's key.
+   */
+  initialPersistedStates(
+    header: SessionHeader,
+    inheritedEventCount: SessionLogOffset,
+  ): Readonly<Record<string, unknown>> {
+    return this.states.initialPersistedStates(header, inheritedEventCount)
+  }
+
+  /**
    * Validate a new Session's header and seed and create its storage.
    * @param header - complete new header supplied by the caller.
    * @param options - seed, inherited cut, fork parent, and cancellation.

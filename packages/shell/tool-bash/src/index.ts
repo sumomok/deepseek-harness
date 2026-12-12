@@ -111,8 +111,10 @@ function rejectLeadingForegroundSleep(
   // A deadline shorter than the sleep already bounds the wait, so it is not holding the turn.
   const boundedByDeadline = args.timeoutMs !== undefined && args.timeoutMs < (sleepSeconds ?? 0) * 1000
   if (sleepSeconds !== undefined && sleepSeconds >= LEADING_SLEEP_LIMIT_SECONDS && !boundedByDeadline) {
-    throw new Error(`blocked: a leading sleep of ${String(sleepSeconds)} seconds holds the turn. `
-      + 'Start the command with `run_in_background: true` and continue with other work; its completion reaches you as a notice.')
+    throw new ToolArgsError([
+      `blocked: a leading sleep of ${String(sleepSeconds)} seconds holds the turn. `
+      + 'Start the command with `run_in_background: true` and continue with other work; its completion reaches you as a notice.',
+    ])
   }
 }
 

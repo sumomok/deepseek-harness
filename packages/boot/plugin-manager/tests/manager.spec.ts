@@ -2056,10 +2056,11 @@ it('warns once at start about each required module no started bundle inserts', a
 it('refuses the plugin_manager tool\'s set actions on a required module and its bundle without changing the profile', async () => {
   const { ctx, dir, profile, manager } = await fixture('startup', false, undefined, { requiredModules: [REQUIRED] }, undefined,
     requiredExtra([{ id: 'required', name: REQUIRED, disabled: true }]))
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(SessionProjections)
   await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
   await ctx.plugin(managementTool)
   const call = async (args: object): Promise<unknown> => {

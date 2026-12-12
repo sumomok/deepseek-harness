@@ -30,7 +30,8 @@ function flatten(rows: EntryOptions[]): EntryOptions[] {
  * an edit may carry such an object only where the current or inherited config already holds an identical one
  * at the same path. The message names the entry and the path, never the expression text.
  */
-export class ConfigExpressionRejectedError extends Error {
+export class ConfigExpressionRejectedError
+  extends /* plain-error: public config-editor refusal class carrying entryId and path without a dsh-error code. */ Error {
   /** Profile entry id whose edit was refused. */
   readonly entryId: string
   /** Config path of the refused expression; array indices are decimal strings and `[]` is the config root. */

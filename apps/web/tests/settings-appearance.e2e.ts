@@ -70,7 +70,7 @@ it('shows complete English settings navigation across sidebar and narrow layouts
 
   for (const palette of ['light', 'dark'] as const) {
     await page.setViewportSize({ width: 1200, height: 1000 })
-    await navigation.getByRole('button', { name: 'General', exact: true }).click()
+    await navigation.getByRole('button', { name: 'General settings', exact: true }).click()
     await dialog.getByRole('button', { name: palette === 'light' ? 'Light' : 'Dark', exact: true }).click()
     await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(palette === 'dark')
     const themeTops = await Promise.all(['Light', 'Dark', 'System'].map(name =>

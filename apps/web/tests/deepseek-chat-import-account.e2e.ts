@@ -175,7 +175,7 @@ it('imports the signed-in account from the settings dialog and lists the importe
     const rowsBeforeImport = await rows.count()
     await openSettings(page, 'en')
     const settings = page.getByRole('dialog', { name: 'Settings' })
-    await settings.getByRole('button', { name: 'General', exact: true }).click()
+    await settings.getByRole('button', { name: 'General settings', exact: true }).click()
     await settings.getByText('Import DeepSeek chats', { exact: true }).waitFor({ timeout: 15_000 })
     await settings.getByRole('button', { name: 'Import', exact: true }).click()
 
@@ -286,7 +286,7 @@ it('stays in the import dialog while the account signs in from it', async () => 
 
     // Settings stays on General, so the dialog is still open and now names the account it can import.
     await dialog.getByText('Ada', { exact: true }).waitFor({ timeout: 15_000 })
-    expect(await settings.getByRole('button', { name: 'General', exact: true }).getAttribute('aria-current')).toBe('true')
+    expect(await settings.getByRole('button', { name: 'General settings', exact: true }).getAttribute('aria-current')).toBe('true')
     expect(await settings.getByRole('button', { name: 'Account', exact: true }).getAttribute('aria-current')).toBeNull()
     await expect.poll(() => dialog.getByRole('button', { name: 'Import', exact: true }).isEnabled(), { timeout: 15_000 }).toBe(true)
     expect(tripwire.pageErrors).toEqual([])

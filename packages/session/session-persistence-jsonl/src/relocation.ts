@@ -567,7 +567,11 @@ async function deleteIntent(paths: RelocationPaths, x: RelocationInternals): Pro
   await syncDirectory(paths.root, x)
 }
 
-function invalidIntent(path: string, reason: string, cause: unknown = new Error(reason)): SessionPersistenceCorruptionError {
+function invalidIntent(
+  path: string,
+  reason: string,
+  cause: unknown = /* plain-error: default cause wrapped inside SessionPersistenceCorruptionError. */ new Error(reason),
+): SessionPersistenceCorruptionError {
   return new SessionPersistenceCorruptionError(`relocation intent "${path}" is invalid: ${reason}`, { cause })
 }
 
@@ -646,7 +650,7 @@ async function prepareIntent(
     const project = dirname(plan.targetDir)
     const [source, target] = [await x.fs.stat(plan.sourceDir), await x.fs.stat(project)]
     if (source.dev !== target.dev) {
-      throw new Error(
+      throw /* plain-error: documented Error refusal for cross-filesystem relocation contract. */ new Error(
         `cannot relocate session "${plan.id}": "${plan.sourceDir}" and "${project}" are on different filesystems`,
       )
     }
@@ -654,7 +658,7 @@ async function prepareIntent(
     if (occupied !== undefined) {
       throw new SessionPersistenceCorruptionError(
         `cannot relocate session "${plan.id}": the target already holds a stored log (raw log: ${join(plan.targetDir, occupied)})`,
-        { cause: new Error('relocation target is occupied') },
+        { cause: /* plain-error: internal cause wrapped inside SessionPersistenceCorruptionError. */ new Error('relocation target is occupied') },
       )
     }
   }
@@ -746,7 +750,7 @@ async function stage(
   x: RelocationInternals,
 ): Promise<void> {
   const start = headerEnd(source, plan.compression)
-  if (start === undefined) throw new Error('the source current generation has no complete header record')
+  if (start === undefined) throw /* plain-error: malformed source generation header refusal before staging rewrite, matching generation decode errors. */ new Error('the source current generation has no complete header record')
   const header = plan.compression === 'zstd' ? await compressZstdFrame(plan.headerLine) : Buffer.from(plan.headerLine)
   const recovered = typeof plan.recoveredBatch === 'string' ? Buffer.from(plan.recoveredBatch) : plan.recoveredBatch
   const content = Buffer.concat([header, source.subarray(start, paths.intent.sourceEnd), recovered])
@@ -769,7 +773,7 @@ async function stage(
       )
     }
     if (isErrnoException(error) || signal?.aborted === true) throw error
-    throw new Error(
+    throw /* plain-error: documented Error wrapper for verification Worker failure before judging stage. */ new Error(
       `session "${plan.id}": the verification Worker failed before judging the staged relocated log "${paths.stagePath}": ${String(error)}`,
       { cause: error },
     )
@@ -777,7 +781,7 @@ async function stage(
   if (verified.bytes !== content.length || verified.digest !== sha256(content)) {
     throw new SessionPersistenceCorruptionError(
       `session "${plan.id}": the staged relocated log changed during verification (raw log: ${paths.stagePath})`,
-      { cause: new Error('verified bytes differ from the written stage') },
+      { cause: /* plain-error: internal cause wrapped inside SessionPersistenceCorruptionError. */ new Error('verified bytes differ from the written stage') },
     )
   }
 }
@@ -1057,7 +1061,7 @@ async function run(
   await x.barrier('current-hidden')
   signal?.throwIfAborted()
   if (await storedElsewhere(paths, x)) {
-    throw new SessionPersistenceCorruptionError(`session "${intent.id}": ${STORED_ELSEWHERE}`, { cause: new Error(STORED_ELSEWHERE) })
+    throw new SessionPersistenceCorruptionError(`session "${intent.id}": ${STORED_ELSEWHERE}`, { cause: /* plain-error: internal cause wrapped inside SessionPersistenceCorruptionError. */ new Error(STORED_ELSEWHERE) })
   }
   await publishCurrent(paths, x)
   progress.committed = true
@@ -1077,9 +1081,9 @@ async function recoverInCall(
   const { id } = paths.intent
   const retained = `the intent "${paths.intentPath}" stays for startup recovery`
   const rollbackFailed = (error: unknown): AggregateError =>
-    new AggregateError([failure, error], `relocation of session "${id}" failed and its rollback failed; ${retained}`)
+    /* plain-error: built-in AggregateError combining relocation failure with rollback failure for caller inspection. */ new AggregateError([failure, error], `relocation of session "${id}" failed and its rollback failed; ${retained}`)
   const cleanupFailed = (error: unknown): JsonlRelocationOutcome => ({
-    failure: new AggregateError([failure, error], `relocation of session "${id}" committed but its cleanup failed; ${retained}`),
+    failure: /* plain-error: built-in AggregateError combining relocation failure with post-commit cleanup failure. */ new AggregateError([failure, error], `relocation of session "${id}" committed but its cleanup failed; ${retained}`),
     intentRetained: true,
     sourceRetained: false,
   })
@@ -1097,7 +1101,7 @@ async function recoverInCall(
   try {
     decision = await decide(paths, x)
   } catch (error: unknown) {
-    throw new AggregateError([failure, error], `relocation of session "${id}" failed and its storage could not be inspected; ${retained}`)
+    throw /* plain-error: built-in AggregateError combining relocation failure with storage-inspection failure. */ new AggregateError([failure, error], `relocation of session "${id}" failed and its storage could not be inspected; ${retained}`)
   }
   if (decision.kind === 'conflict') throw conflictError(paths, decision.reason, failure)
   if (decision.kind === 'rollback') {
@@ -1262,7 +1266,7 @@ export function createJsonlRelocationRuntime(
       if (settled.kind === 'conflict') {
         throw new SessionPersistenceCorruptionError(
           `session "${id}": an earlier relocation cannot settle because ${settled.reason} (intent: ${path})`,
-          { cause: new Error(settled.reason) },
+          { cause: /* plain-error: internal cause wrapped inside SessionPersistenceCorruptionError. */ new Error(settled.reason) },
         )
       }
       return true

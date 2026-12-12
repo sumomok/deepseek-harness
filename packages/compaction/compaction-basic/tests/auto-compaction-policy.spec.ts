@@ -12,6 +12,7 @@ import LlmRuntime, {
 } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, LlmFailure, LlmResolvedModelInfo, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
 import { SessionId, type Session, type SessionEventMap } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { agentEvents, type Agent, type RequestErrorAction } from '@deepseek-ai/dsh-agent'
@@ -92,6 +93,7 @@ async function createContext(contextWindow: number): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(TokenMeter)
   ctx.llm.registerAdapter([MODEL], new ContextAdapter(contextWindow))
@@ -108,15 +110,14 @@ async function createContext(contextWindow: number): Promise<Context> {
  * over the same blocks, so the gap tracks the reply and its sign is not fixed.
  */
 async function conversation(
+  ctx: Context,
   turns = 4,
   reportUsage = true,
   usage: TokenUsage = USAGE,
   /** Record the provider's own output blocks, the way a live call does. */
   realStream = false,
 ): Promise<Session> {
-  const sessionCtx = new Context()
-  await sessionCtx.plugin(MemorySessionDataService)
-  const session = await createUnpublishedSession(sessionCtx, {
+  const session = await createUnpublishedSession(ctx, {
     id: SessionId(`policy-${turns}-${String(reportUsage)}-${String(usage.inputTokens)}-${String(realStream)}`),
   })
   const text = 'fixture '.repeat(40).trim()
@@ -196,7 +197,7 @@ function recover(ctx: Context, owner: Agent): Promise<boolean> {
 
 /** The context-meter numerator, selected exactly as `contextOccupancy` selects it. */
 function meterNumerator(ctx: Context, session: Session): number {
-  const pressure = ctx.sessionProjections.snapshot(session, ['contextPressure']).values.contextPressure
+  const pressure = ctx.sessionProjections.getProjections(session, ['contextPressure']).values.contextPressure
   const used = pressure?.projectedTokens ?? pressure?.pressureTokens
   expect(used).toBeDefined()
   return used!
@@ -219,7 +220,7 @@ describe('context-meter numerator', () => {
 
   it('is the projection the context meter publishes, on a session whose stream is a real one', async () => {
     const probe = await createContext(WINDOW)
-    const streamed = await conversation(4, true, USAGE, true)
+    const streamed = await conversation(probe, 4, true, USAGE, true)
     const projected = meterNumerator(probe, streamed)
     // A recorded output stream prices the anchored call heuristically, so the
     // meter total differs from the projection by something other than the
@@ -229,20 +230,25 @@ describe('context-meter numerator', () => {
     expect(total).not.toBe(projected)
     expect(total).not.toBe(projected + OUTPUT_TOKENS)
 
-    expect(await triggersAt(await createContext(WINDOW), await conversation(4, true, USAGE, true), projected)).toBe(true)
-    expect(await triggersAt(await createContext(WINDOW), await conversation(4, true, USAGE, true), projected + 1)).toBe(false)
+    const atLimit = await createContext(WINDOW)
+    expect(await triggersAt(atLimit, await conversation(atLimit, 4, true, USAGE, true), projected)).toBe(true)
+    const aboveLimit = await createContext(WINDOW)
+    expect(await triggersAt(aboveLimit, await conversation(aboveLimit, 4, true, USAGE, true), projected + 1)).toBe(false)
   })
 
   it('is the same projection when the log kept no output stream', async () => {
-    const projected = meterNumerator(await createContext(WINDOW), await conversation())
+    const probe = await createContext(WINDOW)
+    const projected = meterNumerator(probe, await conversation(probe))
 
-    expect(await triggersAt(await createContext(WINDOW), await conversation(), projected)).toBe(true)
-    expect(await triggersAt(await createContext(WINDOW), await conversation(), projected + 1)).toBe(false)
+    const atLimit = await createContext(WINDOW)
+    expect(await triggersAt(atLimit, await conversation(atLimit), projected)).toBe(true)
+    const aboveLimit = await createContext(WINDOW)
+    expect(await triggersAt(aboveLimit, await conversation(aboveLimit), projected + 1)).toBe(false)
   })
 
   it('trails the meter total by the reported output only in the special case of an empty stream', async () => {
     const ctx = await createContext(WINDOW)
-    const session = await conversation()
+    const session = await conversation(ctx)
     const projected = meterNumerator(ctx, session)
 
     // `stream: []` prices the anchored call's output at zero, which is the one
@@ -254,7 +260,7 @@ describe('context-meter numerator', () => {
 
   it('triggers on the displayed occupancy, not on the meter total that also carries response output', async () => {
     const ctx = await createContext(WINDOW)
-    const session = await conversation()
+    const session = await conversation(ctx)
     const projected = meterNumerator(ctx, session)
     const total = ctx.tokenMeter.measure(session).totalTokens
     // A ratio whose budget sits strictly between the two candidate numerators:
@@ -275,7 +281,7 @@ describe('context-meter numerator', () => {
     // A sample this far below the priced history cannot anchor the measurement,
     // so the meter stays on its own route-priced estimate while the projection
     // still publishes the provider figure the meter would display.
-    const session = await conversation(4, true, { inputTokens: 3, outputTokens: 3 })
+    const session = await conversation(ctx, 4, true, { inputTokens: 3, outputTokens: 3 })
     const measurement = ctx.tokenMeter.measure(session)
     expect(measurement.baseline.kind).toBe('estimated')
     expect(meterNumerator(ctx, session)).toBeLessThan(measurement.totalTokens)
@@ -291,8 +297,8 @@ describe('context-meter numerator', () => {
 
   it('falls back to the meter total before any provider usage is reported', async () => {
     const ctx = await createContext(WINDOW)
-    const session = await conversation(4, false)
-    expect(ctx.sessionProjections.snapshot(session, ['contextPressure']).values.contextPressure)
+    const session = await conversation(ctx, 4, false)
+    expect(ctx.sessionProjections.getProjections(session, ['contextPressure']).values.contextPressure)
       .not.toHaveProperty('pressureTokens')
     const total = ctx.tokenMeter.measure(session).totalTokens
     const engine = new TestEngine(ctx, {
@@ -309,7 +315,7 @@ describe('context-meter numerator', () => {
 describe('live compaction policy', () => {
   it('keeps the configured threshold when no policy service is mounted', async () => {
     const ctx = await createContext(WINDOW)
-    const session = await conversation()
+    const session = await conversation(ctx)
     const projected = meterNumerator(ctx, session)
     const engine = new TestEngine(ctx, { retainTokens: 500 })
     expect(projected).toBeLessThan(Math.floor(WINDOW * 0.8))
@@ -322,7 +328,7 @@ describe('live compaction policy', () => {
   it('compacts at the policy threshold instead of the configured one', async () => {
     const ctx = await createContext(WINDOW)
     const policy = new TestPolicy(ctx)
-    const session = await conversation()
+    const session = await conversation(ctx)
     const projected = meterNumerator(ctx, session)
     policy.ratio = (projected - 1) / WINDOW
     const engine = new TestEngine(ctx, { retainTokens: 500 })
@@ -337,7 +343,7 @@ describe('live compaction policy', () => {
     const shadowedUnder = async (retainTokens: number): Promise<number> => {
       const ctx = await createContext(WINDOW)
       const policy = new TestPolicy(ctx)
-      const session = await conversation()
+      const session = await conversation(ctx)
       policy.ratio = (meterNumerator(ctx, session) - 1) / WINDOW
       const engine = new TestEngine(ctx, {
         retainTokens: 500,
@@ -360,7 +366,7 @@ describe('live compaction policy', () => {
   it('skips the pressure path while the policy is disabled, and resumes when it is re-enabled', async () => {
     const ctx = await createContext(WINDOW)
     const policy = new TestPolicy(ctx)
-    const session = await conversation()
+    const session = await conversation(ctx)
     policy.ratio = (meterNumerator(ctx, session) - 1) / WINDOW
     policy.enabled = false
     const engine = new TestEngine(ctx, { retainTokens: 500 })
@@ -378,7 +384,7 @@ describe('live compaction policy', () => {
     const policy = new TestPolicy(ctx)
     policy.enabled = false
     const engine = new TestEngine(ctx, { thresholdRatio: 1, retainTokens: 500 })
-    const session = await conversation(3)
+    const session = await conversation(ctx, 3)
 
     expect(await recover(ctx, agent(session))).toBe(true)
 
@@ -396,7 +402,7 @@ describe('live compaction policy', () => {
     ctx.logger.warn = ((message: string) => void warnings.push(message)) as typeof ctx.logger.warn
     const policy = new TestPolicy(ctx)
     policy.ratio = ratio
-    const session = await conversation()
+    const session = await conversation(ctx)
     const projected = meterNumerator(ctx, session)
     const engine = new TestEngine(ctx, {
       thresholdRatio: (projected - 1) / WINDOW,
@@ -419,7 +425,7 @@ describe('automatic failure record', () => {
     const ctx = await createContext(WINDOW)
     ctx.logger.warn = vi.fn() as typeof ctx.logger.warn
     const policy = new TestPolicy(ctx)
-    const session = await conversation()
+    const session = await conversation(ctx)
     policy.ratio = (meterNumerator(ctx, session) - 1) / WINDOW
     const engine = new TestEngine(ctx, { retainTokens: 500 })
     engine.error = new Error('summarizer unavailable')

@@ -21,7 +21,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed, ContextSnapshotSection } from '@deepseek-ai/dsh-llm'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction'
 import { fileSection } from './file-section.ts'
 import type {} from '@deepseek-ai/dsh-compaction'
@@ -139,7 +139,7 @@ function bound(text: string, limit: number): string {
  * checkpoint. The evidence seq is the closing event when one exists and the
  * replacement otherwise.
  */
-function latestCheckpoint(session: Session): Checkpoint | undefined {
+function latestCheckpoint(events: readonly SessionEvent[]): Checkpoint | undefined {
   const facts = new Map<string, CheckpointFacts>()
   const factsOf = (id: string): CheckpointFacts => {
     let entry = facts.get(id)
@@ -149,8 +149,7 @@ function latestCheckpoint(session: Session): Checkpoint | undefined {
     }
     return entry
   }
-  // oxlint-disable-next-line typescript/no-deprecated -- Deferred migration: needs this Session's history until an async reader exists.
-  for (const event of session.ownEvents()) {
+  for (const event of events) {
     if (event.type === 'compaction/summary') {
       factsOf(String(event.data.compactionId)).summarySeq = event.seq
       continue
@@ -177,18 +176,16 @@ function latestCheckpoint(session: Session): Checkpoint | undefined {
 }
 
 /** Whether a rebuild message for this checkpoint already exists in the log. */
-function alreadyRebuilt(session: Session, checkpoint: Checkpoint): boolean {
-  // oxlint-disable-next-line typescript/no-deprecated -- Deferred migration: needs this Session's history until an async reader exists.
-  return session.ownEvents().some(event => event.type === 'user/message'
+function alreadyRebuilt(events: readonly SessionEvent[], checkpoint: Checkpoint): boolean {
+  return events.some(event => event.type === 'user/message'
     && event.data.source.kind === 'compaction-rehydration'
     && event.data.source.compactionId === checkpoint.id)
 }
 
 /** The current todo list, from the latest whole-list `todo/write` in the log. */
-function todoSection(session: Session): DraftSection | undefined {
+function todoSection(events: readonly SessionEvent[]): DraftSection | undefined {
   let todos: readonly TodoLike[] | undefined
-  // oxlint-disable-next-line typescript/no-deprecated -- Deferred migration: needs this Session's history until an async reader exists.
-  for (const event of session.ownEvents()) {
+  for (const event of events) {
     if (event.type === 'todo/write') todos = event.data.todos
   }
   if (todos === undefined || todos.length === 0) return undefined
@@ -217,9 +214,7 @@ function firstText(blocks: readonly { readonly type: string; readonly text?: str
  * does not recognise is treated the same way. A review with no result yet is
  * still open, so the plan is left out entirely; nothing is guessed.
  */
-function planSection(session: Session): DraftSection | undefined {
-  // oxlint-disable-next-line typescript/no-deprecated -- Deferred migration: needs this Session's history until an async reader exists.
-  const events = session.ownEvents()
+function planSection(events: readonly SessionEvent[]): DraftSection | undefined {
   const calls = new Map<string, { readonly seq: number; readonly plan: string }>()
   const results = new Map<string, { readonly isError: boolean; readonly text: string }>()
   for (const event of events) {
@@ -260,12 +255,11 @@ function planArgument(argumentsJson: string): string | undefined {
 }
 
 /** Background jobs this Session registered and never settled, from the durable events. */
-function jobSection(session: Session): DraftSection | undefined {
+function jobSection(sessionId: SessionId, events: readonly SessionEvent[]): DraftSection | undefined {
   const registered = new Map<string, UnsettledJob & { readonly seq: number }>()
-  const owner = String(session.id)
+  const owner = String(sessionId)
   let restartSeq = -1
-  // oxlint-disable-next-line typescript/no-deprecated -- Deferred migration: needs this Session's history until an async reader exists.
-  for (const event of session.ownEvents()) {
+  for (const event of events) {
     if (event.type === 'session/end-seed') {
       restartSeq = event.seq
       continue
@@ -288,7 +282,9 @@ function jobSection(session: Session): DraftSection | undefined {
 function subagentSection(ctx: Context, session: Session): DraftSection | undefined {
   const projections = ctx.get('sessionProjections')
   if (projections === undefined) return undefined
-  const state = projections.snapshot(session, ['subagentCatalog']).values.subagentCatalog as { readonly head?: CatalogChunk } | undefined
+  const snapshot = projections.getProjections(session, ['subagentCatalog'])
+  if ('error' in snapshot) throw snapshot.error
+  const state = snapshot.values.subagentCatalog as { readonly head?: CatalogChunk } | undefined
   if (state?.head === undefined) return undefined
   const children = new Map<string, CatalogChild>()
   for (let chunk: CatalogChunk | undefined = state.head; chunk !== undefined; chunk = chunk.previous) {
@@ -323,15 +319,16 @@ function render(sections: readonly DraftSection[]): { readonly text: string; rea
 /** Build the rebuild message for the latest checkpoint, or `undefined` when none is owed. */
 async function rebuildFor(ctx: Context, agent: Agent): Promise<ReturnType<typeof createUserMessage> | undefined> {
   const session = agent.session
-  const checkpoint = latestCheckpoint(session)
+  const ownEvents = await session.readEvents(session.inheritedEventCount)
+  const checkpoint = latestCheckpoint(ownEvents)
   if (checkpoint === undefined) return undefined
-  if (alreadyRebuilt(session, checkpoint)) return undefined
+  if (alreadyRebuilt(ownEvents, checkpoint)) return undefined
   const files = await fileSection(session, ctx)
   const drafts = [
-    todoSection(session),
-    planSection(session),
+    todoSection(ownEvents),
+    planSection(ownEvents),
     files,
-    jobSection(session),
+    jobSection(session.id, ownEvents),
     subagentSection(ctx, session),
   ].filter((section): section is DraftSection => section !== undefined)
   if (drafts.length === 0) return undefined

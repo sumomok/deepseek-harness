@@ -342,6 +342,25 @@ export class SessionStateRegistry {
     }
   }
 
+  /**
+   * Compute the initial state of every live persisted registration for `header`
+   * and `inheritedEventCount`, without installing or mutating cells.
+   * @param header - immutable metadata of the Session.
+   * @param inheritedEventCount - exact fork-inherited prefix length.
+   * @returns initial states keyed by each live persisted state's key.
+   */
+  initialPersistedStates(
+    header: SessionHeader,
+    inheritedEventCount: SessionLogOffset,
+  ): Readonly<Record<string, unknown>> {
+    const initial: Record<string, unknown> = {}
+    for (const entry of this.entries.values()) {
+      if (entry.refs === 0 || entry.def.stateVersion === undefined) continue
+      initial[entry.def.key] = entry.def.init(header, inheritedEventCount)
+    }
+    return initial
+  }
+
   /** The selected rows a live generation accepts, in row order; see {@link decodeCheckpoint}. */
   private decodeRows(rows: SessionStoredStateRows, keys: SessionStateKeySelection | undefined): DecodedRow[] {
     const selected = selectedKeys(keys)

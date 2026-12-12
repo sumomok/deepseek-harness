@@ -17,13 +17,6 @@
 - id: hmr
   disabled: !!js "!ctx.get('profileContext')"
 
-# The Host setting the presets' subagent tool reads for child model routes.
-# Its defaults authorize no route and name no default, as without the row; a
-# launch patch configures it by the id the Web composition uses.
-- insert:
-    - id: subagent-model-selection-settings
-      name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
-
 # ── the agent plane moves behind agent presets ─────────────────────────────
 #
 # Each row below composes what one Agent contributes to the Host registries.

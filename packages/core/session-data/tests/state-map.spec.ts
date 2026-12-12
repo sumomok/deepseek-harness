@@ -7,7 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { buildSessionHeader, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionData, SessionStateRegistration, SessionStoredStateRows } from '@deepseek-ai/dsh-session-data'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
@@ -144,5 +144,77 @@ describe('checkpoint rows', () => {
     expect(ctx.sessionData.getStatesFromCache(buildSessionHeader(id('cached-none')))).toBeUndefined()
     expect(ctx.sessionData.getStatesFromCache(buildSessionHeader(id('cached-none')), ['test/restored'], { acceptLowerFormatVersion: true }))
       .toBeUndefined()
+  })
+})
+
+describe('initialPersistedStates', () => {
+  it('returns initial states for live persisted registrations only, excluding ephemeral and released ones', async () => {
+    const ctx = await memoryContext()
+    const emptyHeader = buildSessionHeader(id('init-empty'))
+    expect(ctx.sessionData.initialPersistedStates(emptyHeader, SessionLogOffset(0))).toEqual({})
+
+    const header = buildSessionHeader(id('init-persisted'), { cwd: '/work/dir', isSeeded: true })
+    const cut = SessionLogOffset(4)
+
+    const versionZeroInit = vi.fn((h: SessionHeader, inherited: SessionLogOffset) => `${h.cwd ?? ''}:${String(inherited)}`)
+    const persistedInit = vi.fn((_h: SessionHeader, inherited: SessionLogOffset) => inherited + 1)
+    const ephemeralInit = vi.fn(() => 'ephemeral')
+    const releasedInit = vi.fn(() => 'released')
+    const reregisteredInit = vi.fn(() => 're-registered')
+
+    await ctx.sessionData.register({
+      key: 'test/version-zero',
+      init: versionZeroInit,
+      apply: state => state,
+      stateVersion: 0,
+      stateSchema: z.string(),
+    })
+    await ctx.sessionData.register({
+      key: 'test/persisted',
+      init: persistedInit,
+      apply: state => state,
+      stateVersion: 1,
+      stateSchema: z.number(),
+    })
+    await ctx.sessionData.register({
+      key: 'test/ephemeral',
+      init: ephemeralInit,
+      apply: state => state,
+    })
+    const released = await ctx.sessionData.register({
+      key: 'test/released-only',
+      init: releasedInit,
+      apply: state => state,
+      stateVersion: 1,
+      stateSchema: z.string(),
+    })
+    await released.dispose()
+
+    const replaced = await ctx.sessionData.register({
+      key: 'test/reregistered',
+      init: releasedInit,
+      apply: state => state,
+      stateVersion: 1,
+      stateSchema: z.string(),
+    })
+    await replaced.dispose()
+    await ctx.sessionData.register({
+      key: 'test/reregistered',
+      init: reregisteredInit,
+      apply: state => state,
+      stateVersion: 1,
+      stateSchema: z.string(),
+    })
+
+    expect(ctx.sessionData.initialPersistedStates(header, cut)).toEqual({
+      'test/version-zero': '/work/dir:4',
+      'test/persisted': 5,
+      'test/reregistered': 're-registered',
+    })
+    expect(versionZeroInit).toHaveBeenCalledExactlyOnceWith(header, cut)
+    expect(persistedInit).toHaveBeenCalledExactlyOnceWith(header, cut)
+    expect(ephemeralInit).not.toHaveBeenCalled()
+    expect(releasedInit).not.toHaveBeenCalled()
+    expect(reregisteredInit).toHaveBeenCalledExactlyOnceWith(header, cut)
   })
 })

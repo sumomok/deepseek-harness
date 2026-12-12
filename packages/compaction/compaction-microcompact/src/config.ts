@@ -74,7 +74,7 @@ const CONFIG_KEYS = new Set([
  */
 export function resolveConfig(config: MicrocompactConfig = {}): ResolvedMicrocompactConfig {
   for (const key of Object.keys(config)) {
-    if (!CONFIG_KEYS.has(key)) throw new Error(`MicrocompactConfig: unknown key "${key}"`)
+    if (!CONFIG_KEYS.has(key)) throw /* plain-error: plugin load-time config validation matching sibling resolveConfig checks */ new Error(`MicrocompactConfig: unknown key "${key}"`)
   }
   const enabled = config.enabled ?? DEFAULTS.enabled
   const keepErrors = config.keepErrors ?? DEFAULTS.keepErrors
@@ -85,10 +85,10 @@ export function resolveConfig(config: MicrocompactConfig = {}): ResolvedMicrocom
   const clearAtLeastTokens = nonNegative(config.clearAtLeastTokens, DEFAULTS.clearAtLeastTokens, 'clearAtLeastTokens')
   const maxClearPerRun = nonNegative(config.maxClearPerRun, DEFAULTS.maxClearPerRun, 'maxClearPerRun')
   const excludeTools = config.excludeTools ?? DEFAULTS.excludeTools
-  if (typeof enabled !== 'boolean') throw new Error('MicrocompactConfig: enabled must be a boolean')
-  if (typeof keepErrors !== 'boolean') throw new Error('MicrocompactConfig: keepErrors must be a boolean')
-  if (typeof allowHostOnlyReadback !== 'boolean') throw new Error('MicrocompactConfig: allowHostOnlyReadback must be a boolean')
-  if (!isStringArray(excludeTools)) throw new Error('MicrocompactConfig: excludeTools must be an array of strings')
+  if (typeof enabled !== 'boolean') throw /* plain-error: plugin load-time config validation matching sibling resolveConfig checks */ new Error('MicrocompactConfig: enabled must be a boolean')
+  if (typeof keepErrors !== 'boolean') throw /* plain-error: plugin load-time config validation matching sibling resolveConfig checks */ new Error('MicrocompactConfig: keepErrors must be a boolean')
+  if (typeof allowHostOnlyReadback !== 'boolean') throw /* plain-error: plugin load-time config validation matching sibling resolveConfig checks */ new Error('MicrocompactConfig: allowHostOnlyReadback must be a boolean')
+  if (!isStringArray(excludeTools)) throw /* plain-error: plugin load-time config validation matching sibling resolveConfig checks */ new Error('MicrocompactConfig: excludeTools must be an array of strings')
   return deepFreeze({
     enabled,
     minIdleSeconds,
@@ -111,7 +111,7 @@ function isStringArray(value: unknown): value is string[] {
 function nonNegative(value: number | undefined, fallback: number, name: string): number {
   const resolved = value ?? fallback
   if (!Number.isSafeInteger(resolved) || resolved < 0) {
-    throw new Error(`MicrocompactConfig: ${name} must be a non-negative safe integer`)
+    throw /* plain-error: plugin load-time config validation matching sibling resolveConfig checks */ new Error(`MicrocompactConfig: ${name} must be a non-negative safe integer`)
   }
   return resolved
 }

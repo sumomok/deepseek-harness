@@ -184,11 +184,11 @@ function lastRealUserMessage(messages: readonly UserMessage[]): UserMessage | un
 }
 
 /** Current surface recall hits, for dedup without reading shadowed history. */
-function surfaceRecallKeys(agent: Agent): Set<string> {
+async function surfaceRecallKeys(agent: Agent): Promise<Set<string>> {
   const keys = new Set<string>()
-  // oxlint-disable-next-line typescript/no-deprecated -- Deferred migration: needs this Session's history until an async reader exists.
-  const events = new Map(agent.session.snapshotEvents().map(event => [event.seq, event]))
-  for (const seq of agent.session.surface.nodes) {
+  const surfaceNodes = agent.session.surface.nodes
+  const events = new Map((await agent.session.readEvents()).map(event => [event.seq, event]))
+  for (const seq of surfaceNodes) {
     const event = events.get(seq)
     if (event?.type !== 'user/message' || !isRecallMessage(event.data)) continue
     for (const hit of event.data.source.hits) {
@@ -389,7 +389,7 @@ export function apply(ctx: Context, config: Config): void {
       return decision
     }
     const seen = new Set([
-      ...surfaceRecallKeys(agent),
+      ...(await surfaceRecallKeys(agent)),
       ...messageRecallKeys(decision.messages),
     ])
     const fresh = hits.filter(candidate => !seen.has(

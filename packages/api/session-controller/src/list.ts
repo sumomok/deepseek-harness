@@ -70,7 +70,7 @@ function decodeMessageContinuation(raw: SessionSearchCursor | undefined): Messag
       || !Number.isSafeInteger(limit)
       || limit < 1
       || limit > SESSION_SEARCH_RESULT_LIMIT) {
-      throw new Error('continuation does not carry a cursor and a permitted page size')
+      throw /* plain-error: Caught immediately below and mapped to RemoteError('gateway/bad-request'). */ new Error('continuation does not carry a cursor and a permitted page size')
     }
     return { cursor: SessionSearchCursor(cursor), limit }
   } catch {
@@ -331,7 +331,7 @@ export class ApiSessionList {
           throw error
         }
         if (page.items.length > pageLimit) {
-          throw new Error(`session search provider returned ${String(page.items.length)} items; maximum is ${String(pageLimit)}`)
+          throw /* plain-error: Caught below and mapped to RemoteError('gateway/internal'), matching collectSearchHits. */ new Error(`session search provider returned ${String(page.items.length)} items; maximum is ${String(pageLimit)}`)
         }
         const items: SessionMessageSearchItem[] = []
         const accepted = new Set<string>()

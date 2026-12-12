@@ -31,6 +31,10 @@ class PointSessionQuery extends SessionQueryEngine {
     return this[Service.init]()
   }
 
+  override searchMessages(): Promise<never> {
+    return Promise.reject(new Error('unused in point query tests'))
+  }
+
   override searchSessions(): Promise<never> {
     return Promise.reject(new Error('unused in point query tests'))
   }

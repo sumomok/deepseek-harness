@@ -18,7 +18,8 @@ import { dirname, join, resolve as resolvePath, sep } from 'node:path'
  * pointing outside the allowed root, or a parent directory was replaced
  * with a symlink during the write operation.
  */
-export class SymlinkContainmentError extends Error {
+export class SymlinkContainmentError
+  extends /* plain-error: public zero-dependency error class in safe-binary-write without a machine error code. */ Error {
   constructor(message: string) {
     super(message)
     this.name = 'SymlinkContainmentError'
@@ -162,7 +163,7 @@ export async function writeBinarySafe(
 
   // Verify lexical containment
   if (!isLexicallyUnder(targetPath, rootPath)) {
-    throw new Error(`Target path ${targetPath} is outside allowed root ${rootPath}`)
+    throw /* plain-error: documented plain Error refusal for lexical root containment check in zero-dependency package. */ new Error(`Target path ${targetPath} is outside allowed root ${rootPath}`)
   }
 
   // Verify no escaping symlinks exist in the path before we start

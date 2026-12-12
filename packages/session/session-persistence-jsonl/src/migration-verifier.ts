@@ -26,7 +26,8 @@ type VerificationResponse =
  * an exit before reporting, a nonzero exit after reporting, an invalid
  * response, or a failed termination) and says nothing about the generation.
  */
-export class JsonlVerificationRejectedError extends Error {
+export class JsonlVerificationRejectedError
+  extends /* plain-error: internal worker-verification error converted to SessionPersistenceCorruptionError at callers. */ Error {
   override readonly name = 'JsonlVerificationRejectedError'
 }
 

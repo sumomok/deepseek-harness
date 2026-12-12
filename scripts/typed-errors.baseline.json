@@ -2060,10 +2060,6 @@
     "dd4981c6a3761fdb8eb04586dfb5667278138ca658ce74b458e1cde0f848fbbd": 1,
     "de1e6a0f3b2d90edcedbe9da25819ac50310ff57e07211543182880862acb044": 1
   },
-  "packages/compaction/compaction-basic/src/index.ts": {
-    "69617ad6eb8e2256393766665fd058dfddbde7c510499c644b318050b4a60a8a": 1,
-    "816d15bf0c57d5528178e5a26fa502f1e3e3a4cbf9e7b31d43573134321d8f6a": 1
-  },
   "packages/compaction/compaction-basic/src/region.ts": {
     "0687414589f3551970405028be8e1f8e15751358361ecb4dc120164da6dc86ba": 1,
     "0e61d3557cbf1d2ff72159b28fb7568274f6360e1bbb77d9ad3a428bded41a61": 1,
@@ -4671,9 +4667,7 @@
     "b018ca622d10fab59db4543f29a49218b739289de1311dec2cafa110bf0fd0be": 1
   },
   "packages/jobs/tool-jobs/src/index.ts": {
-    "1fbe6e5cce03a8a386077240a58920d63fb8b6226487908c638a0513d61f79ff": 1,
-    "92917959c3b562ca6755bd48cd35aced421b9ae2a43ccccc597675b72ee14024": 1,
-    "accb39cede21cebbccb4a9b5dfbe2246ddc1e5f24a9aa604738d25cc6fb027fb": 1
+    "92917959c3b562ca6755bd48cd35aced421b9ae2a43ccccc597675b72ee14024": 1
   },
   "packages/llm/deepseek-llm-api-extensions/src/index.ts": {
     "3fdf825b61ab94cf47e8642ba325b20fa59790cbccec786cb1229a09d1ac7b01": 1,
@@ -5202,9 +5196,6 @@
     "485c16fd39eac9289390a765430b9ad2d56fc965336f9bcc890ced59c06aedd0": 1,
     "dfa7ade07845e31cb853c64496b8115c438ddb2a5fdd7523e0d83f1fc9a01711": 1
   },
-  "packages/session-query/session-log-export/src/client/controller.ts": {
-    "7cffbb65835846baa429fdcbd0c3947ebd4583d1a41f2d7f9c5c749ce125e00c": 1
-  },
   "packages/session-query/session-log-export/src/client/copy-controller.ts": {
     "2f63c9b3c5fcb1c3322c25238d3fdfa14b55334435608b24545129409d266b1d": 1,
     "a9a8d1f1f0068d3161505758fe875e4f3be52f70357c9ceba0cda4075f38cb41": 1,
@@ -5324,8 +5315,7 @@
     "04067de38e59fa39c5af0ce5c28055ab77246fced3b7db2e66af968acb8c7458": 1,
     "044d7d6a4c8fe9af8b4c0fde592da170a18dd1c66f9ad06e6bf266495e596245": 1,
     "7f21f5f63a905f23b19207293dcc964350ec867fe7a5de6eb8f77797e6bc7550": 1,
-    "aa7c24d5e24140ed958e0b598cb21d7dfc0db6f185f24202d27e82b6aba9bd6a": 1,
-    "ef42492354d01250a54a92a66aaa3b0ff7c1c770c51ddb30173d3b733403d93e": 1
+    "aa7c24d5e24140ed958e0b598cb21d7dfc0db6f185f24202d27e82b6aba9bd6a": 1
   },
   "packages/session/session-persistence-jsonl/src/storage.ts": {
     "070e523dbe16e4aa269cbb305db302224b1509e81a317d39988214739fe7cb34": 1,
@@ -5436,7 +5426,6 @@
   "packages/session/session-persistence/src/errors.ts": {
     "10e8ae41bdaec5223b60e060f86d4db5275152ce524926232ec30de2d04acf37": 1,
     "1f21a41387f3634e5b733b01a95928f31d05e7d56077b7aa6e148a92fabf6662": 1,
-    "1f7ea8d70b46672ee83886bb079bcfba73c1f8eff675a6c197fa26ee9d6a4725": 1,
     "30dc1306f932da7c205106cc694808b9d21e7774d7f92eb1cc01fcc6b5fbe96b": 1,
     "3f23211a03aca0ca9d70257491344283e4140c6d94f9245360a307f7302a7da0": 1,
     "4813851f75db839a093f9f8abac2ff605e0890d7fa7eea276662df3633a56ac5": 1,
@@ -6267,7 +6256,6 @@
     "7d4a463660411fd56828275a61712f976f133d8169be85997e4598ca890fff99": 1,
     "802adb5294e58c08b793f90fddc7ddd551b438bb17638bd49ddc32bbcee99150": 1,
     "85b45b79e9feb3131c64747cadce2ccf6d34fc04f9efa93bfe9a5ba75ffe20fa": 1,
-    "966e696d4d7a339ed7d53a4dc1a73671efc7239aaae08f06145e915ad590b1c5": 1,
     "b1fe3c179a554d6fc72c2a7807ca4ecaf9fdfb96e8fa11026472bd354f63d6e8": 1,
     "d7c13df5797f8cfed0be8ada2338d9ed35f7984f88843889dfac4fd954f6acab": 1,
     "db0b8c667edc56d0383f2570c315746c8ae6b5b3ecf5ef738aa3300945880149": 1,

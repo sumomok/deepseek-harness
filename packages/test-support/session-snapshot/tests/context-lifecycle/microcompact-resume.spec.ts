@@ -57,7 +57,7 @@ async function mount(root: string): Promise<Context> {
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(TokenMeter)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   new Microcompact(ctx, {
     enabled: true,
     minIdleSeconds: 0,
@@ -174,7 +174,7 @@ describe.skipIf(!HAS_LOCK_BINDING)('idle microcompact process resume', () => {
     const handle = await second.agents.resume({ resumeSessionId: id })
     expect(handle.agent.session.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(20)
     expect(() => second.tokenMeter.measure(handle.agent.session)).not.toThrow()
-    expect(() => second.sessionProjections.snapshot(handle.agent.session, ['contextBreakdown']).values.contextBreakdown).not.toThrow()
+    expect(second.sessionProjections.getProjections(handle.agent.session, ['contextBreakdown']).error).toBeUndefined()
     const original = handle.agent.session.snapshotEvents().find(event => event.type === 'tool/result')
     expect(original).toBeDefined()
     await second.fiber.dispose()
@@ -205,7 +205,7 @@ describe.skipIf(!HAS_LOCK_BINDING)('idle microcompact process resume', () => {
     await appendEvents(second, id, detached.snapshotEvents().slice(raw.length))
     const resumed = await second.agents.resume({ resumeSessionId: id })
     expect(() => second.tokenMeter.measure(resumed.agent.session)).not.toThrow()
-    expect(() => second.sessionProjections.snapshot(resumed.agent.session, ['contextBreakdown']).values.contextBreakdown).not.toThrow()
+    expect(second.sessionProjections.getProjections(resumed.agent.session, ['contextBreakdown']).error).toBeUndefined()
     expect(resumed.agent.session.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(before)
     expect(resumed.agent.session.snapshotEvents().some(event => event.type === 'tool/result')).toBe(true)
     await second.fiber.dispose()
@@ -215,7 +215,7 @@ describe.skipIf(!HAS_LOCK_BINDING)('idle microcompact process resume', () => {
     const healed = again.agent.session.snapshotEvents().filter(event => event.type === 'compaction/prune')
     expect(healed).toHaveLength(before)
     expect(() => third.tokenMeter.measure(again.agent.session)).not.toThrow()
-    expect(() => third.sessionProjections.snapshot(again.agent.session, ['contextBreakdown']).values.contextBreakdown).not.toThrow()
+    expect(third.sessionProjections.getProjections(again.agent.session, ['contextBreakdown']).error).toBeUndefined()
     await third.fiber.dispose()
   })
 })

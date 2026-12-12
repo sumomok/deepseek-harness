@@ -356,7 +356,10 @@ export class FileSystemSkillProvider implements SkillProvider {
     signal?.throwIfAborted()
     const execHostFiles = this.execHostFiles
     if (execHostFiles === undefined) {
-      this.logSkippedExecHostFallbackRoots(cwd, host, new Error(unavailableExecHostMessage(host)))
+      const error = /* plain-error: local diagnostic value passed to rootFailures.report() without a code prefix. */ new Error(
+        unavailableExecHostMessage(host),
+      )
+      this.logSkippedExecHostFallbackRoots(cwd, host, error)
       return { candidates: [], complete: false }
     }
     let result: SkillDiscoveryResult
@@ -1058,7 +1061,10 @@ function collectDiscoveredCandidates(
     const failureKey = rootFailureKey(root.path, host)
     if (root.error !== undefined) {
       complete = false
-      const rootFailure = Object.assign(new Error(root.error), root.errorCode === undefined ? {} : { code: root.errorCode })
+      const failure = /* plain-error: diagnostic Error passed to rootFailures.report() for optional root.errorCode. */ new Error(
+        root.error,
+      )
+      const rootFailure = Object.assign(failure, root.errorCode === undefined ? {} : { code: root.errorCode })
       rootFailures.report(failureKey, rootFailure, skippedRootMessage(root.path, host, rootFailure))
       continue
     }

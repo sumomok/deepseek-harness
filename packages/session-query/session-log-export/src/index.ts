@@ -258,7 +258,7 @@ async function sessionLineageIds(
   signal: AbortSignal | undefined,
 ): Promise<SessionId[]> {
   const sessionQuery = deps.sessionQuery
-  if (sessionQuery === undefined) throw new Error('session log export is unavailable: missing session-query service')
+  if (sessionQuery === undefined) throw /* plain-error: caught by sessionLogExportResponse to return HTTP 500 when sessionQuery is absent. */ new Error('session log export is unavailable: missing session-query service')
   const lineage = await sessionQuery.traceSession(sessionId, signal)
   return lineageIds(lineage.descendants, new Set([sessionId]))
 }

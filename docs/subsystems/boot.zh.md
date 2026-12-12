@@ -166,19 +166,24 @@ entries(): Entry[]
 configuration(): Array<{ entry: Entry; inherited: Record<string, unknown>; override: Record<string, unknown>; inserted: boolean }>
 
 /** Validate, persist, and reconcile a plugin's next config; ordinary fields keep normal lifecycle rules.
+ * The next config may carry a Loader expression only where the current or inherited config holds an identical one
+ * at the same path; the check precedes validation, so a refused expression is never evaluated.
  * @param entry Current Loader entry, also used to detect replacement during the write.
  * @param change Derive a raw config from the current entry and its inherited layer.
  * @returns Fulfillment after Loader reconciliation completes.
+ * @throws ConfigExpressionRejectedError when the next config adds or changes an expression; nothing is written or reconciled.
  */
 async edit( entry: Entry, change: (current: Record<string, unknown>, inherited: Record<string, unknown>) => Record<string, unknown>, ): Promise<void>
 
 /** Persist and reconcile a row's next config whether or not its plugin runs. An active plugin validates the config
- * as {@link edit} requires. A row that is switched off or failed stores the config as given, and its plugin
- * validates it when the row next starts. A row that is switched on must be active after the reconciliation, so a
- * row that fails again, or that waits for a service, rejects the write.
+ * as {@link edit} requires, and the same Loader expression guard applies before validation or persistence. A row that
+ * is switched off or failed stores the config as given, and its plugin validates it when the row next starts. A row
+ * that is switched on must be active after the reconciliation, so a row that fails again, or that waits for a
+ * service, rejects the write.
  * @param entry Current Loader entry, also used to detect replacement during the write.
  * @param change Derive a raw config from the current entry and its inherited layer.
  * @returns Fulfillment after Loader reconciliation completes.
+ * @throws ConfigExpressionRejectedError when the next config adds or changes an expression; nothing is written or reconciled.
  * @throws When the entry is gone, an active plugin rejects the config, a higher layer overrides the stored config, or
  * a row that is switched on does not start. In the last case the file gets its prior content back, and the Loader is
  * reconciled with the prior patches.
@@ -433,11 +438,13 @@ Manage profile files and apply their declared reload lifecycle.
  */
 @Remote async listPlugins(): Promise<PluginInfo[]>
 
-/** Read installed, installation-provided, and offline Official catalog bundles, plus selected non-bundle names.
- * A dependency without a bundle patch is listed, as a `not-bundle` problem, only while it is selected.
+/** Read installed, installation-provided, launcher-shipped, and offline Official catalog bundles, plus selected
+ * non-bundle names; the profile manifest's `dsh.profile.shipped` names the launcher-shipped ones.
+ * A dependency without a bundle patch is listed, as a `not-bundle` problem, only while it is selected or shipped.
  * @param options - `names` limits the listing to those packages; absent, every bundle.
  * @returns Package versions, manifest descriptions, the installable spec of profile dependencies, rows, optional
- * display metadata, activation selections, whether the installation offers the bundle, and removal availability.
+ * display metadata, activation selections, whether the installation offers the bundle, whether the launcher ships it,
+ * and removal availability.
  * @throws {PluginManagerError} `PLUGIN_MANAGER_PROFILE_READ_FAILED` to in-process callers when a profile or
  *   installation manifest cannot be read; Remote callers receive `gateway/internal`.
  */

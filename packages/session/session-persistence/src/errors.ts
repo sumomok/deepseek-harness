@@ -28,7 +28,8 @@ export class SessionAlreadyExistsError extends Error {
 }
 
 /** A write open or another operation that needs write ownership found the session already bound to an active write handle. */
-export class SessionAlreadyOwnedError extends Error {
+export class SessionAlreadyOwnedError
+  extends /* plain-error: public session-persistence error class without a machine error code. */ Error {
   /**
    * @param sessionId - the session whose write ownership is taken.
    * @param detail - why the refused operation needed ownership and when it can succeed, appended to the message.

@@ -65,7 +65,7 @@ patch 会整体替换所指配置项的 `config`，因此针对 `preset-standard
 
 [`cordis.patch.yml`](cordis.patch.yml) 关闭每一个被 preset 声明为子配置项的宿主配置项：其中 22 个是 Web bundle 同样关闭的 `dsh-base` 配置项，另外 6 个由 `dsh-sdk-app` 插入宿主平面（`time-context`、`tool-schedule`、`tool-ask-user`、`present`、`tool-document`、`tool-cordis`）。同时在两个平面启用的配置项会为进程注册一次，又为每个 Session 注册一次。这些配置项注册进去的服务仍留在宿主平面。
 
-同一个文件还让其余的宿主配置项尽量与 Web 组合一致，只要该配置项不需要浏览器就能运行：它恢复 `dsh-base` 为 `hmr` 设置、又被 `dsh-sdk-app` 改成 `true` 的条件，并插入 Web bundle 挂载的 `subagent-model-selection-settings` 配置项。仍然不同的每个宿主配置项都在 [`parity-exceptions.ts`](../../../apps/cli/tests/profiles/sdk/parity-exceptions.ts) 中登记了原因。
+同一个文件还让其余的宿主配置项尽量与 Web 组合一致，只要该配置项不需要浏览器就能运行：它恢复 `dsh-base` 为 `hmr` 设置、又被 `dsh-sdk-app` 改成 `true` 的条件；`dsh-base` 已经带有 `subagent-model-selection-settings`，因此 `cordis.patch.yml` 不再重复插入。仍然不同的每个宿主配置项都在 [`parity-exceptions.ts`](../../../apps/cli/tests/profiles/sdk/parity-exceptions.ts) 中登记了原因。
 
 bundle 只能列出自己包内的 patch 文件，所以 `presets/` 下的文件是拷贝。`pnpm run gen-sdk-preset-patches` 把 `dsh-web-app` 列出的每个声明写到这里，文件首行注明来源，并设置本 bundle 的 `dsh.bundle.patch`。请修改 Web bundle 中的文件后重新生成。
 
@@ -75,7 +75,7 @@ bundle 只能列出自己包内的 patch 文件，所以 `presets/` 下的文件
 
 | 文件 | 作用 |
 |---|---|
-| [`cordis.patch.yml`](cordis.patch.yml) | 关闭的宿主配置项、实时重载、子 Agent 路由设置、registry 默认值和 profile 名称 |
+| [`cordis.patch.yml`](cordis.patch.yml) | 关闭的宿主配置项、实时重载、registry 默认值和 profile 名称 |
 | [`presets/`](presets/) | Web bundle preset 声明的生成拷贝 |
 | [`src/index.ts`](src/index.ts) | Bundle 包入口 |
 | [`tests/sdk-preset.spec.ts`](tests/sdk-preset.spec.ts) | 自身 patch 的内容，以及 preset 配置项的依赖列表 |

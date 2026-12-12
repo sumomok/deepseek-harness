@@ -198,10 +198,10 @@ export class SessionLogDownloadController {
       const response = await this.fetcher(route, { method: 'GET', signal })
       if (!response.ok) {
         const detail = await response.text().catch(() => '')
-        throw new Error(`HTTP ${response.status}${detail === '' ? '' : ` ${detail}`}`)
+        throw /* plain-error: caught by local run() error handler to publish the HTTP failure message in modal state. */ new Error(`HTTP ${response.status}${detail === '' ? '' : ` ${detail}`}`)
       }
       const body = response.body
-      if (body === null) throw new Error('The host sent no archive stream.')
+      if (body === null) throw /* plain-error: caught by local run() error handler to publish the missing-body message in modal state. */ new Error('The host sent no archive stream.')
       const tracker = new SessionExportProgressTracker(readSessionLogExportExtent(response.headers))
       const reader = body.getReader()
       const chunks: Uint8Array<ArrayBuffer>[] = []

@@ -38,7 +38,7 @@ async function runPolicy(label: string, options: { quietConfig?: boolean; notify
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(LocalJobRegistry)
   await ctx.plugin(ToolJobs, options.quietConfig === true ? { completionDelivery: 'quiet' } : {})
   const adapter = new ScriptedAdapter([])

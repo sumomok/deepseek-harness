@@ -219,13 +219,14 @@ export function history(observation: SessionObservation, request: Omit<SessionPa
   if (cursor > observation.cursor) {
     throw new RemoteError('gateway/bad-request', `session history cut ${String(cursor)} exceeds ${String(observation.cursor)}`, {})
   }
+  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
+  const events = observation.events
   if (request.afterSeq !== undefined) {
-    const forward = paginateForward(observation.events, request.afterSeq, request.maxMessages, cursor)
+    const forward = paginateForward(events, request.afterSeq, request.maxMessages, cursor)
     return { cursor, records: pageRecords(forward.events), hasMore: request.afterSeq > 0, hasNewer: forward.hasNewer }
   }
   const page = paginate(
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    observation.events,
+    events,
     request.beforeSeq === undefined ? undefined : SessionLogOffset(request.beforeSeq),
     request.maxMessages,
     cursor,

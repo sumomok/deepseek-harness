@@ -97,5 +97,5 @@ export function originalToolResultSeq(session: Session, seq: SessionSeq): Sessio
 
 /** Exhaustiveness helper for the closed address union. */
 function assertNever(value: never): never {
-  throw new Error(`unreachable recovery address: ${JSON.stringify(value)}`)
+  throw /* plain-error: exhaustiveness guard */ new Error(`unreachable recovery address: ${JSON.stringify(value)}`)
 }

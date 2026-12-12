@@ -1549,7 +1549,7 @@ function decodeCursor(
     // A well-formed JSON document need not be an object: `null`, a string, or a
     // number would reach the field checks below and fail as a TypeError instead
     // of the typed cursor error a caller can act on.
-    if (parsed === null || typeof parsed !== 'object') throw new Error('cursor is not an object')
+    if (parsed === null || typeof parsed !== 'object') throw /* plain-error: internal cause passed immediately to invalidCursor() to build SessionQueryError. */ new Error('cursor is not an object')
     decoded = parsed
   } catch (error: unknown) {
     throw invalidCursor(error)

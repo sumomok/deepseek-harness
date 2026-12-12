@@ -129,7 +129,9 @@ export class TokenMeter extends Service {
    * @returns context pressure; fields remain absent until their source events are recorded.
    */
   contextPressure(session: Session): Pick<ContextPressureProjection, 'pressureTokens' | 'contextWindow'> {
-    const pressure = this.ctx.sessionProjections.snapshot(session, ['contextPressure']).values.contextPressure
+    const snapshot = this.ctx.sessionProjections.getProjections(session, ['contextPressure'])
+    if ('error' in snapshot) throw snapshot.error
+    const pressure = snapshot.values.contextPressure
     return {
       ...pressure?.pressureTokens === undefined ? {} : { pressureTokens: pressure.pressureTokens },
       ...pressure?.contextWindow === undefined ? {} : { contextWindow: pressure.contextWindow },
@@ -314,7 +316,7 @@ export class TokenMeter extends Service {
         break
       case 'step/start':
         if (state.stepStart !== undefined) {
-          throw new Error(
+          throw /* plain-error: durable log step-boundary invariant violation during replay */ new Error(
             `token meter: step/start at seq ${event.seq} arrived before turn ${state.stepStart.turn}/step ${state.stepStart.step} ended`,
           )
         }
@@ -324,7 +326,7 @@ export class TokenMeter extends Service {
         if (state.stepStart === undefined
           || state.stepStart.turn !== event.data.turn
           || state.stepStart.step !== event.data.step) {
-          throw new Error(`token meter: step/end at seq ${event.seq} has no matching step/start event`)
+          throw /* plain-error: durable log step-boundary invariant violation during replay */ new Error(`token meter: step/end at seq ${event.seq} has no matching step/start event`)
         }
         nextStepStart = undefined
         break
@@ -338,7 +340,7 @@ export class TokenMeter extends Service {
       if (stepStart === undefined
         || stepStart.turn !== event.data.turn
         || stepStart.step !== event.data.step) {
-        throw new Error(`token meter: assistant/message at seq ${event.seq} has no matching step/start event`)
+        throw /* plain-error: durable log step-boundary invariant violation during replay */ new Error(`token meter: assistant/message at seq ${event.seq} has no matching step/start event`)
       }
       state.anchorNodes = [...state.surface]
       state.anchorHeader = nextHeader
