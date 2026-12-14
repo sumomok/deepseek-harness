@@ -303,3 +303,13 @@
       config:
         file: !!js process.env.DSH_DESKTOP_SERVER_LOG
         level: 2
+
+# This shell carries no shared-texture GPU bridge (`ctx.sharedTexture`). Leaving
+# `app-cast` enabled registers `cuaPreviewPreference` unconditionally and shows
+# a dead live-preview switch in Computer Use settings, and both rows ship
+# unused client bundles while native CUA providers run without them.
+- id: app-cast
+  disabled: true
+
+- id: frame-forwarding
+  disabled: true

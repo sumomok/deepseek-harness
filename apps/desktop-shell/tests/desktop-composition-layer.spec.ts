@@ -2,7 +2,8 @@
  * The rows a desktop profile ends up with, composed from the real layers a
  * launch applies rather than from a description of them.
  *
- * The layer patches nine rows and inserts three of its own.
+ * The layer patches eleven rows (nine top-level rows plus `app-cast` and
+ * `frame-forwarding` inside `cua-runtime`) and inserts three of its own.
  * `session-query-sqlite` opts into full-text search: dsh-base and dsh-web-app
  * both ship it off and
  * `apps/cli/tests/lazy-search-startup.compat.spec.ts` pins them that way, so
@@ -17,7 +18,9 @@
  * `plugin_manager` call to a person. `plugin-manager`
  * points upstream's plugin installer at the pnpm launcher the payload ships,
  * and `desktop-product-telemetry` and `product-analytics` are switched off
- * outright rather than by dsh-web-app's profile-name expression.
+ * outright rather than by dsh-web-app's profile-name expression, and
+ * `app-cast` and `frame-forwarding` inside `cua-runtime` are switched off
+ * because this shell carries no `sharedTexture` GPU bridge.
  * `office-kit` is left as the layers below ship it: the shell downloads
  * its engine on request, and so is `ui-chat`, whose work details take the
  * form's own default. The rows it
@@ -128,6 +131,15 @@ function bundlePatches(packageName: string): ReturnType<typeof loadOverlayPatche
 function entry(entries: Entry[], id: string): Entry {
   const found = entries.find(candidate => candidate.id === id)
   if (found === undefined) throw new Error(`composed no entry with id ${id}`)
+  return found
+}
+
+/** One composed child entry inside a group row; absent parent or child throws. */
+function childEntry(entries: Entry[], groupId: string, id: string): Entry {
+  const children: unknown = entry(entries, groupId).config
+  if (!Array.isArray(children)) throw new Error(`composed group ${groupId} has no child array`)
+  const found = (children as Entry[]).find(candidate => candidate.id === id)
+  if (found === undefined) throw new Error(`composed no child entry ${id} under ${groupId}`)
   return found
 }
 
@@ -736,6 +748,17 @@ describe('the composed telemetry rows', () => {
   })
 })
 
+describe('the composed cua-runtime rows', () => {
+  it('switches app-cast and frame-forwarding off while keeping native CUA providers intact', () => {
+    for (const id of ['app-cast', 'frame-forwarding']) {
+      expect(childEntry(below, 'cua-runtime', id).disabled).not.toBe(true)
+      expect(childEntry(desktop, 'cua-runtime', id).disabled).toBe(true)
+    }
+    expect(childEntry(desktop, 'cua-runtime', 'cua-macos').disabled).toEqual(childEntry(below, 'cua-runtime', 'cua-macos').disabled)
+    expect(childEntry(desktop, 'cua-runtime', 'cua-windows').disabled).toEqual(childEntry(below, 'cua-runtime', 'cua-windows').disabled)
+  })
+})
+
 describe('the desktop composition layer as a whole', () => {
   it('changes only the intended deployment rows and adds its own three', () => {
     const changed = desktop.filter((row) => {
@@ -745,7 +768,7 @@ describe('the desktop composition layer as a whole', () => {
     // Sorted, because the order these come back in is the order dsh-base
     // happens to list them and carries nothing about this layer.
     expect(changed.map(row => row.id).sort()).toEqual([
-      'deepseek-account', 'desktop-brand', 'desktop-product-telemetry', 'desktop-server-log', 'llm-deepseek',
+      'cua-runtime', 'deepseek-account', 'desktop-brand', 'desktop-product-telemetry', 'desktop-server-log', 'llm-deepseek',
       'llm-permission-gateway', 'plugin-manager', 'product-analytics', 'session-query-sqlite', 'tool-session-query',
       'vision-switch',
     ])
