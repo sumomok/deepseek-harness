@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-09-14-auto-compaction-policy-seat.md
 /agent-note-a-live-policy-seat-for-automatic-compaction-on-the-meter-s-own-number:
-  en: 5dfd0c7f3ccdaad7
-  zh: b1829cb37b4c9e36
+  en: b841eedc1a478235
+  zh: d34a4f930394472b
 /agent-note-a-live-policy-seat-for-automatic-compaction-on-the-meter-s-own-number/problem:
   en: 138f4969443f0682
   zh: 1d6f4e5a67214bf1

@@ -48,7 +48,7 @@ hunk 路径在位于会话工作区之内时按相对路径显示，否则把 PO
 
 桌面跑的就是这套 UI，不是它的副本，因此这次改动不需要动桌面侧任何一行：`apps/desktop-server/package.json:15` 依赖 `@deepseek-ai/dsh`，后者的 `apps/cli/package.json:93` 拉入 `dsh-web-app`，而 `packages/bundle/web-app/package.json:53`、`:56`、`:83` 把 `ui-approval`、`ui-chat`、`ui-tool` 三个包都列为 `workspace:^`；`apps/desktop/src/profile-seed.ts:309` 让每个桌面 profile 以 `['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']` 打底。三个包都是双面 `dsh.client` 包，浏览器侧取的是各包的 `lib/client.js`；`apps/desktop-server/vendor/` 下那 11 个 tgz 全是第三方插件，没有一个是 client-UI 包。把 `write` 那条注册删掉、只重打 `ui-tool` 的 bundle，整机通路就变红——卡片里根本不出现 `[data-diff]`——这正是「发货产物本身带着这个条目，而不只是源码树带着」的证据。
 
-审批卡片与已结算的会话行对同一个路径有意写成两种样子。`FileMutationRow` 在自己的 diff 里逐字画出工具给的路径，只把折叠摘要那一行做缩写（[`tool-call-model.ts:241`](../../../../packages/client/ui-tool/src/client/tool/models/tool-call-model.ts)）：已结算的行是「发生了什么」的记录，模型面对的那个路径本身就是记录的一部分。审批卡片是决策，于是取「仍能说清文件在哪」的最短写法，为这一处有意覆盖 `DiffHunk.path` 的逐字规则。
+审批卡片与已结算的会话行对同一个路径有意写成两种样子。`FileMutationRow` 在自己的 diff 里逐字画出工具给的路径，只把折叠摘要那一行做缩写（[`tool-call-model.ts`](../../../../packages/client/ui-tool/src/client/tool/models/tool-call-model.ts)）：已结算的行是「发生了什么」的记录，模型面对的那个路径本身就是记录的一部分。审批卡片是决策，于是取「仍能说清文件在哪」的最短写法，为这一处有意覆盖 `DiffHunk.path` 的逐字规则。
 
 `ui-tool` 为槽声明合并新增了一条对 `ui-approval` 的纯类型依赖，与 `ui-chat` 的同款。依赖方向不变：`ui-tool` → `ui-chat` → `ui-approval`，没有任何运行期值跨过去。审批那条注册为拿 Host 事实注入了 `remote`，而 `ui-tool` 的 apply 本来就要求它。
 
