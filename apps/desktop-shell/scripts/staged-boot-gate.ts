@@ -49,7 +49,7 @@ export const LOAD_FAILURE_MARKERS = ['skipping profile bundle', 'disabling profi
  * `@deepseek-ai/dsh-experimental-inspector-profile` depends on, and
  * `@deepseek-ai/dsh-client-ui-office-frame-forwarding` is only depended on by
  * `@deepseek-ai/dsh-office-frame-forwarding-bundle` (`@deepseek-ai/dsh-frame-forwarding`
- * is required by `@deepseek-ai/dsh-cua-bundle` and stays in the payload); nothing
+ * is required by `@deepseek-ai/dsh-web-app` and stays in the payload); nothing
  * else in the closure depends on any of the four, so with those bundles withheld
  * nothing can load them and they get no placeholder.
  */
