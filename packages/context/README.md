@@ -33,6 +33,8 @@ The context group provides plugins that add model-visible context to each reques
 | [`tmux-context/`](tmux-context/README.md) | The agent's tmux session, window, and pane location | — |
 | [`harness-dev-context/`](harness-dev-context/README.md) | The harness checkout and Web GUI URL as runtime context, keeping the system prompt stable across processes | — |
 | [`working-directory-context/`](working-directory-context/README.md) | The Session's working directory as required runtime context in every request | — |
+| [`compaction-rehydration/`](compaction-rehydration/README.md) | Appends one durable task-state rebuild message after recoverable compaction checkpoints | — |
+| [`session-memory-recall/`](session-memory-recall/README.md) | Opt-in pre-step recall injecting bounded excerpts from related prior workspace sessions | — |
 
 -----
 

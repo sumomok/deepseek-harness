@@ -358,7 +358,7 @@ describe('minimal manual compaction', () => {
 
   it('keeps its snapshot inventory closed', async () => {
     await assertFixtureInventory(snapshotDir, [
-      'checkpoint.expected.md', 'session.v4.jsonl', 'tool-schemas.expected.json', 'ui.expected.md',
+      'checkpoint.expected.md', 'session.v4.jsonl', 'system-prompt.expected.md', 'tool-schemas.expected.json', 'ui.expected.md',
     ])
   })
 })

@@ -72,7 +72,7 @@ allowBuilds:
   # The Tencent Meeting plugin's CLI ships executable binaries; its install script only
   # restores their mode and stops tmeet's event daemon, so repository installs skip it.
   '@tencentcloud/tmeet@1.1.3': false
-  electron: set this to true or false
+  electron: true
 
 minimumReleaseAgeExclude:
   # Native Codex and Claude tests qualify this exact release with its local patches.

@@ -25,6 +25,7 @@ it('replays highlighted Python stubs, PowerShell and CSV reads with their docume
     : fixtureUserPrompts(await readFile(FIXTURE, 'utf8'))[0]!
   const scaffold = await launchWebScaffold({
     ...(MODE === 'record' ? {} : { replayFixture: FIXTURE }),
+    extraOverlayPath: fileURLToPath(new URL('../../../snapshots/file-version.cordis.yml', import.meta.url)),
     compareReplaySession: true,
   })
   let browser: Browser | undefined

@@ -109,6 +109,7 @@ kind: "package-group"
 | [`ui-context-menu/`](ui-context-menu/README.zh.md) | 带捕获目标的类型化、可由插件扩展的右键上下文菜单 | `ctx.contextMenus` |
 | [`ui-file-actions/`](ui-file-actions/README.zh.md) | Web 与 Desktop 的原始文件下载/另存及图片剪贴板操作 | `ctx.fileActions` |
 | [`ui-file-drag/`](ui-file-drag/README.zh.md) | 应用作用域内的文件拖放传递与本地化失败反馈 | `ctx.fileDrag` |
+| [`ui-search/`](ui-search/README.zh.md) | 覆盖工作区已索引会话的全文消息搜索浮层（`⌘F` / `Ctrl+F`） | — |
 
 -----
 

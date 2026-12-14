@@ -6,6 +6,7 @@ export const inject = ['fs']
 /** @param {import('@deepseek-ai/cordis').Context} ctx - Isolated scenario context. */
 export async function apply(ctx, config = {}) {
   const fs = ctx.fs
+  const root = config.root ?? ctx.get('profileContext')?.cwd ?? process.cwd()
   const targets = new Map()
   const restrict = config.paths !== undefined
   for (const path of config.paths ?? []) {
@@ -15,7 +16,7 @@ export async function apply(ctx, config = {}) {
   const entryFor = (target) => {
     let entry = targets.get(target.targetKey)
     if (entry === undefined && !restrict) {
-      const path = relative(process.cwd(), fs.processPath(target)).split(sep).join('/')
+      const path = relative(root, fs.processPath(target)).split(sep).join('/')
       entry = { path, versions: new Map(), originals: new Map() }
       targets.set(target.targetKey, entry)
     }
