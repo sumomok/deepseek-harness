@@ -578,6 +578,20 @@ describe('missingProductionDependencies', () => {
   it('reports a tree without the installation package', async () => {
     expect(await missingProductionDependencies(tree({ yaml: {} }), WITHHELD_PACKAGES)).toEqual(['(tree) -> @deepseek-ai/dsh'])
   })
+
+  it('follows extra root packages and reports missing dependencies or absent extra roots', async () => {
+    const withExtra = {
+      ...whole,
+      '@deepseek-ai/dsh-cua-windows': { dependencies: ['@deepseek-ai/dsh-native-command'], peers: ['@deepseek-ai/cordis'] },
+      '@deepseek-ai/dsh-native-command': {},
+    }
+    expect(await missingProductionDependencies(tree(withExtra), WITHHELD_PACKAGES, () => true, ['@deepseek-ai/dsh-cua-windows'])).toEqual([])
+    const { '@deepseek-ai/dsh-native-command': _missing, ...brokenExtra } = withExtra
+    expect(await missingProductionDependencies(tree(brokenExtra), WITHHELD_PACKAGES, () => true, ['@deepseek-ai/dsh-cua-windows']))
+      .toEqual(['@deepseek-ai/dsh-cua-windows -> @deepseek-ai/dsh-native-command'])
+    expect(await missingProductionDependencies(tree(whole), WITHHELD_PACKAGES, () => true, ['@deepseek-ai/dsh-cua-windows']))
+      .toEqual(['(tree) -> @deepseek-ai/dsh-cua-windows'])
+  })
 })
 
 describe('verifyHeldSocketBoot', () => {

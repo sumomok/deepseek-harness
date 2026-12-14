@@ -123,6 +123,11 @@ export function pinnedVariantVersion(dependency: string, spec: string, installed
  * `win-x64` rather than `win32-x64`, and its entry package `sherpa-onnx-node`
  * shares the family prefix, so the entry is kept by name on both targets.
  *
+ * Both targets also drop the other platform's Computer Use provider package
+ * (`dsh-cua-macos` from `win` and `dsh-cua-windows` from `darwin`), because
+ * `SERVER_STAGING` stages both native providers for verification before
+ * deriving each platform payload.
+ *
  * `verifyPruneRules` fails the build for a rule that drops nothing, which is
  * what a rule addressed at the wrong directory looks like from the outside.
  * @param arch - the `process.arch` of the host building the macOS payload, which is the architecture it runs on.
@@ -136,7 +141,7 @@ export function platformDirRules(arch: string): Record<PayloadTarget, PlatformDi
     win: [
       { parent: join('node-pty', 'prebuilds'), keep: name => name === 'win32-x64' },
       { parent: join(OFFICE_KIT, 'frame-forwarding', 'prebuilds'), keep: name => name === 'win32-x64' },
-      { parent: '@deepseek-ai', keep: name => shipsFromDeepseek(name) && !name.startsWith('node-addon-system-') },
+      { parent: '@deepseek-ai', keep: name => shipsFromDeepseek(name) && !name.startsWith('node-addon-system-') && name !== 'dsh-cua-macos' },
       { parent: '@img', keep: name => !name.includes('darwin') && !name.includes('linux') },
       { parent: '@koromix', keep: name => !name.startsWith('koffi-') || name === 'koffi-win32-x64' },
       { parent: '@vscode', keep: name => !name.startsWith('ripgrep-') || name === 'ripgrep-win32-x64' },
@@ -145,7 +150,7 @@ export function platformDirRules(arch: string): Record<PayloadTarget, PlatformDi
     darwin: [
       { parent: join('node-pty', 'prebuilds'), keep: name => name === `darwin-${arch}` },
       { parent: join(OFFICE_KIT, 'frame-forwarding', 'prebuilds'), keep: name => name === `darwin-${arch}` },
-      { parent: '@deepseek-ai', keep: shipsFromDeepseek },
+      { parent: '@deepseek-ai', keep: name => shipsFromDeepseek(name) && name !== 'dsh-cua-windows' },
       { parent: '@img', keep: name => !name.includes('win32') && !name.includes('linux') },
       { parent: '@koromix', keep: name => !name.startsWith('koffi-') || name === `koffi-darwin-${arch}` },
       { parent: '@vscode', keep: name => !name.startsWith('ripgrep-') || name === `ripgrep-darwin-${arch}` },

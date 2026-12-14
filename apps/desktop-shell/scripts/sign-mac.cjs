@@ -36,9 +36,9 @@
 
 'use strict'
 
-const { execFileSync } = require('node:child_process')
-const { randomBytes } = require('node:crypto')
-const { existsSync, mkdtempSync, readFileSync, rmSync } = require('node:fs')
+const { execFileSync, spawnSync } = require('node:child_process')
+const { createHash, randomBytes } = require('node:crypto')
+const { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } = require('node:fs')
 const { homedir, tmpdir } = require('node:os')
 const { dirname, join } = require('node:path')
 
@@ -64,8 +64,12 @@ const DEFAULT_P12 = join(DEFAULT_SIGNING_DIR, 'dsh-desktop-signing.p12')
  * - `device.audio-input`: the voice input records from the microphone, and a
  *   hardened-runtime app without it is refused the microphone without a prompt.
  *
- * `--deep` applies the same set to every nested binary it signs, which is what
- * the bundled Node runtime needs as well.
+ * `--deep` only recurses into standard nested code locations
+ * (`Frameworks`, `PlugIns`, `Helpers`, `MacOS`, etc.), so it seals the app's
+ * files without descending into `Contents/Resources/` to re-sign the bundled
+ * Node runtime or Apple-notarized CUA helper application. `verifyPreservedMacCuaHelper`
+ * enforces that the bundled `DSH Computer Use.app` stays byte-identical and retains
+ * its Developer ID signature after signing.
  */
 const ENTITLEMENTS = join(__dirname, '..', 'build', 'entitlements.mac.plist')
 
@@ -143,6 +147,75 @@ function openSigningKeychain(material, log) {
 }
 
 /**
+ * Compute the bundle digest matching `scripts/cua-helper/payload.ts` (`cuaApplicationDigest`).
+ * @param {string} applicationDir - the `.app` directory.
+ * @returns {string} lowercase hex SHA-256 digest.
+ */
+function cuaApplicationDigest(applicationDir) {
+  const root = lstatSync(applicationDir)
+  if (!root.isDirectory() || root.isSymbolicLink()) {
+    throw new Error(`sign-mac: CUA application must be a real directory: ${applicationDir}`)
+  }
+  const files = []
+  const visit = (relDir) => {
+    const dir = relDir === '' ? applicationDir : join(applicationDir, relDir)
+    for (const name of readdirSync(dir)) {
+      const relPath = relDir === '' ? name : `${relDir}/${name}`
+      const st = lstatSync(join(applicationDir, relPath))
+      if (st.isSymbolicLink()) {
+        throw new Error(`sign-mac: CUA application contains a symlink: ${relPath}`)
+      }
+      if (st.isDirectory()) visit(relPath)
+      else if (st.isFile()) files.push(relPath)
+      else throw new Error(`sign-mac: CUA application contains a non-regular entry: ${relPath}`)
+    }
+  }
+  visit('')
+  const digest = createHash('sha256')
+  for (const relPath of files.sort()) {
+    const filePath = join(applicationDir, relPath)
+    digest.update(`${relPath}\0`)
+      .update(createHash('sha256').update(readFileSync(filePath)).digest())
+      .update(Buffer.from([(lstatSync(filePath).mode & 0o111) === 0 ? 0 : 1]))
+  }
+  return digest.digest('hex')
+}
+
+/**
+ * Verify that outer app signing left the bundled Apple-notarized `DSH Computer Use.app`
+ * byte-identical and signed by its Developer ID identity rather than re-signed.
+ * @param {string} appPath - the packed outer `.app` bundle.
+ * @param {(line: string) => void} log - build log sink.
+ */
+function verifyPreservedMacCuaHelper(appPath, log) {
+  const cuaPkg = join(appPath, 'Contents', 'Resources', 'server', 'node_modules', '@deepseek-ai', 'dsh-cua-macos')
+  if (!existsSync(cuaPkg)) return
+  const archDir = join(cuaPkg, 'native', 'bin', `darwin-${process.arch}`)
+  const receipt = JSON.parse(readFileSync(join(archDir, 'current.json'), 'utf8'))
+  if (typeof receipt?.bundle !== 'string' || !/^[a-f0-9]{64}$/u.test(receipt.bundle)) {
+    throw new Error(`sign-mac: invalid CUA current.json under ${archDir}`)
+  }
+  const helperApp = join(archDir, receipt.bundle, 'DSH Computer Use.app')
+  const actual = cuaApplicationDigest(helperApp)
+  if (actual !== receipt.bundle) {
+    throw new Error(`sign-mac: CUA helper ${helperApp} was modified during signing (digest ${actual} !== ${receipt.bundle})`)
+  }
+  capture('codesign', ['--verify', '--deep', '--strict', helperApp])
+  const manifestPath = join(cuaPkg, 'cua-helper.json')
+  if (existsSync(manifestPath)) {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    if (typeof manifest?.teamId === 'string' && manifest.teamId.length > 0) {
+      const displayed = spawnSync('codesign', ['--display', '--verbose=4', helperApp], { encoding: 'utf8' })
+      const details = `${displayed.stdout ?? ''}\n${displayed.stderr ?? ''}`
+      if (displayed.status !== 0 || !details.includes('Authority=Developer ID Application:') || !details.includes(`TeamIdentifier=${manifest.teamId}`)) {
+        throw new Error(`sign-mac: CUA helper ${helperApp} lost its Developer ID signature (${manifest.teamId}):\n${details}`)
+      }
+    }
+  }
+  log(`sign-mac: preserved CUA helper signature and digest (${receipt.bundle.slice(0, 12)})`)
+}
+
+/**
  * Seal the packed app in place with its release identity or a local ad-hoc
  * signature, then verify the complete resource seal.
  * @param {object} options - what to sign.
@@ -159,6 +232,7 @@ function signMacApp({ appPath, log }) {
       '--sign', '-', appPath,
     ])
     capture('codesign', ['--verify', '--deep', '--strict', appPath])
+    verifyPreservedMacCuaHelper(appPath, log)
     log('sign-mac: DSH_MAC_SIGN=0 — ad-hoc sealed without a release certificate; updates open in the browser')
     return
   }
@@ -185,6 +259,7 @@ function signMacApp({ appPath, log }) {
     // package that cannot install itself fails here instead of on a user's
     // machine.
     capture('codesign', ['--verify', '--deep', '--strict', appPath])
+    verifyPreservedMacCuaHelper(appPath, log)
     const requirement = capture('codesign', ['-d', '--requirements', '-', appPath])
     log(`sign-mac: verified; designated requirement: ${requirement.trim()}`)
   } finally {

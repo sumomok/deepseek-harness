@@ -66,6 +66,10 @@ import {
   type PayloadPlatform, type PayloadSnapshot,
 } from './payload-gate.ts'
 import { isOfficeEngine, namesWindowsX64, officeEnginePackages, pinnedVariantVersion, platformDirRules, type PayloadTarget } from './platform-dir-rules.ts'
+import {
+  CUA_HELPER_MANIFEST, CUA_MACOS_PACKAGE, CUA_WINDOWS_PACKAGE, verifyMacCuaHelper, verifyTargetCuaPayload,
+  verifyWindowsCuaHelper,
+} from './cua-staging.ts'
 
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const ROOT = resolve(APP_DIR, '..', '..')
@@ -504,6 +508,64 @@ async function stageWindowsVariants(): Promise<void> {
 }
 
 /**
+ * Remove any sibling directory under `dir` whose name is not `keepName`, so
+ * multi-architecture tarballs never carry foreign binaries into a single-arch tree.
+ */
+async function retainOnlyDirectory(dir: string, keepName: string): Promise<void> {
+  if (!existsSync(dir)) return
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (entry.name !== keepName) await rm(join(dir, entry.name), { recursive: true, force: true })
+  }
+}
+
+/**
+ * Always stage the published Computer Use native helpers from SRI-verified npm
+ * tarballs pinned to `@deepseek-ai/dsh-web-app`'s version so cross-platform
+ * `--win` builds receive `@deepseek-ai/dsh-cua-windows` and macOS builds carry
+ * the Apple-notarized `DSH Computer Use.app` without local unnotarized leaks.
+ */
+async function stageCuaNativePackages(): Promise<void> {
+  const nodeModules = join(SERVER_STAGING, 'node_modules')
+  const webAppManifest = join(nodeModules, '@deepseek-ai', 'dsh-web-app', 'package.json')
+  const { version } = JSON.parse(await readFile(webAppManifest, 'utf8')) as { version: string }
+
+  const winDir = join(nodeModules, CUA_WINDOWS_PACKAGE)
+  const winTarball = await packedTarball(NPM_PACK_DIR, CUA_WINDOWS_PACKAGE, version, NPM_PACK)
+  if (!existsSync(join(winDir, 'package.json'))) {
+    console.log(`package: staging ${CUA_WINDOWS_PACKAGE}@${version} for cross-platform Windows CUA`)
+    await rm(winDir, { recursive: true, force: true })
+    await mkdir(winDir, { recursive: true })
+    await run(`extract ${basename(winTarball)}`, 'tar', ['-xzf', winTarball, '-C', winDir, '--strip-components', '1'], APP_DIR)
+  } else {
+    console.log(`package: staging ${CUA_WINDOWS_PACKAGE}@${version} win-x64 native helper`)
+    await rm(join(winDir, 'native', 'bin'), { recursive: true, force: true })
+    await run(`extract ${basename(winTarball)} (win-x64)`, 'tar', [
+      '-xzf', winTarball, '-C', winDir, '--strip-components', '1', 'package/native/bin/win-x64',
+    ], APP_DIR)
+  }
+  await retainOnlyDirectory(join(winDir, 'native', 'bin'), 'win-x64')
+
+  const macArchDir = `darwin-${process.arch}`
+  const macDir = join(nodeModules, CUA_MACOS_PACKAGE)
+  const macTarball = await packedTarball(NPM_PACK_DIR, CUA_MACOS_PACKAGE, version, NPM_PACK)
+  if (!existsSync(join(macDir, 'package.json'))) {
+    console.log(`package: staging ${CUA_MACOS_PACKAGE}@${version} (${macArchDir}) for macOS symmetry`)
+    await rm(macDir, { recursive: true, force: true })
+    await mkdir(macDir, { recursive: true })
+    await run(`extract ${basename(macTarball)}`, 'tar', ['-xzf', macTarball, '-C', macDir, '--strip-components', '1'], APP_DIR)
+  } else {
+    console.log(`package: staging ${CUA_MACOS_PACKAGE}@${version} notarized ${macArchDir} helper`)
+    await rm(join(macDir, 'native', 'bin'), { recursive: true, force: true })
+    await rm(join(macDir, CUA_HELPER_MANIFEST), { force: true })
+    await run(`extract ${basename(macTarball)} (${macArchDir})`, 'tar', [
+      '-xzf', macTarball, '-C', macDir, '--strip-components', '1',
+      `package/native/bin/${macArchDir}`, `package/${CUA_HELPER_MANIFEST}`,
+    ], APP_DIR)
+  }
+  await retainOnlyDirectory(join(macDir, 'native', 'bin'), macArchDir)
+}
+
+/**
  * The pnpm version this build ships, from the repository's own
  * `packageManager` pin.
  *
@@ -629,10 +691,14 @@ async function verifyStaging(): Promise<void> {
   // A dependency the deployer left outside the staging tree resolves nowhere
   // once the payload is installed; the resolution smoke below cannot see it
   // when it is only reached through a profile bundle at boot.
-  const unstaged = await missingProductionDependencies(SERVER_STAGING, WITHHELD_PACKAGES)
+  const unstaged = await missingProductionDependencies(
+    SERVER_STAGING, WITHHELD_PACKAGES, () => true, [CUA_MACOS_PACKAGE, CUA_WINDOWS_PACKAGE],
+  )
   if (unstaged.length > 0) {
     throw new Error(`package: staged server lacks production dependencies or required peers of ${INSTALLATION_PACKAGE}:\n  ${unstaged.join('\n  ')}`)
   }
+  verifyMacCuaHelper(join(SERVER_STAGING, 'node_modules', CUA_MACOS_PACKAGE), process.arch, { checkExecBit: process.platform !== 'win32' })
+  verifyWindowsCuaHelper(join(SERVER_STAGING, 'node_modules', CUA_WINDOWS_PACKAGE), 'x64')
   // Resolution smoke on the staged tree: `--version` imports the launcher
   // graph, so a package the deployer dropped (a link: override the manifest
   // forgot to list directly) fails the build here instead of on first launch.
@@ -1036,10 +1102,14 @@ async function deriveServerPayload(target: PayloadTarget, staged: PayloadSnapsho
   })
   // bundle-closure.ts inlines third-party packages into ours and deletes them,
   // so the finished payload is checked for the scope it keeps whole.
-  const unshipped = await missingProductionDependencies(destination, WITHHELD_PACKAGES, name => name.startsWith('@deepseek-ai/'))
+  const targetCuaPackage = target === 'win' ? CUA_WINDOWS_PACKAGE : CUA_MACOS_PACKAGE
+  const unshipped = await missingProductionDependencies(
+    destination, WITHHELD_PACKAGES, name => name.startsWith('@deepseek-ai/'), [targetCuaPackage],
+  )
   if (unshipped.length > 0) {
     throw new Error(`package: ${target} payload lacks production dependencies or required peers of ${INSTALLATION_PACKAGE}:\n  ${unshipped.join('\n  ')}`)
   }
+  verifyTargetCuaPayload(destination, target, process.arch, { checkExecBit: process.platform !== 'win32' })
   // The gate exempts the engine directory a payload leaves out, and an
   // exemption names a directory rather than a direction, so the same entry
   // would also pass that engine riding into the other target's payload. This
@@ -1066,11 +1136,19 @@ async function deriveServerPayload(target: PayloadTarget, staged: PayloadSnapsho
   // payload sits below the app's resources/server (17), so a relative path over
   // ~194 cannot be extracted at all. NSIS is not long-path aware and reports the
   // failure as a busy file, so the margin is worth watching well before it goes.
-  if (relative.length > 180) {
+  if (target === 'win' && relative.length > 180) {
     console.log(`package: WARNING — ${String(194 - relative.length)} chars from the installer's MAX_PATH budget:\n  ${relative}`)
   }
   // Resolution smoke on every payload; the host's own payload additionally boots.
   await run(`pruned ${target} payload smoke`, process.execPath, [join(destination, SERVER_ENTRY), '--version'], destination)
+  const cuaSmoke = await captureNode([
+    '--input-type=module', '-e',
+    "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1]).href); if (typeof m.apply !== 'function') throw new Error('missing apply')",
+    join(destination, 'node_modules', targetCuaPackage, 'lib', 'index.js'),
+  ], destination)
+  if (cuaSmoke.code !== 0) {
+    throw new Error(`package: ${target} CUA import smoke (${targetCuaPackage}) failed (exit ${String(cuaSmoke.code)}):\n${cuaSmoke.stderr}`)
+  }
 }
 
 /** Count regular files under a directory. */
@@ -1136,6 +1214,7 @@ async function prepareRelease(cli: Cli, buildHome: string, identity: ReleaseIden
     await pinInstallationManifest()
     await prunePlatformBuilds()
     await stageWindowsVariants()
+    await stageCuaNativePackages()
     await withholdPackages()
     await Promise.all(['README.md', 'README.zh.md', 'README.i18n.yaml'].map(name =>
       rm(join(SERVER_STAGING, name), { force: true })))

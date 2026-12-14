@@ -85,6 +85,7 @@ const MAC_HOST_STAGED = [
   '@vscode/ripgrep', '@vscode/ripgrep-darwin-arm64', '@vscode/ripgrep-win32-x64',
   'node-addon-require-builtin-darwin-arm64', 'node-addon-require-builtin-win32-x64-msvc',
   '@deepseek-ai/node-addon-system', '@deepseek-ai/node-addon-system-darwin-arm64',
+  '@deepseek-ai/dsh-cua-macos/native/bin/darwin-arm64', '@deepseek-ai/dsh-cua-windows/native/bin/win-x64',
   'sherpa-onnx-node', 'sherpa-onnx-darwin-arm64', 'sherpa-onnx-win-x64',
   `${OFFICE_KIT}-darwin-arm64`,
 ]
@@ -130,6 +131,17 @@ describe('platformDirRules', () => {
     expect(deepseek('win')?.keep('node-addon-system')).toBe(true)
   })
 
+  it('drops only the foreign CUA provider package on each target', () => {
+    const rules = platformDirRules('arm64')
+    const deepseek = (target: PayloadTarget): PlatformDirRule | undefined => rules[target].find(rule => rule.parent === '@deepseek-ai')
+    expect(deepseek('win')?.keep('dsh-cua-windows')).toBe(true)
+    expect(deepseek('win')?.keep('dsh-cua')).toBe(true)
+    expect(deepseek('win')?.keep('dsh-cua-macos')).toBe(false)
+    expect(deepseek('darwin')?.keep('dsh-cua-macos')).toBe(true)
+    expect(deepseek('darwin')?.keep('dsh-cua')).toBe(true)
+    expect(deepseek('darwin')?.keep('dsh-cua-windows')).toBe(false)
+  })
+
   it('keeps sherpa-onnx-node on both targets and only the target\'s own member', () => {
     const rules = platformDirRules('arm64')
     const top = (target: PayloadTarget): PlatformDirRule | undefined => rules[target].find(rule => rule.parent === '.')
@@ -156,6 +168,15 @@ describe('platformDirRules', () => {
       afterPlatformPrune: await snapshotPayload(payload), payload, droppedByRules: dropped,
     })
     expect(readdirSync(join(payload, 'node_modules', FRAME_FORWARDING_PREBUILDS))).toEqual([expected])
+  })
+
+  it('refuses an unpruned foreign darwin-x64 directory inside dsh-cua-macos on darwin arm64', async () => {
+    const root = staged([...MAC_HOST_STAGED, '@deepseek-ai/dsh-cua-macos/native/bin/darwin-x64'])
+    const { payload, dropped } = derive(root, platformDirRules('arm64').darwin)
+    await expect(verifyPrunedPayload({
+      target: 'darwin', runsOn: runsOn('darwin', 'arm64'), staged: await snapshotPayload(root),
+      afterPlatformPrune: await snapshotPayload(payload), payload, droppedByRules: dropped,
+    })).rejects.toThrow(/dsh-cua-macos\/native\/bin\/darwin-x64 names darwin-x64 and rode into the darwin payload/)
   })
 
   it('drops something with every rule on the tree a macOS host stages', async () => {
@@ -185,7 +206,10 @@ describe('the payload gate on the Office engines', () => {
   // both; the absence check is what refuses it.
   it('passes an engine riding into a payload, which the absence check refuses', async () => {
     const root = staged([...MAC_HOST_STAGED, `${OFFICE_KIT}-win32-x64`])
-    const keepsEngines = platformDirRules('arm64').darwin.filter(rule => rule.parent !== '@deepseek-ai')
+    const keepsEngines = platformDirRules('arm64').darwin.map(rule =>
+      rule.parent === '@deepseek-ai'
+        ? { ...rule, keep: (name: string) => isOfficeEngine(`@deepseek-ai/${name}`) || rule.keep(name) }
+        : rule)
     const { payload, dropped } = derive(root, keepsEngines)
     await verifyPrunedPayload({
       target: 'darwin',

@@ -289,17 +289,25 @@ function dependencyDir(root: string, from: string, name: string): string | undef
  * @param root - a staged server tree or a finished payload.
  * @param withheld - package names the payload leaves out on purpose.
  * @param follows - which dependency names count; the finished payload inlines third-party packages, so its check follows one scope.
+ * @param extraRoots - optional root packages (such as platform CUA providers) to check alongside the installation package.
  * @returns `<dependent> -> <dependency>` for every dependency, and `<dependent> -> <peer> (peer)` for every
  * required peer, that no `package.json` answers, sorted.
  */
 export async function missingProductionDependencies(
-  root: string, withheld: readonly string[], follows: (name: string) => boolean = () => true,
+  root: string,
+  withheld: readonly string[],
+  follows: (name: string) => boolean = () => true,
+  extraRoots: readonly string[] = [],
 ): Promise<string[]> {
   const missing = new Set<string>()
-  const start = join(root, 'node_modules', INSTALLATION_PACKAGE)
-  if (!existsSync(join(start, 'package.json'))) return [`(tree) -> ${INSTALLATION_PACKAGE}`]
   const visited = new Set<string>()
-  const queue: { name: string; dir: string }[] = [{ name: INSTALLATION_PACKAGE, dir: start }]
+  const queue: { name: string; dir: string }[] = []
+  for (const rootName of [INSTALLATION_PACKAGE, ...extraRoots]) {
+    const dir = join(root, 'node_modules', rootName)
+    if (!existsSync(join(dir, 'package.json'))) missing.add(`(tree) -> ${rootName}`)
+    else queue.push({ name: rootName, dir })
+  }
+  if (missing.has(`(tree) -> ${INSTALLATION_PACKAGE}`)) return [...missing].sort()
   for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
     if (visited.has(next.dir)) continue
     visited.add(next.dir)

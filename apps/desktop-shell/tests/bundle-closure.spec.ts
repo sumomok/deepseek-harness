@@ -4,7 +4,7 @@
  * @module
  */
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -242,6 +242,31 @@ describe('bundleClosure', () => {
     await expect(bundleClosure(payload)).rejects.toThrow(`quote character: ${quoted}`)
     expect(existsSync(join(payload, 'node_modules', '@deepseek-ai', 'a', 'lib'))).toBe(false)
     expect(existsSync(join(payload, 'node_modules', quoted))).toBe(true)
+  })
+
+  it('keeps native/bin payloads and import.meta.url when bundling CUA providers in place', async () => {
+    const payload = realpathSync(mkdtempSync(join(tmpdir(), 'bundle-closure-cua-')))
+    roots.push(payload)
+    const cuaDir = join(payload, 'node_modules', '@deepseek-ai', 'dsh-cua-windows')
+    mkdirSync(join(cuaDir, 'lib'), { recursive: true })
+    mkdirSync(join(cuaDir, 'native', 'bin', 'win-x64'), { recursive: true })
+    writeFileSync(join(cuaDir, 'package.json'), JSON.stringify({
+      name: '@deepseek-ai/dsh-cua-windows',
+      main: 'lib/index.js',
+      exports: { '.': { default: './lib/index.js' } },
+    }))
+    writeFileSync(join(cuaDir, 'lib', 'index.js'), [
+      "import { join, resolve } from 'node:path'",
+      "import { fileURLToPath } from 'node:url'",
+      "export function helperPath() { return join(resolve(fileURLToPath(new URL('..', import.meta.url))), 'native', 'bin', 'win-x64', 'dsh-cua-windows.exe') }",
+    ].join('\n'))
+    writeFileSync(join(cuaDir, 'native', 'bin', 'win-x64', 'dsh-cua-windows.exe'), Buffer.from('MZ-stub'))
+    const result = await bundleClosure(payload)
+    expect(result.unbundled).toEqual([])
+    expect(result.bundled).toBe(1)
+    expect(existsSync(join(cuaDir, 'native', 'bin', 'win-x64', 'dsh-cua-windows.exe'))).toBe(true)
+    const bundled = await import(join(cuaDir, 'lib', 'index.js')) as { helperPath: () => string }
+    expect(bundled.helperPath()).toBe(join(cuaDir, 'native', 'bin', 'win-x64', 'dsh-cua-windows.exe'))
   })
 
   it('reports the packages esbuild refused in package order', async () => {
