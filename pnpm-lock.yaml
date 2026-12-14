@@ -1578,47 +1578,47 @@ importers:
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
       '@haoran/dsh-auto-compact':
-        specifier: file:./vendor/haoran-dsh-auto-compact-0.6.0.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-auto-compact-0.6.0.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent-preset-registry@packages+preset+agent-preset-registry)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-compaction@packages+compaction+compaction)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)
+        specifier: file:./vendor/haoran-dsh-auto-compact-0.6.1.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-auto-compact-0.6.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent-preset-registry@packages+preset+agent-preset-registry)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-compaction@packages+compaction+compaction)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)
       '@haoran/dsh-btw':
-        specifier: file:./vendor/haoran-dsh-btw-0.3.0.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-btw-0.3.0.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-chat@packages+client+ui-chat)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-commands@packages+interaction+commands)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)
+        specifier: file:./vendor/haoran-dsh-btw-0.3.1.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-btw-0.3.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-chat@packages+client+ui-chat)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-commands@packages+interaction+commands)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)
       '@haoran/dsh-clickable-refs':
-        specifier: file:./vendor/haoran-dsh-clickable-refs-0.6.1.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-clickable-refs-0.6.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-chat@packages+client+ui-chat)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-system-prompt@packages+core+system-prompt)
+        specifier: file:./vendor/haoran-dsh-clickable-refs-0.6.2.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-clickable-refs-0.6.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-chat@packages+client+ui-chat)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-system-prompt@packages+core+system-prompt)
       '@haoran/dsh-connection-banner':
-        specifier: file:./vendor/haoran-dsh-connection-banner-0.4.0.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-connection-banner-0.4.0.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-client-connection@packages+client+connection)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-layout@packages+client+ui-layout)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(react@18.3.1)
+        specifier: file:./vendor/haoran-dsh-connection-banner-0.4.1.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-connection-banner-0.4.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-client-connection@packages+client+connection)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-layout@packages+client+ui-layout)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(react@18.3.1)
       '@haoran/dsh-crash-resume':
-        specifier: file:./vendor/haoran-dsh-crash-resume-0.6.0.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-crash-resume-0.6.0.tgz(93c9825f0e310c660392b1df2d4f99d3)
+        specifier: file:./vendor/haoran-dsh-crash-resume-0.6.1.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-crash-resume-0.6.1.tgz(93c9825f0e310c660392b1df2d4f99d3)
       '@haoran/dsh-data-location':
-        specifier: file:./vendor/haoran-dsh-data-location-0.2.2.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-data-location-0.2.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/dsh-workspace@packages+workspace+workspace)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)
+        specifier: file:./vendor/haoran-dsh-data-location-0.2.3.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-data-location-0.2.3.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/dsh-workspace@packages+workspace+workspace)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)
       '@haoran/dsh-desktop-update':
         specifier: file:./vendor/haoran-dsh-desktop-update-0.3.1.tgz
         version: file:apps/desktop-server/vendor/haoran-dsh-desktop-update-0.3.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-sidebar@packages+client+ui-sidebar)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)
       '@haoran/dsh-llm-permission-gateway':
-        specifier: file:./vendor/haoran-dsh-llm-permission-gateway-0.7.1.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-llm-permission-gateway-0.7.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-commands@packages+interaction+commands)(@deepseek-ai/dsh-home-paths@packages+util+home-paths)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-sandbox-policy@packages+sandbox+sandbox-policy)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)
+        specifier: file:./vendor/haoran-dsh-llm-permission-gateway-0.7.2.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-llm-permission-gateway-0.7.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-commands@packages+interaction+commands)(@deepseek-ai/dsh-home-paths@packages+util+home-paths)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-sandbox-policy@packages+sandbox+sandbox-policy)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)
       '@haoran/dsh-mcp-servers':
-        specifier: file:./vendor/haoran-dsh-mcp-servers-0.3.1.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-mcp-servers-0.3.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-credentials@packages+credentials+credentials)(@deepseek-ai/dsh-mcp-client@packages+mcp+mcp-client)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)
+        specifier: file:./vendor/haoran-dsh-mcp-servers-0.3.2.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-mcp-servers-0.3.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-credentials@packages+credentials+credentials)(@deepseek-ai/dsh-mcp-client@packages+mcp+mcp-client)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)
       '@haoran/dsh-office-preview-notice':
-        specifier: file:./vendor/haoran-dsh-office-preview-notice-0.3.0.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-office-preview-notice-0.3.0.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-sidebar-documentpreview@packages+client+ui-sidebar-documentpreview)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)
+        specifier: file:./vendor/haoran-dsh-office-preview-notice-0.3.1.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-office-preview-notice-0.3.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-sidebar-documentpreview@packages+client+ui-sidebar-documentpreview)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)
       '@haoran/dsh-screenshot':
-        specifier: file:./vendor/haoran-dsh-screenshot-0.9.0.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-screenshot-0.9.0.tgz(ed52a9a2fb0e4b76c77e0a59ec62d67c)
+        specifier: file:./vendor/haoran-dsh-screenshot-0.9.1.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-screenshot-0.9.1.tgz(ed52a9a2fb0e4b76c77e0a59ec62d67c)
       '@haoran/dsh-sidebar-autoscroll':
-        specifier: file:./vendor/haoran-dsh-sidebar-autoscroll-0.1.1.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-sidebar-autoscroll-0.1.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)
+        specifier: file:./vendor/haoran-dsh-sidebar-autoscroll-0.1.2.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-sidebar-autoscroll-0.1.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)
       '@haoran/dsh-vision-switch':
-        specifier: file:./vendor/haoran-dsh-vision-switch-0.4.2.tgz
-        version: file:apps/desktop-server/vendor/haoran-dsh-vision-switch-0.4.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-model-selection@packages+client+ui-model-selection)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-credentials@packages+credentials+credentials)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)
+        specifier: file:./vendor/haoran-dsh-vision-switch-0.4.3.tgz
+        version: file:apps/desktop-server/vendor/haoran-dsh-vision-switch-0.4.3.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-model-selection@packages+client+ui-model-selection)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-credentials@packages+credentials+credentials)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)
       '@sumomok/dsh-balance':
-        specifier: file:./vendor/sumomok-dsh-balance-0.9.4.tgz
-        version: file:apps/desktop-server/vendor/sumomok-dsh-balance-0.9.4.tgz(65d5c5344f2ad2ade8e20da130ce3282)
+        specifier: file:./vendor/sumomok-dsh-balance-0.9.5.tgz
+        version: file:apps/desktop-server/vendor/sumomok-dsh-balance-0.9.5.tgz(65d5c5344f2ad2ade8e20da130ce3282)
 
   apps/desktop-shell:
     dependencies:
@@ -27684,19 +27684,19 @@ packages:
       '@modelcontextprotocol/sdk':
         optional: true
 
-  '@haoran/dsh-auto-compact@file:apps/desktop-server/vendor/haoran-dsh-auto-compact-0.6.0.tgz':
-    resolution: {integrity: sha512-Kfse5GItzEM2p8yyMhpd0EdkEMvlRMi6CFc4O7CM/WoL/UvBQjYNGxuh9Q9C02eMChHxek2I/zmaYmKyzzKSnw==, tarball: file:apps/desktop-server/vendor/haoran-dsh-auto-compact-0.6.0.tgz}
-    version: 0.6.0
+  '@haoran/dsh-auto-compact@file:apps/desktop-server/vendor/haoran-dsh-auto-compact-0.6.1.tgz':
+    resolution: {integrity: sha512-sdfHm4tU7wUsv2gY0kp3ImArPB9xjqhKO+vUAB08DL64FlpewP+ziBvMTsEKdhvecMOhxjYNZUzAbVCUJwMbdg==, tarball: file:apps/desktop-server/vendor/haoran-dsh-auto-compact-0.6.1.tgz}
+    version: 0.6.1
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-agent-preset-registry': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-compaction': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-settings': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-agent-preset-registry': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-compaction': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-settings': '>=0.2.0-rc.2'
       '@deepseek-ai/schemastery': ^3.18.3
       react: ^18.2.0
     peerDependenciesMeta:
@@ -27723,20 +27723,20 @@ packages:
       react:
         optional: true
 
-  '@haoran/dsh-btw@file:apps/desktop-server/vendor/haoran-dsh-btw-0.3.0.tgz':
-    resolution: {integrity: sha512-+XUl+mI3Cok8LyjNfWIYvFlkejnv4HAIwGhQofMMGScVSbGBaLPbLBzoIPIHRCYvC9/J3wqbUkjIufRQp6mNyA==, tarball: file:apps/desktop-server/vendor/haoran-dsh-btw-0.3.0.tgz}
-    version: 0.3.0
+  '@haoran/dsh-btw@file:apps/desktop-server/vendor/haoran-dsh-btw-0.3.1.tgz':
+    resolution: {integrity: sha512-JvfiSP0c5ZWVJNWp8REoTCHbxzCR0qbJj+JdqhsG7Mcz8H0ZGdiPYQQD7N1O7VRL6MyJd5dXu5poubuFXHjVNQ==, tarball: file:apps/desktop-server/vendor/haoran-dsh-btw-0.3.1.tgz}
+    version: 0.3.1
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-chat': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-commands': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-session': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-chat': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-commands': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-session': '>=0.2.0-rc.2'
       '@deepseek-ai/schemastery': ^3.18.3
       react: ^18.2.0
       react-dom: ^18.2.0
@@ -27768,20 +27768,20 @@ packages:
       react-dom:
         optional: true
 
-  '@haoran/dsh-clickable-refs@file:apps/desktop-server/vendor/haoran-dsh-clickable-refs-0.6.1.tgz':
-    resolution: {integrity: sha512-ZZ3a7XmWCFogRTfeIESC3VdAOAMCHphQ4E4FQAF+gThfyPRcWOsOdPNxQdeEY6iXg9TmdAw3VBfbyUS/6gJdMg==, tarball: file:apps/desktop-server/vendor/haoran-dsh-clickable-refs-0.6.1.tgz}
-    version: 0.6.1
+  '@haoran/dsh-clickable-refs@file:apps/desktop-server/vendor/haoran-dsh-clickable-refs-0.6.2.tgz':
+    resolution: {integrity: sha512-viRzG2dNbghusekrhyiWxQyq0MJKkA4rahTXcrfh5cg+X3vi8/iwjmXdz/9SthyKf4vnKVeiIj1lemIlZuKEAw==, tarball: file:apps/desktop-server/vendor/haoran-dsh-clickable-refs-0.6.2.tgz}
+    version: 0.6.2
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-chat': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-session': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-system-prompt': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-chat': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-session': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-system-prompt': '>=0.2.0-rc.2'
     peerDependenciesMeta:
       '@deepseek-ai/cordis':
         optional: true
@@ -27802,16 +27802,16 @@ packages:
       '@deepseek-ai/dsh-session':
         optional: true
 
-  '@haoran/dsh-connection-banner@file:apps/desktop-server/vendor/haoran-dsh-connection-banner-0.4.0.tgz':
-    resolution: {integrity: sha512-KpOCDSGpwP7Ed7B7Le8Y7v4+fkkS16UK4U/VMsJve/MLuDzeak/1AqwWMvQz2kn6fdBwrR5Rp9/5UK+qaVRUZw==, tarball: file:apps/desktop-server/vendor/haoran-dsh-connection-banner-0.4.0.tgz}
-    version: 0.4.0
+  '@haoran/dsh-connection-banner@file:apps/desktop-server/vendor/haoran-dsh-connection-banner-0.4.1.tgz':
+    resolution: {integrity: sha512-9vrzif07AioZ153BM6qJOmItclv4vmdOSlzn2Ex+rz5ki3ErAoXSm+iZUvJV5fbHwiDPfRn1BxdDP2X0339iCA==, tarball: file:apps/desktop-server/vendor/haoran-dsh-connection-banner-0.4.1.tgz}
+    version: 0.4.1
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-client-connection': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-layout': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-client-connection': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-layout': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
       react: ^18.2.0
     peerDependenciesMeta:
       '@deepseek-ai/cordis':
@@ -27829,29 +27829,29 @@ packages:
       react:
         optional: true
 
-  '@haoran/dsh-crash-resume@file:apps/desktop-server/vendor/haoran-dsh-crash-resume-0.6.0.tgz':
-    resolution: {integrity: sha512-YjO3ptn8FEXxN5kNuZDjv5WgFF4AKIyTmLzostTBCbcfNJKHTpGYOJ7aA33yyqJtRHhHb5gC4Mn5nqHYCFri4w==, tarball: file:apps/desktop-server/vendor/haoran-dsh-crash-resume-0.6.0.tgz}
-    version: 0.6.0
+  '@haoran/dsh-crash-resume@file:apps/desktop-server/vendor/haoran-dsh-crash-resume-0.6.1.tgz':
+    resolution: {integrity: sha512-7Sqm33ilV4injw9orvc2ToP9C1TBD5DygeCjYainZ2X75KTUY93wNnLXJUXguOy2V+CYH2aN6MN9krFJidcTdA==, tarball: file:apps/desktop-server/vendor/haoran-dsh-crash-resume-0.6.1.tgz}
+    version: 0.6.1
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-app-boot': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-store': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-chat': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-session': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-cmdline': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-home-paths': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-session': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-session-persistence': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-workspace': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-app-boot': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-store': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-chat': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-session': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-cmdline': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-home-paths': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-session': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-session-persistence': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-workspace': '>=0.2.0-rc.2'
       '@deepseek-ai/schemastery': ^3.18.3
       react: ^18.2.0
       react-dom: ^18.2.0
@@ -27901,20 +27901,20 @@ packages:
       react-dom:
         optional: true
 
-  '@haoran/dsh-data-location@file:apps/desktop-server/vendor/haoran-dsh-data-location-0.2.2.tgz':
-    resolution: {integrity: sha512-MSThzXOIfML9OUgK6T1VD/ra2NDKGp5Vf8kjDoGI79pTsiZXGxzgrykQZ0zXHdPeQd2MSxFbL+szovW5OmOs0g==, tarball: file:apps/desktop-server/vendor/haoran-dsh-data-location-0.2.2.tgz}
-    version: 0.2.2
+  '@haoran/dsh-data-location@file:apps/desktop-server/vendor/haoran-dsh-data-location-0.2.3.tgz':
+    resolution: {integrity: sha512-v2JLK+usksF1GZc39U+gnImIe7BaXGm30mJ8jXo1NdbOcdCccXBq+p+1GKFKTnrgfIc5y6zOUwwRQ+DkH08HTA==, tarball: file:apps/desktop-server/vendor/haoran-dsh-data-location-0.2.3.tgz}
+    version: 0.2.3
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-session': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-workspace': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-session': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-workspace': '>=0.2.0-rc.2'
       '@deepseek-ai/schemastery': ^3.18.3
       react: ^18.2.0
     peerDependenciesMeta:
@@ -27982,26 +27982,26 @@ packages:
       react:
         optional: true
 
-  '@haoran/dsh-llm-permission-gateway@file:apps/desktop-server/vendor/haoran-dsh-llm-permission-gateway-0.7.1.tgz':
-    resolution: {integrity: sha512-xkNFnRu7ZgZ62HQW771cW3oXC9iTbLtB1cJ8aSXJVRCxhDMMMqdGKRx9s/WaX11MlJEunMVitNW/F19AQsBiSA==, tarball: file:apps/desktop-server/vendor/haoran-dsh-llm-permission-gateway-0.7.1.tgz}
-    version: 0.7.1
+  '@haoran/dsh-llm-permission-gateway@file:apps/desktop-server/vendor/haoran-dsh-llm-permission-gateway-0.7.2.tgz':
+    resolution: {integrity: sha512-Z+AxjeMYz151IxC/FgoGEpNlzKdbETEd3fyp3/0Vx33QWCPSL4vagNXmuo5FiK34BJ5YEiKP32HGYfKeBCmxFw==, tarball: file:apps/desktop-server/vendor/haoran-dsh-llm-permission-gateway-0.7.2.tgz}
+    version: 0.7.2
     hasBin: true
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-commands': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-home-paths': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-sandbox-policy': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-settings': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-tools': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-user-approval': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-commands': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-home-paths': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-sandbox-policy': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-settings': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-tools': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-user-approval': '>=0.2.0-rc.2'
       '@deepseek-ai/schemastery': ^3.18.3
       react: ^18.2.0
       react-dom: ^18.2.0
@@ -28035,24 +28035,24 @@ packages:
       react-dom:
         optional: true
 
-  '@haoran/dsh-mcp-servers@file:apps/desktop-server/vendor/haoran-dsh-mcp-servers-0.3.1.tgz':
-    resolution: {integrity: sha512-r5iC8PST8iyk2jpCNYLk86jLetAqK5raGOG/1dTj0OkEf662VaBfkcYkA2lS5GjD8R+yKrN1OehvT3Nykg29KQ==, tarball: file:apps/desktop-server/vendor/haoran-dsh-mcp-servers-0.3.1.tgz}
-    version: 0.3.1
+  '@haoran/dsh-mcp-servers@file:apps/desktop-server/vendor/haoran-dsh-mcp-servers-0.3.2.tgz':
+    resolution: {integrity: sha512-GTudS06JVy7RqtiXKT8i2fSVRFQ6epTBWpYq0c1GxVDfzPNHIzCSamlfau2RryRoe8XZ+MEh4BgM5jFBi96VmQ==, tarball: file:apps/desktop-server/vendor/haoran-dsh-mcp-servers-0.3.2.tgz}
+    version: 0.3.2
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-credentials': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-mcp-client': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-settings': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-tools': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-user-approval': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-credentials': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-mcp-client': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-settings': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-tools': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-user-approval': '>=0.2.0-rc.2'
       '@deepseek-ai/schemastery': ^3.18.3
       react: ^18.2.0
       react-dom: ^18.2.0
@@ -28080,19 +28080,19 @@ packages:
       react-dom:
         optional: true
 
-  '@haoran/dsh-office-preview-notice@file:apps/desktop-server/vendor/haoran-dsh-office-preview-notice-0.3.0.tgz':
-    resolution: {integrity: sha512-cIs/lM4PSoghjioSes48qhTSUQelDtQU1fwJ+mivhygUAYlqZzl28ZvOX2shlyzAl4fVp8dIGNXUeAbgmfI8mA==, tarball: file:apps/desktop-server/vendor/haoran-dsh-office-preview-notice-0.3.0.tgz}
-    version: 0.3.0
+  '@haoran/dsh-office-preview-notice@file:apps/desktop-server/vendor/haoran-dsh-office-preview-notice-0.3.1.tgz':
+    resolution: {integrity: sha512-fwCv7kSlbvwJej3SUERL/2ywMZLGcckkrllnxXCJm6wD34Drqk95WnVHDOBb9ruIrrbFaW2EiRswPNMY3rHZ/g==, tarball: file:apps/desktop-server/vendor/haoran-dsh-office-preview-notice-0.3.1.tgz}
+    version: 0.3.1
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-sidebar-documentpreview': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-sidebar-documentpreview': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2'
       '@deepseek-ai/schemastery': ^3.18.3
       react: ^18.2.0
     peerDependenciesMeta:
@@ -28119,28 +28119,28 @@ packages:
       react:
         optional: true
 
-  '@haoran/dsh-screenshot@file:apps/desktop-server/vendor/haoran-dsh-screenshot-0.9.0.tgz':
-    resolution: {integrity: sha512-quLdQogq9KNQag9UgnQp/gBRBO0zVF98Y+R05fb/76VsazjcnyK8ITyEHsW8T2d22nHRhsboKZ2XieZlEuVH+Q==, tarball: file:apps/desktop-server/vendor/haoran-dsh-screenshot-0.9.0.tgz}
-    version: 0.9.0
+  '@haoran/dsh-screenshot@file:apps/desktop-server/vendor/haoran-dsh-screenshot-0.9.1.tgz':
+    resolution: {integrity: sha512-8H1MOkSJX41yzLd8L3rLTKn8/wu2gsECjfYJvBkQJnxF4Zs/UruFVmD1/YnqiZHKioWJHIG00bELZdfInXS0Vw==, tarball: file:apps/desktop-server/vendor/haoran-dsh-screenshot-0.9.1.tgz}
+    version: 0.9.1
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-attachment': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-user-questions': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-commands': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-home-paths': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-system-prompt': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-tools': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-user-questions': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-agent': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-attachment': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-user-questions': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-commands': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-home-paths': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-system-prompt': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-tools': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-user-questions': '>=0.2.0-rc.2'
       '@deepseek-ai/schemastery': ^3.18.3
       react: ^18.2.0
     peerDependenciesMeta:
@@ -28171,13 +28171,13 @@ packages:
       react:
         optional: true
 
-  '@haoran/dsh-sidebar-autoscroll@file:apps/desktop-server/vendor/haoran-dsh-sidebar-autoscroll-0.1.1.tgz':
-    resolution: {integrity: sha512-3E6K6PduTLCdpY5c0LWNE03q0YFuwY1B8a39NImmEeHtjLi30AvNay11P4XzEI3VwIJBr31LWItWqoQa+GFFzQ==, tarball: file:apps/desktop-server/vendor/haoran-dsh-sidebar-autoscroll-0.1.1.tgz}
-    version: 0.1.1
+  '@haoran/dsh-sidebar-autoscroll@file:apps/desktop-server/vendor/haoran-dsh-sidebar-autoscroll-0.1.2.tgz':
+    resolution: {integrity: sha512-EjtgODn+wRz1w99e8/DgFcxFd7vlf9QEUlJDautchlNMMOauGgrOCdePjBKVpfd2Q5AMeIzoS6JLIx3ftLfUIQ==, tarball: file:apps/desktop-server/vendor/haoran-dsh-sidebar-autoscroll-0.1.2.tgz}
+    version: 0.1.2
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-session': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-session': '>=0.2.0-rc.2'
     peerDependenciesMeta:
       '@deepseek-ai/cordis':
         optional: true
@@ -28186,24 +28186,24 @@ packages:
       '@deepseek-ai/dsh-client-ui-session':
         optional: true
 
-  '@haoran/dsh-vision-switch@file:apps/desktop-server/vendor/haoran-dsh-vision-switch-0.4.2.tgz':
-    resolution: {integrity: sha512-WOcUn/jXsJLUAcEUz4HbiScKoLnoc+wHfjvr++rx1/bbg7kZKtbr/B+OOQN0p96jH7OwSDRIIWoDK+M+NN2Aag==, tarball: file:apps/desktop-server/vendor/haoran-dsh-vision-switch-0.4.2.tgz}
-    version: 0.4.2
+  '@haoran/dsh-vision-switch@file:apps/desktop-server/vendor/haoran-dsh-vision-switch-0.4.3.tgz':
+    resolution: {integrity: sha512-G0oVJqEhUEI1+GY2EiticCiJiA9YPw8eRqoSI1yzlgnnY9URGSwarEqZJUIAilq06pN81KOxR0ufffseXlpG0A==, tarball: file:apps/desktop-server/vendor/haoran-dsh-vision-switch-0.4.3.tgz}
+    version: 0.4.3
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-model-selection': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-credentials': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-settings': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-model-selection': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-credentials': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-settings': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2'
       '@deepseek-ai/schemastery': ^3.18.3
       react: ^18.2.0
       react-dom: ^18.2.0
@@ -29778,28 +29778,28 @@ packages:
     peerDependencies:
       eslint: ^9.0.0 || ^10.0.0
 
-  '@sumomok/dsh-balance@file:apps/desktop-server/vendor/sumomok-dsh-balance-0.9.4.tgz':
-    resolution: {integrity: sha512-4nFR2wZ/iku8IC0id6Jo7+Y+AL5+E+FledCNuBQUuBpV2MKv+RnLS6vR48zNrpIzu6PIh6XtomJMEHLub6emLw==, tarball: file:apps/desktop-server/vendor/sumomok-dsh-balance-0.9.4.tgz}
-    version: 0.9.4
+  '@sumomok/dsh-balance@file:apps/desktop-server/vendor/sumomok-dsh-balance-0.9.5.tgz':
+    resolution: {integrity: sha512-BWq+0FBg82QO2TtLvHvFsrCnAt/PiD3rfW2IrjlIgtYT8tf3NctELEZ3dFyKVw0OZ8CLai8/BXphnJsAQq7+Aw==, tarball: file:apps/desktop-server/vendor/sumomok-dsh-balance-0.9.5.tgz}
+    version: 0.9.5
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.3
-      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-sidebar': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-credentials': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-home-paths': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-launch-environment': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-session': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-session-projection': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-settings': '>=0.2.0-rc.2 <0.3.0-0'
-      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2 <0.3.0-0'
+      '@deepseek-ai/dsh-api-remotes': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-api-session-controller': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-locale': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-conversation': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-primitives': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-renderer': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-settings': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-sidebar': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-client-ui-slots': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-credentials': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-home-paths': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-launch-environment': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-llm': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-session': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-session-projection': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-settings': '>=0.2.0-rc.2'
+      '@deepseek-ai/dsh-typert-protocol': '>=0.2.0-rc.2'
       '@deepseek-ai/schemastery': ^3.18.3
       react: ^18.2.0
       react-dom: ^18.2.0
@@ -36732,7 +36732,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@haoran/dsh-auto-compact@file:apps/desktop-server/vendor/haoran-dsh-auto-compact-0.6.0.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent-preset-registry@packages+preset+agent-preset-registry)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-compaction@packages+compaction+compaction)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)':
+  '@haoran/dsh-auto-compact@file:apps/desktop-server/vendor/haoran-dsh-auto-compact-0.6.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent-preset-registry@packages+preset+agent-preset-registry)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-compaction@packages+compaction+compaction)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)':
     optionalDependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-agent': link:packages/core/agent
@@ -36746,7 +36746,7 @@ snapshots:
       '@deepseek-ai/schemastery': link:vendor/schemastery
       react: 18.3.1
 
-  '@haoran/dsh-btw@file:apps/desktop-server/vendor/haoran-dsh-btw-0.3.0.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-chat@packages+client+ui-chat)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-commands@packages+interaction+commands)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)':
+  '@haoran/dsh-btw@file:apps/desktop-server/vendor/haoran-dsh-btw-0.3.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-chat@packages+client+ui-chat)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-commands@packages+interaction+commands)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)':
     optionalDependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-agent': link:packages/core/agent
@@ -36762,7 +36762,7 @@ snapshots:
       react: 18.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@haoran/dsh-clickable-refs@file:apps/desktop-server/vendor/haoran-dsh-clickable-refs-0.6.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-chat@packages+client+ui-chat)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-system-prompt@packages+core+system-prompt)':
+  '@haoran/dsh-clickable-refs@file:apps/desktop-server/vendor/haoran-dsh-clickable-refs-0.6.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-chat@packages+client+ui-chat)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-system-prompt@packages+core+system-prompt)':
     dependencies:
       '@deepseek-ai/dsh-system-prompt': link:packages/core/system-prompt
     optionalDependencies:
@@ -36776,7 +36776,7 @@ snapshots:
       '@deepseek-ai/dsh-client-ui-slots': link:packages/client/ui-slots
       '@deepseek-ai/dsh-session': link:packages/core/session
 
-  '@haoran/dsh-connection-banner@file:apps/desktop-server/vendor/haoran-dsh-connection-banner-0.4.0.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-client-connection@packages+client+connection)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-layout@packages+client+ui-layout)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(react@18.3.1)':
+  '@haoran/dsh-connection-banner@file:apps/desktop-server/vendor/haoran-dsh-connection-banner-0.4.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-client-connection@packages+client+connection)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-layout@packages+client+ui-layout)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(react@18.3.1)':
     optionalDependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-client-connection': link:packages/client/connection
@@ -36786,7 +36786,7 @@ snapshots:
       '@deepseek-ai/dsh-client-ui-slots': link:packages/client/ui-slots
       react: 18.3.1
 
-  '@haoran/dsh-crash-resume@file:apps/desktop-server/vendor/haoran-dsh-crash-resume-0.6.0.tgz(93c9825f0e310c660392b1df2d4f99d3)':
+  '@haoran/dsh-crash-resume@file:apps/desktop-server/vendor/haoran-dsh-crash-resume-0.6.1.tgz(93c9825f0e310c660392b1df2d4f99d3)':
     optionalDependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-agent': link:packages/core/agent
@@ -36810,7 +36810,7 @@ snapshots:
       react: 18.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@haoran/dsh-data-location@file:apps/desktop-server/vendor/haoran-dsh-data-location-0.2.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/dsh-workspace@packages+workspace+workspace)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)':
+  '@haoran/dsh-data-location@file:apps/desktop-server/vendor/haoran-dsh-data-location-0.2.3.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-session@packages+core+session)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/dsh-workspace@packages+workspace+workspace)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)':
     dependencies:
       zod: 4.6.6
     optionalDependencies:
@@ -36843,7 +36843,7 @@ snapshots:
       '@deepseek-ai/schemastery': link:vendor/schemastery
       react: 18.3.1
 
-  ? '@haoran/dsh-llm-permission-gateway@file:apps/desktop-server/vendor/haoran-dsh-llm-permission-gateway-0.7.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-commands@packages+interaction+commands)(@deepseek-ai/dsh-home-paths@packages+util+home-paths)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-sandbox-policy@packages+sandbox+sandbox-policy)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)'
+  ? '@haoran/dsh-llm-permission-gateway@file:apps/desktop-server/vendor/haoran-dsh-llm-permission-gateway-0.7.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-commands@packages+interaction+commands)(@deepseek-ai/dsh-home-paths@packages+util+home-paths)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-sandbox-policy@packages+sandbox+sandbox-policy)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)'
   : dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-home-paths': link:packages/util/home-paths
@@ -36865,7 +36865,7 @@ snapshots:
       react: 18.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@haoran/dsh-mcp-servers@file:apps/desktop-server/vendor/haoran-dsh-mcp-servers-0.3.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-credentials@packages+credentials+credentials)(@deepseek-ai/dsh-mcp-client@packages+mcp+mcp-client)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)':
+  '@haoran/dsh-mcp-servers@file:apps/desktop-server/vendor/haoran-dsh-mcp-servers-0.3.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-agent@packages+core+agent)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-credentials@packages+credentials+credentials)(@deepseek-ai/dsh-mcp-client@packages+mcp+mcp-client)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-tools@packages+core+tools)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/dsh-user-approval@packages+interaction+user-approval)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-credentials': link:packages/credentials/credentials
@@ -36887,7 +36887,7 @@ snapshots:
       react: 18.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@haoran/dsh-office-preview-notice@file:apps/desktop-server/vendor/haoran-dsh-office-preview-notice-0.3.0.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-sidebar-documentpreview@packages+client+ui-sidebar-documentpreview)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)':
+  '@haoran/dsh-office-preview-notice@file:apps/desktop-server/vendor/haoran-dsh-office-preview-notice-0.3.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-sidebar-documentpreview@packages+client+ui-sidebar-documentpreview)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/schemastery@vendor+schemastery)(react@18.3.1)':
     dependencies:
       zod: 4.6.6
     optionalDependencies:
@@ -36903,7 +36903,7 @@ snapshots:
       '@deepseek-ai/schemastery': link:vendor/schemastery
       react: 18.3.1
 
-  '@haoran/dsh-screenshot@file:apps/desktop-server/vendor/haoran-dsh-screenshot-0.9.0.tgz(ed52a9a2fb0e4b76c77e0a59ec62d67c)':
+  '@haoran/dsh-screenshot@file:apps/desktop-server/vendor/haoran-dsh-screenshot-0.9.1.tgz(ed52a9a2fb0e4b76c77e0a59ec62d67c)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-attachment': link:packages/attachment/attachment
@@ -36929,12 +36929,12 @@ snapshots:
       '@deepseek-ai/dsh-user-questions': link:packages/interaction/user-questions
       react: 18.3.1
 
-  '@haoran/dsh-sidebar-autoscroll@file:apps/desktop-server/vendor/haoran-dsh-sidebar-autoscroll-0.1.1.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)':
+  '@haoran/dsh-sidebar-autoscroll@file:apps/desktop-server/vendor/haoran-dsh-sidebar-autoscroll-0.1.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)':
     optionalDependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-api-session-controller': link:packages/api/session-controller
 
-  '@haoran/dsh-vision-switch@file:apps/desktop-server/vendor/haoran-dsh-vision-switch-0.4.2.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-model-selection@packages+client+ui-model-selection)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-credentials@packages+credentials+credentials)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)':
+  '@haoran/dsh-vision-switch@file:apps/desktop-server/vendor/haoran-dsh-vision-switch-0.4.3.tgz(@deepseek-ai/cordis@vendor+cordis)(@deepseek-ai/dsh-api-remotes@packages+api+remotes)(@deepseek-ai/dsh-api-session-controller@packages+api+session-controller)(@deepseek-ai/dsh-client-locale@packages+client+locale)(@deepseek-ai/dsh-client-ui-conversation@packages+client+ui-conversation)(@deepseek-ai/dsh-client-ui-model-selection@packages+client+ui-model-selection)(@deepseek-ai/dsh-client-ui-primitives@packages+client+ui-primitives)(@deepseek-ai/dsh-client-ui-renderer@packages+client+ui-renderer)(@deepseek-ai/dsh-client-ui-settings@packages+client+ui-settings)(@deepseek-ai/dsh-client-ui-slots@packages+client+ui-slots)(@deepseek-ai/dsh-credentials@packages+credentials+credentials)(@deepseek-ai/dsh-llm@packages+llm+llm)(@deepseek-ai/dsh-settings@packages+settings+settings)(@deepseek-ai/dsh-typert-protocol@packages+typert+protocol)(@deepseek-ai/schemastery@vendor+schemastery)(react-dom@19.3.1(react@19.3.1))(react@18.3.1)':
     dependencies:
       '@deepseek-ai/cordis': link:vendor/cordis
       '@deepseek-ai/dsh-credentials': link:packages/credentials/credentials
@@ -38222,7 +38222,7 @@ snapshots:
       estraverse: 5.3.0
       picomatch: 4.0.4
 
-  '@sumomok/dsh-balance@file:apps/desktop-server/vendor/sumomok-dsh-balance-0.9.4.tgz(65d5c5344f2ad2ade8e20da130ce3282)':
+  '@sumomok/dsh-balance@file:apps/desktop-server/vendor/sumomok-dsh-balance-0.9.5.tgz(65d5c5344f2ad2ade8e20da130ce3282)':
     dependencies:
       zod: 4.6.6
     optionalDependencies:
