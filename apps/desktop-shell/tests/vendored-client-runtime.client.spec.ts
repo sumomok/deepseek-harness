@@ -20,14 +20,14 @@
  * the namespace and method rules. What is stubbed is the Host across the wire:
  * the Connection carrier answers the reads in {@link HOST_ANSWERS} and rejects
  * every other request, the settings forms are in-memory, and the Host-served
- * `session` namespace is {@link HOST_SESSION_NAMESPACE}, mounted through the
+ * `session`, `desktopFiles`, and `models` namespaces are mounted through the
  * real registrar because the generated contributions exist only in built `lib/`
- * and this suite runs on the source plane. Two halves call a Remote method
- * while applying. `@haoran/dsh-desktop-update` registers its settings page only
- * after its first read of Host state answers `available: true`, so the carrier
- * answers that read with an idle, available state. `@sumomok/dsh-balance` does
- * not wait on its reads: its store catches the rejection and reports it with
- * `console.error`, and the half goes on to register its footer chip, its spend
+ * and this suite runs on the source plane. Three halves call a Remote method
+ * while applying: `@haoran/dsh-desktop-update` registers its settings page only
+ * after its first read of Host state answers `available: true`,
+ * `@haoran/dsh-office-preview-notice` checks `desktopFiles/canOpen` (answered
+ * here with `true`), and `@sumomok/dsh-balance` catches rejection and reports it
+ * with `console.error`, then goes on to register its footer chip, its spend
  * rows, and its settings page.
  *
  * The page declares the two settings slots and the document tab's keyed body
@@ -247,6 +247,42 @@ const HOST_SESSION_NAMESPACE: TypertRemoteContribution = {
   }],
 }
 
+/** Stub descriptor publishing `remote.desktopFiles.canOpen` for `@haoran/dsh-office-preview-notice`. */
+const HOST_DESKTOP_FILES_NAMESPACE: TypertRemoteContribution = {
+  package: 'apps/desktop-shell/tests/vendored-client-runtime/desktop-files',
+  descriptors: [{
+    id: 'apps/desktop-shell/tests/vendored-client-runtime#desktopFiles/canOpen',
+    service: 'desktopFiles',
+    namespace: 'desktopFiles',
+    method: 'canOpen',
+    invocation: { kind: 'direct' },
+    parameters: [],
+    result: {
+      mode: 'strict',
+      typeSymbol: 'apps/desktop-shell/tests/vendored-client-runtime#CanOpen',
+      create: () => ({ parse: (value: unknown) => value }),
+    },
+  }],
+}
+
+/** Stub descriptor publishing `remote.models.catalog` for `@haoran/dsh-llm-permission-gateway`. */
+const HOST_MODELS_NAMESPACE: TypertRemoteContribution = {
+  package: 'apps/desktop-shell/tests/vendored-client-runtime/models',
+  descriptors: [{
+    id: 'apps/desktop-shell/tests/vendored-client-runtime#models/catalog',
+    service: 'models',
+    namespace: 'models',
+    method: 'catalog',
+    invocation: { kind: 'direct' },
+    parameters: [],
+    result: {
+      mode: 'strict',
+      typeSymbol: 'apps/desktop-shell/tests/vendored-client-runtime#ModelsCatalog',
+      create: () => ({ parse: (value: unknown) => value }),
+    },
+  }],
+}
+
 /** The settings slots the page declares, which the vendored halves register their pages and rows into. */
 const SETTINGS_SLOTS = {
   'settings.section': { kind: 'list', scope: 'root' },
@@ -286,6 +322,7 @@ interface Page {
  */
 const HOST_ANSWERS: Readonly<Record<string, unknown>> = {
   'desktopUpdate/state': { available: true, phase: 'idle', currentVersion: '0.1.0', poll: { activeMs: 60_000, idleMs: 600_000 } },
+  'desktopFiles/canOpen': true,
 }
 
 /**
@@ -347,6 +384,8 @@ async function page(): Promise<Page> {
   await ctx.plugin(inputTriggerClient).await()
   new UiConversation(ctx, runtime.sessions)
   const unmountSession = await ctx.remote.$mount(HOST_SESSION_NAMESPACE)
+  const unmountDesktopFiles = await ctx.remote.$mount(HOST_DESKTOP_FILES_NAMESPACE)
+  const unmountModels = await ctx.remote.$mount(HOST_MODELS_NAMESPACE)
   return {
     runtime,
     previews,
@@ -360,6 +399,8 @@ async function page(): Promise<Page> {
     },
     dispose: async () => {
       await runtime.dispose()
+      await unmountModels()
+      await unmountDesktopFiles()
       await unmountSession()
     },
   }
