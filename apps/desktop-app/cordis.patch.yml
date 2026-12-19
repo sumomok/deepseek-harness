@@ -1,7 +1,7 @@
 # The desktop application's deployment layer. `apps/desktop-shell`'s profile seed
 # names this package after dsh-base, dsh-web-app, and every built-in plugin
 # layer in the desktop profile's `dsh.profile.bundles`, and before the user
-# layers — `$DSH_HOME/profiles/desktop-shell/cordis.patch.yml`, then
+# layers — `$DSH_HOME/profiles/desktop/cordis.patch.yml`, then
 # `$DSH_HOME/cordis.patch.yml`, then any `--patch` overlay — so a row here is a
 # deployment default the user's own patch layer can still replace.
 #
@@ -144,7 +144,7 @@
 # This row stops reaching a machine once that machine writes the gate's row
 # itself. The first save from the gate's settings page or `/review`, and the
 # one-time import of an older `settings.yaml` section, write the row's whole
-# composed config into `$DSH_HOME/profiles/desktop-shell/cordis.patch.yml`,
+# composed config into `$DSH_HOME/profiles/desktop/cordis.patch.yml`,
 # which applies after every bundle layer. A write made while this row composes
 # carries `alwaysAsk` with it. `apps/desktop-shell/src/settings-migration.ts`
 # restates the map below as `GATEWAY_ALWAYS_ASK` and adds it to a gate row the
@@ -206,7 +206,7 @@
 # Work details carry no row here: dsh-web-app's `ui-chat` row ships no config,
 # so the Chat form's own default applies, which is `detailed` in this shell
 # because it defines no `dshDesktop` global. A Chat display preference a user
-# saved is in `$DSH_HOME/profiles/desktop-shell/cordis.patch.yml` and still
+# saved is in `$DSH_HOME/profiles/desktop/cordis.patch.yml` and still
 # applies.
 
 # Product analytics stays off. dsh-web-app inserts `desktop-product-telemetry`,
@@ -214,9 +214,8 @@
 # collector unless `DSH_PRODUCT_ANALYTICS_OTLP_URL` names another, and
 # `product-analytics`, its browser half, each with a `disabled` expression
 # that leaves the row on only under a profile named `desktop`. This product's
-# profile is `desktop-shell`, so both compose off already; `disabled: true`
-# states that off here, so neither a change to that expression nor a profile
-# rename turns reporting to DeepSeek on. A patch replaces only the fields it
+# profile is `desktop`, so `disabled: true` keeps both rows off here even if
+# that expression changes. A patch replaces only the fields it
 # names, so each row keeps the config dsh-web-app gives it. `otel`, the
 # service the Host row reports through, ships disabled in dsh-base and needs
 # no row here.
@@ -225,14 +224,6 @@
 
 - id: product-analytics
   disabled: true
-
-# The shared account package recognizes upstream's reserved `desktop` profile
-# by default. This shell is also a native Desktop client, but deliberately owns
-# the separate `desktop-shell` profile, so state the existing client metadata
-# explicitly instead of renaming the profile or reporting Platform traffic as Web.
-- id: deepseek-account
-  config:
-    desktopPlatform: !!js "['darwin', 'win32'].includes(process.platform) ? process.platform : null"
 
 # The sidebar brand row: the fish logo at 30px where ui-sidebar asks for 24,
 # and the product name, 北冥 in Chinese and Beiming in English, at 18px. This
@@ -258,7 +249,7 @@
 # `DSH_DESKTOP_LOG_DIR`, and `DSH_DESKTOP_UPDATE_CACHE_DIR`. The logs are
 # named on their own because on macOS they sit outside `userData`, under
 # `~/Library/Logs`. A development launch of the shell names no installation
-# directory; `dsh --profile desktop-shell` started by hand names only the
+# directory; `dsh --profile desktop` started by hand names only the
 # harness home. `{skillsDir}` is the home's `skills` folder, where
 # agent-authored skills are written, and is exempt. Each path is quoted in
 # backticks. The line must contain exactly `{directories}` and `{skillsDir}`,
@@ -292,7 +283,7 @@
 # The shell names its log file in `DSH_DESKTOP_SERVER_LOG` for the server child
 # alone, and the packaging run's staged boot names one too, so the row mounts
 # there and its module must resolve from the payload; a boot without the
-# variable — `dsh --profile desktop-shell` started by hand — leaves the row off. `level: 2` is the
+# variable — `dsh --profile desktop` started by hand — leaves the row off. `level: 2` is the
 # threshold cordis compares against its own order, ERROR 0 < INFO 1 < WARN 2
 # < DEBUG 3, so it keeps warnings — the level the webserver reports a failed
 # listen at — and drops debug.
@@ -312,4 +303,10 @@
   disabled: true
 
 - id: frame-forwarding
+  disabled: true
+
+# dsh-web-app enables `ui-sidebar-browser` under the `desktop` profile, but
+# this shell provides no `dshDesktop.browser` bridge, `webviewTag`, or
+# `browser-guests.ts` guest host, so keep the browser tab disabled.
+- id: ui-sidebar-browser
   disabled: true

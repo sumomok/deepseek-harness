@@ -7,6 +7,8 @@
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
+    "./boot": "./lib/boot.js",
+    "./cli": "./lib/cli.js",
     "./client": "./lib/client.js",
     "./server-log": "./lib/server-log.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
@@ -17,7 +19,9 @@
     "cordis.patch.yml",
     "lib/index.js",
     "lib/client.js",
-    "lib/server-log.js"
+    "lib/server-log.js",
+    "lib/boot.js",
+    "lib/cli.js"
   ],
   "scripts": {
     "bundle": "tsx build.ts"
@@ -39,6 +43,9 @@
     }
   },
   "dependencies": {
+    "@deepseek-ai/dsh": "workspace:*",
+    "@deepseek-ai/dsh-app-boot": "workspace:*",
+    "@deepseek-ai/dsh-home-paths": "workspace:*",
     "@deepseek-ai/dsh-tool-session-query": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
   },
@@ -56,7 +63,6 @@
     "@deepseek-ai/dsh-client-ui-settings-general": "workspace:*",
     "@deepseek-ai/dsh-client-ui-sidebar": "workspace:*",
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
-    "@deepseek-ai/dsh-home-paths": "workspace:*",
     "@deepseek-ai/dsh-host-webserver": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
     "@deepseek-ai/dsh-session-query": "workspace:*",

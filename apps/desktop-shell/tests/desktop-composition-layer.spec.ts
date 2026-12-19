@@ -2,7 +2,7 @@
  * The rows a desktop profile ends up with, composed from the real layers a
  * launch applies rather than from a description of them.
  *
- * The layer patches eleven rows (nine top-level rows plus `app-cast` and
+ * The layer patches ten rows (eight top-level rows plus `app-cast` and
  * `frame-forwarding` inside `cua-runtime`) and inserts three of its own.
  * `session-query-sqlite` opts into full-text search: dsh-base and dsh-web-app
  * both ship it off and
@@ -20,7 +20,10 @@
  * and `desktop-product-telemetry` and `product-analytics` are switched off
  * outright rather than by dsh-web-app's profile-name expression, and
  * `app-cast` and `frame-forwarding` inside `cua-runtime` are switched off
- * because this shell carries no `sharedTexture` GPU bridge.
+ * because this shell carries no `sharedTexture` GPU bridge, and
+ * `ui-sidebar-browser` is switched off because this shell carries no browser
+ * guest bridge. `deepseek-account` inherits dsh-base's `desktop` profile
+ * expression directly.
  * `office-kit` is left as the layers below ship it: the shell downloads
  * its engine on request, and so is `ui-chat`, whose work details take the
  * form's own default. The rows it
@@ -715,8 +718,7 @@ describe('the composed telemetry rows', () => {
     expect(entry(desktop, 'otel').disabled).toBe(true)
     expect(entry(desktop, 'session-telemetry-otel').disabled).toBe(true)
     expect(entry(desktop, 'plugin-package-inventory-deepseek').disabled).toBe(true)
-    // The desktop layer's own two; below it, an expression on the profile
-    // name keeps them off.
+    // The desktop layer's own two; below it, a profile-name expression gates them.
     expect(entry(desktop, 'desktop-product-telemetry').disabled).toBe(true)
     expect(entry(desktop, 'product-analytics').disabled).toBe(true)
     // Mounted rather than disabled, so Settings → General serves its upload
@@ -741,10 +743,20 @@ describe('the composed telemetry rows', () => {
     expect(entry(desktop, 'deepseek-account').disabled).not.toBe(true)
   })
 
-  it('reports this independently named profile as a native Desktop account client', () => {
+  it('inherits dsh-base\'s native Desktop account platform expression', () => {
+    expect(entry(desktop, 'deepseek-account')).toEqual(entry(below, 'deepseek-account'))
     expect(entry(desktop, 'deepseek-account').config).toEqual({
-      desktopPlatform: { __jsExpr: "['darwin', 'win32'].includes(process.platform) ? process.platform : null" },
+      desktopPlatform: {
+        __jsExpr: "ctx.get('profileContext')?.name === 'desktop' && ['darwin', 'win32', 'linux'].includes(process.platform) ? process.platform : null",
+      },
     })
+  })
+})
+
+describe('the composed ui-sidebar-browser row', () => {
+  it('switches the sidebar browser tab off because this shell carries no browser guest bridge', () => {
+    expect(entry(below, 'ui-sidebar-browser').disabled).not.toBe(true)
+    expect(entry(desktop, 'ui-sidebar-browser').disabled).toBe(true)
   })
 })
 
@@ -768,9 +780,9 @@ describe('the desktop composition layer as a whole', () => {
     // Sorted, because the order these come back in is the order dsh-base
     // happens to list them and carries nothing about this layer.
     expect(changed.map(row => row.id).sort()).toEqual([
-      'cua-runtime', 'deepseek-account', 'desktop-brand', 'desktop-product-telemetry', 'desktop-server-log', 'llm-deepseek',
+      'cua-runtime', 'desktop-brand', 'desktop-product-telemetry', 'desktop-server-log', 'llm-deepseek',
       'llm-permission-gateway', 'plugin-manager', 'product-analytics', 'session-query-sqlite', 'tool-session-query',
-      'vision-switch',
+      'ui-sidebar-browser', 'vision-switch',
     ])
   })
 

@@ -9,7 +9,10 @@
   ],
   "exclude": [
     "src/index.ts",
-    "src/server-log.ts"
+    "src/server-log.ts",
+    "src/boot.ts",
+    "src/cli.ts",
+    "src/windows-cli-signals.ts"
   ],
   "references": [
     {
