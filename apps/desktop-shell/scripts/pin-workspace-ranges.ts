@@ -10,6 +10,9 @@
  * @module
  */
 
+import { randomUUID } from 'node:crypto'
+import { rename, rm, writeFile } from 'node:fs/promises'
+
 /** The dependency sections a pinned manifest rewrites; `devDependencies` are not read at run time and stay as staged. */
 export const PINNED_SECTIONS = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const
 
@@ -52,4 +55,24 @@ export function pinWorkspaceRanges(
     next[section] = rewritten
   }
   return { manifest: next, pinned }
+}
+
+/**
+ * Write a rewritten manifest to `path` via a sibling temp file and atomic
+ * rename, replacing the directory entry with a new inode so any hard link
+ * created during staging (for example to a workspace package.json) stays
+ * untouched.
+ * @param path - destination manifest path.
+ * @param manifest - manifest object to serialize with 2-space indentation and a trailing newline.
+ * @returns resolves once the replacement inode is in place.
+ */
+export async function writeDetachedManifest(path: string, manifest: PinnableManifest): Promise<void> {
+  const tempPath = `${path}.pin-${String(process.pid)}-${randomUUID()}`
+  try {
+    await writeFile(tempPath, `${JSON.stringify(manifest, undefined, 2)}\n`)
+    await rename(tempPath, path)
+  } catch (error) {
+    await rm(tempPath, { force: true })
+    throw error
+  }
 }

@@ -50,7 +50,7 @@ import { prunesDocumentationMarkdown } from './payload-prune.ts'
 import { packedTarball, type PackSource } from './npm-pack-cache.ts'
 import { assertDesktopClientTitle, DESKTOP_BUILD_STEPS, desktopRepositoryBuildEnvironment } from './client-build.ts'
 import { restoreHoistedDependencies, type RestoredHoist } from './legacy-hoists.ts'
-import { pinWorkspaceRanges, type PinnableManifest } from './pin-workspace-ranges.ts'
+import { pinWorkspaceRanges, writeDetachedManifest, type PinnableManifest } from './pin-workspace-ranges.ts'
 import {
   cliLauncherProblems, pnpmLauncherProblems, runtimeVersionsProblems, stageCliLaunchers, stagePnpmLaunchers,
   stageRuntimeVersions, stageWindowsNodeCmd, windowsNodeCmdProblems,
@@ -430,7 +430,7 @@ async function pinInstallationManifest(): Promise<void> {
     const dependency = join(nodeModules, name, 'package.json')
     return existsSync(dependency) ? (JSON.parse(readFileSync(dependency, 'utf8')) as { version: string }).version : undefined
   })
-  await writeFile(path, `${JSON.stringify(manifest, undefined, 2)}\n`)
+  await writeDetachedManifest(path, manifest)
   console.log(`package: pinned ${pinned} workspace range(s) of the staged ${INSTALLATION_PACKAGE} manifest`)
 }
 
