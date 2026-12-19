@@ -257,6 +257,20 @@ function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 }
 
+/** Whether a plain object is a valid JSON record representing a bundle shipped directly in `serverModules`. */
+function isServerShippedBundle(serverModules: string, name: string): boolean {
+  const manifestPath = join(serverModules, name, 'package.json')
+  if (!existsSync(manifestPath)) return false
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    if (!isRecord(parsed) || parsed['name'] !== name) return false
+    return isRecord(parsed['dsh']) && isRecord(parsed['dsh']['bundle'])
+  } catch (error) {
+    // Unreadable or corrupt manifests cannot be trusted as server-shipped bundles.
+    return error === undefined
+  }
+}
+
 /** Extract string-valued dependency entries from a manifest's `dependencies` field. */
 function stringDependencies(manifest: ProfileManifest): Record<string, string> {
   if (!isRecord(manifest.dependencies)) return {}
@@ -804,6 +818,7 @@ export async function migrateDesktopShellProfile(
   let sourceManifest: ProfileManifest
   let targetManifest: ProfileManifest
   const deltaBundles: string[] = []
+  const serverOptionalBundles = new Set<string>()
   const deltaDeps: Record<string, string> = {}
   let rewrittenAnySpec = false
   let hasConflictingDeps = false
@@ -818,7 +833,11 @@ export async function migrateDesktopShellProfile(
     const sourceDeps = stringDependencies(sourceManifest)
 
     for (const name of sourceBundles) {
-      if (!EXCLUDED_THIRD_PARTY.has(name) && !deltaBundles.includes(name)) deltaBundles.push(name)
+      if (EXCLUDED_THIRD_PARTY.has(name) || deltaBundles.includes(name)) continue
+      deltaBundles.push(name)
+      if (!(name in sourceDeps) && isServerShippedBundle(options.serverModules, name)) {
+        serverOptionalBundles.add(name)
+      }
     }
     for (const [name, rawSpec] of Object.entries(sourceDeps)) {
       if (EXCLUDED_THIRD_PARTY.has(name)) continue
@@ -887,11 +906,14 @@ export async function migrateDesktopShellProfile(
       }
     }
 
-    const thirdPartyNames = new Set<string>([...deltaBundles, ...Object.keys(deltaDeps)])
+    const externalPackages = [...new Set([
+      ...deltaBundles.filter(name => !serverOptionalBundles.has(name)),
+      ...Object.keys(deltaDeps),
+    ])]
     patchAction = migratePatchLayer(sourceDir, targetDir, lines)
     npmrcAction = migrateNpmrc(sourceDir, targetDir)
     migratePnpmWorkspace(sourceDir, targetDir, lines)
-    migrateCompatibility(sourceDir, targetDir, thirdPartyNames, lines)
+    migrateCompatibility(sourceDir, targetDir, new Set(externalPackages), lines)
 
     if (!targetExisted) {
       for (const markerName of FRESH_ONLY_MARKERS) {
@@ -934,7 +956,10 @@ export async function migrateDesktopShellProfile(
   const targetManifestPath = join(targetDir, 'package.json')
   writeAtomic(targetManifestPath, `${JSON.stringify(targetManifest, undefined, 2)}\n`)
 
-  const candidates = [...new Set([...deltaBundles, ...Object.keys(deltaDeps)])]
+  const candidates = [...new Set([
+    ...deltaBundles.filter(name => !serverOptionalBundles.has(name)),
+    ...Object.keys(deltaDeps),
+  ])]
   const webModulesDir = join(profileDirectory(options.home, WEB_PROFILE), 'node_modules')
   const webLinked = new Map<string, string>()
   const webLinkedSpecsToRestore = new Map<string, string>()

@@ -393,4 +393,114 @@ describe('migrateDesktopShellProfile', () => {
     expect(existsSync(join(targetDir, 'package.json'))).toBe(false)
     expect(existsSync(join(targetDir, DESKTOP_SHELL_MIGRATION_MARKER))).toBe(false)
   }, 10_000)
+
+  it('preserves server-shipped optional official bundles without invoking pnpm or copying from desktop-shell', async () => {
+    const optionalBundles = [
+      '@deepseek-ai/dsh-experimental-voice-input-bundle',
+      '@deepseek-ai/dsh-experimental-tool-worktree',
+      '@deepseek-ai/dsh-experimental-cot-translation-bundle',
+      '@deepseek-ai/dsh-experimental-plugin-market-bundle',
+      '@deepseek-ai/dsh-experimental-forge-bundle',
+    ]
+    for (const name of optionalBundles) {
+      writePackage(serverModules, name, { dsh: { bundle: { patch: './cordis.patch.yml' } } })
+    }
+    mkdirSync(sourceDir, { recursive: true })
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      private: true,
+      dsh: {
+        profile: {
+          bundles: [...WEB_TEMPLATE_BUNDLES, '@haoran/dsh-crash-resume', ...optionalBundles],
+          shipped: ['@haoran/dsh-crash-resume', '@haoran/dsh-screenshot'],
+        },
+      },
+    }, undefined, 2))
+
+    const pnpmCalledMarker = join(home, 'pnpm-was-called')
+    const recordingPnpm = {
+      command: process.execPath,
+      prefixArgs: ['-e', `require('node:fs').writeFileSync(${JSON.stringify(pnpmCalledMarker)}, '1')`],
+    }
+
+    const report = await migrateDesktopShellProfile({
+      home,
+      serverModules,
+      availableBuiltins: ['@haoran/dsh-crash-resume', '@haoran/dsh-screenshot'],
+      pnpm: recordingPnpm,
+    })
+
+    expect(report.action).toBe('completed')
+    expect(report.skippedPlugins).toEqual([])
+    expect(report.migratedBundles).toEqual(optionalBundles)
+    expect(existsSync(pnpmCalledMarker)).toBe(false)
+
+    const targetManifest = JSON.parse(readFileSync(join(targetDir, 'package.json'), 'utf8')) as {
+      dsh: { profile: { bundles: string[] } }
+    }
+    for (const name of optionalBundles) {
+      expect(targetManifest.dsh.profile.bundles).toContain(name)
+    }
+    expect(targetManifest.dsh.profile.bundles).not.toContain('@haoran/dsh-screenshot')
+  })
+
+  it('does not treat withheld placeholders or non-bundle packages in serverModules as server-shipped bundles', async () => {
+    writePackage(serverModules, '@deepseek-ai/dsh-non-bundle-pkg', { version: '0.0.0-withheld' })
+    mkdirSync(sourceDir, { recursive: true })
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      private: true,
+      dsh: {
+        profile: {
+          bundles: [...WEB_TEMPLATE_BUNDLES, '@deepseek-ai/dsh-non-bundle-pkg'],
+        },
+      },
+    }, undefined, 2))
+
+    const report = await migrateDesktopShellProfile({ home, serverModules, pnpm: failingPnpm })
+    expect(report.action).toBe('completed')
+    expect(report.migratedBundles).toEqual([])
+    expect(report.skippedPlugins.map(entry => entry.name)).toEqual(['@deepseek-ai/dsh-non-bundle-pkg'])
+
+    const targetManifest = JSON.parse(readFileSync(join(targetDir, 'package.json'), 'utf8')) as {
+      dsh: { profile: { bundles: string[] } }
+    }
+    expect(targetManifest.dsh.profile.bundles).not.toContain('@deepseek-ai/dsh-non-bundle-pkg')
+  })
+
+  it('preserves server-shipped optional bundle and third-party plugin while dropping only missing broken plugin', async () => {
+    const forge = '@deepseek-ai/dsh-experimental-forge-bundle'
+    writePackage(serverModules, forge, { dsh: { bundle: { patch: './cordis.patch.yml' } } })
+    mkdirSync(join(sourceDir, 'node_modules'), { recursive: true })
+    writePackage(join(sourceDir, 'node_modules'), '@inspur/dsh-devloop', { dsh: { bundle: {} } })
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      private: true,
+      dependencies: {
+        '@inspur/dsh-devloop': 'file:../inspur-dsh-devloop-0.1.0.tgz',
+        'broken-missing-plugin': 'file:../missing.tgz',
+      },
+      dsh: {
+        profile: {
+          bundles: [...WEB_TEMPLATE_BUNDLES, forge, '@inspur/dsh-devloop', 'broken-missing-plugin'],
+        },
+      },
+    }, undefined, 2))
+
+    const report = await migrateDesktopShellProfile({ home, serverModules, pnpm: failingPnpm })
+    expect(report.action).toBe('completed')
+    expect(report.migratedBundles).toEqual([forge, '@inspur/dsh-devloop'])
+    expect(report.skippedPlugins.map(entry => entry.name)).toEqual(['broken-missing-plugin'])
+
+    const targetManifest = JSON.parse(readFileSync(join(targetDir, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>
+      dsh: { profile: { bundles: string[] } }
+    }
+    expect(targetManifest.dsh.profile.bundles).toContain(forge)
+    expect(targetManifest.dsh.profile.bundles).toContain('@inspur/dsh-devloop')
+    expect(targetManifest.dsh.profile.bundles).not.toContain('broken-missing-plugin')
+    expect(targetManifest.dependencies[forge]).toBeUndefined()
+    expect(targetManifest.dependencies['broken-missing-plugin']).toBeUndefined()
+    expect(existsSync(join(targetDir, 'node_modules', '@inspur/dsh-devloop', 'package.json'))).toBe(true)
+  })
 })
