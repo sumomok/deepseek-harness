@@ -106,7 +106,7 @@ describe('todos projection provider', () => {
       id: brandString<SessionId>('todo-projection-reopened'),
       seed: session.snapshotEvents(),
     })
-    expect(bench.ctx.sessionProjections.snapshot(reopened).values.todos).toEqual(list)
+    expect(bench.ctx.sessionProjections.getProjections(reopened, ['todos'])?.values.todos).toEqual(list)
   })
 
   it('replaces the whole list after a later write in a new turn', async () => {
