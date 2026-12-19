@@ -1,13 +1,12 @@
 /**
- * Create the `desktop-shell` profile and put the bundle packages the installer
+ * Create the `desktop` profile and put the bundle packages the installer
  * ships beside the server closure into it, before the embedded server reads it.
  *
- * The shell boots a profile of its own rather than the `web` profile every
- * `dsh web` shares, so nothing it writes into `$DSH_HOME` can only be satisfied
- * from inside the installed application. That makes creating the directory a
- * precondition of the boot rather than an improvement on it: `desktop-shell` is
- * not in `PROFILE_TEMPLATES`, so `loadProfile` answers a home this has not run
- * against with `profile "desktop-shell" does not exist`.
+ * The shell boots the shared `desktop` profile rather than the `web` profile
+ * every `dsh web` uses, so nothing it writes into `$DSH_HOME` collides with
+ * `dsh web`. When another Electron desktop application shares that directory,
+ * `profile-lock.ts` serializes access and `desktop-shell-migration.ts` carries
+ * over data from an earlier `profiles/desktop-shell` directory once.
  *
  * A profile is otherwise user data — `initProfile` writes it once and never
  * revisits an existing file — and the template names only the two in-box
@@ -26,13 +25,6 @@
  *   `healProfilesModuleFallback` maintains that same directory for the CLI
  *   app's own dependency closure and leaves names outside it alone, so these
  *   links survive every boot.
- *
- * **A home an earlier build seeded at `profiles/desktop` is renamed once**, by
- * {@link adoptLegacyProfile}, before anything else here runs. Upstream reserves
- * `desktop` for its own Electron application — `apps/cli/src/args.ts` refuses
- * `--profile desktop` from every other caller — so this shell's profile moved
- * to a name of its own, and a client that already had one keeps its patch
- * layer, its migration marker, its manifest, and every plugin it had admitted.
  *
  * A run has two levels. Initializing the profile is required, and a failure is
  * reported in {@link SeedReport.failed}: the launch still starts the server,
@@ -138,11 +130,12 @@
  * A name in {@link REQUIRED_WEB_BUNDLES} is the exception: the page shows it
  * locked, and a launch puts it back even when the list names it.
  * Disabling one of a plugin's rows in
- * `$DSH_HOME/profiles/desktop-shell/cordis.patch.yml` still turns off that row
+ * `$DSH_HOME/profiles/desktop/cordis.patch.yml` still turns off that row
  * alone.
  * @module @deepseek-ai/dsh-desktop-shell/profile-seed
  */
 
+import { randomBytes } from 'node:crypto'
 import {
   existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync,
   writeFileSync,
@@ -269,33 +262,14 @@ export const PLACEHOLDER_BUNDLES: readonly string[] = [
 ]
 
 /**
- * The profile the desktop shell boots (`dsh --profile desktop-shell`), which no
- * other dsh installation launches. The CLI's own `web` profile is left
- * untouched, and so is `desktop`: upstream's own Electron application
- * (`apps/desktop`) reserves that name, and `apps/cli/src/args.ts` refuses
- * `--profile desktop` from every other caller, so the two applications can be
- * installed on one machine without writing into each other's profile.
+ * The profile the desktop shell boots (`dsh --profile desktop`), leaving the
+ * CLI's own `web` profile untouched. Access to `profiles/desktop` is
+ * coordinated with `apps/desktop` via `profile-lock.ts`.
  */
-export const DESKTOP_PROFILE = 'desktop-shell'
+export const DESKTOP_PROFILE = 'desktop'
 
-/**
- * The profile name this shell booted before upstream reserved `desktop`.
- * {@link adoptLegacyProfile} renames such a directory onto
- * {@link DESKTOP_PROFILE} once, on the first launch of a build that carries
- * this rename.
- */
-const LEGACY_DESKTOP_PROFILE = 'desktop'
-
-/**
- * The manifest `name` this shell wrote into {@link LEGACY_DESKTOP_PROFILE}.
- *
- * It is the whole discriminator between a directory this shell seeded and one
- * upstream's Electron application created at the same path: upstream writes
- * `@deepseek-ai/dsh-desktop-runtime` there (`PROJECT_NAME` in
- * `apps/desktop/src/project-manager.ts`) and reads it back on every launch, so
- * a `desktop` profile carrying any other name is not this shell's to move.
- */
-const LEGACY_PROFILE_MANIFEST_NAME = 'dsh-profile-desktop'
+/** Bundle inserted by upstream Electron Desktop's profile manager. */
+export const DESKTOP_HOST_BUNDLE = '@deepseek-ai/dsh-desktop-host'
 
 /**
  * The profile every `dsh web` shares, and the one the shell itself composed
@@ -342,10 +316,10 @@ export function profilesDirectory(home: string): string {
 }
 
 /** The user patch layer inside a profile directory (`PROFILE_PATCH_FILENAME` in dsh-app-boot). */
-const PROFILE_PATCH_FILENAME = 'cordis.patch.yml'
+export const PROFILE_PATCH_FILENAME = 'cordis.patch.yml'
 
 /** The pnpm settings file inside a profile directory. */
-const PROFILE_WORKSPACE_FILENAME = 'pnpm-workspace.yaml'
+export const PROFILE_WORKSPACE_FILENAME = 'pnpm-workspace.yaml'
 
 /** What one seeding run was asked to do. */
 export interface SeedSpec {
@@ -398,13 +372,6 @@ export interface SeedReport {
   shadowed: string[]
   /** True when the run created the profile manifest rather than editing one. */
   created: boolean
-  /**
-   * The profile whose directory this run renamed into {@link DESKTOP_PROFILE}'s
-   * place, when it renamed one. Set at most once per home: every launch after
-   * it finds the manifest already there and leaves whatever still stands at the
-   * old name alone.
-   */
-  renamedFrom?: string
   /**
    * Why the profile directory could not be initialized, when it could not be.
    * The one failure a launch cannot absorb: the server refuses to boot a
@@ -532,7 +499,7 @@ function templateManifest(bundles: readonly string[], shipped: readonly string[]
  * @param available - the built-ins the shipped closure carries, in bundle order.
  * @returns the names to record.
  */
-function shippedPlugins(available: readonly string[]): string[] {
+export function shippedPlugins(available: readonly string[]): string[] {
   return available.filter(name => name !== DESKTOP_COMPOSITION_BUNDLE)
 }
 
@@ -549,10 +516,10 @@ function recordedShipped(manifest: ProfileManifest): string[] | undefined {
 }
 
 /** The shipped template's own bundle list (`PROFILE_TEMPLATES.web` in dsh-app-boot). */
-const WEB_TEMPLATE_BUNDLES: readonly string[] = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
+export const WEB_TEMPLATE_BUNDLES: readonly string[] = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
 
 /** The empty user patch layer (`PROFILE_PATCH_TEMPLATE` in dsh-app-boot). */
-const PROFILE_PATCH_TEMPLATE = `# Your patch layer for this dsh profile, applied after every bundle layer:
+export const PROFILE_PATCH_TEMPLATE = `# Your patch layer for this dsh profile, applied after every bundle layer:
 # a top-level YAML array of loader patch entries (id-targeted config
 # overrides, disables, and insert lists; \`!!js\` expressions allowed).
 []
@@ -564,28 +531,45 @@ const PROFILE_PATCH_TEMPLATE = `# Your patch layer for this dsh profile, applied
  * healed flat fallback, so a plugin the user adds later shares the
  * installation's one cordis instead of resolving a copy of its own.
  */
-const PROFILE_PNPM_WORKSPACE = `packages:
+export const PROFILE_PNPM_WORKSPACE = `packages:
   - .
 
 nodeLinker: hoisted
 autoInstallPeers: false
 `
 
+/** Transient Windows rename error codes retried by {@link writeAtomic}. */
+const WINDOWS_RENAME_RETRY_CODES = new Set(['EACCES', 'EBUSY', 'EPERM'])
+const WINDOWS_RENAME_MAX_ATTEMPTS = 5
+const SLEEP_CELL = new Int32Array(new SharedArrayBuffer(4))
+
 /**
- * Replace a file's contents in one step: write a sibling temporary file, then
- * rename it over the target. A launch interrupted mid-write then leaves the
- * previous contents intact rather than a truncated file the server cannot
- * parse.
+ * Replace a file's contents in one step: write a random-suffix sibling with
+ * exclusive create, then rename it over the target. A launch interrupted
+ * mid-write leaves the previous contents intact rather than a truncated file.
+ * On Windows, transient `EACCES`/`EBUSY`/`EPERM` rename failures are retried
+ * for up to 5 attempts with short synchronous backoff.
  * @param path - the file to replace.
  * @param content - its new contents; bytes rather than text for a file copied verbatim.
  * @param mode - the permission bits the new file is created with; the process
  * umask applies when omitted. The rename carries them onto `path`.
  */
 export function writeAtomic(path: string, content: string | Uint8Array, mode?: number): void {
-  const temporary = `${path}.${String(process.pid)}.tmp`
-  writeFileSync(temporary, content, mode === undefined ? undefined : { mode })
+  const temporary = `${path}.${String(process.pid)}.${randomBytes(6).toString('hex')}.tmp`
+  writeFileSync(temporary, content, mode === undefined ? { flag: 'wx' } : { mode, flag: 'wx' })
   try {
-    renameSync(temporary, path)
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        renameSync(temporary, path)
+        return
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code ?? ''
+        if (process.platform !== 'win32' || !WINDOWS_RENAME_RETRY_CODES.has(code) || attempt >= WINDOWS_RENAME_MAX_ATTEMPTS) {
+          throw error
+        }
+        Atomics.wait(SLEEP_CELL, 0, 0, Math.min(20 * (2 ** (attempt - 1)), 200))
+      }
+    }
   } catch (error) {
     rmSync(temporary, { force: true })
     throw error
@@ -670,11 +654,9 @@ export function removeLink(link: string): void {
  * Make the desktop profile exist and mount the shipped built-in plugins in it.
  *
  * Runs before the server starts, so the profile the server reads already exists
- * and already names them. {@link adoptLegacyProfile} runs first, so a home an
- * earlier build seeded under the old profile name is carried over rather than
- * seeded a second time from nothing.
+ * and already names them.
  * @param spec - the Harness home, the shipped closure, and the names to seed.
- * @returns what was renamed, created, seeded, linked, and skipped.
+ * @returns what was created, seeded, linked, and skipped.
  */
 export function seedBuiltinBundles(spec: SeedSpec): SeedReport {
   const report: SeedReport = {
@@ -690,7 +672,6 @@ export function seedBuiltinBundles(spec: SeedSpec): SeedReport {
   }
 
   const profileDir = profileDirectory(spec.home, DESKTOP_PROFILE)
-  adoptLegacyProfile(spec.home, profileDir, report)
   const manifestPath = join(profileDir, 'package.json')
   try {
     report.created = initDesktopProfile(profileDir, [...WEB_TEMPLATE_BUNDLES, ...available], shippedPlugins(available))
@@ -701,7 +682,7 @@ export function seedBuiltinBundles(spec: SeedSpec): SeedReport {
   if (report.created) report.seeded.push(...available)
   else {
     try {
-      seedExistingManifest(manifestPath, available, report)
+      seedExistingManifest(manifestPath, spec.serverModules, available, report)
     } catch (error) {
       report.skipped.push(`${manifestPath}: ${String(error)}`)
       return report
@@ -723,84 +704,6 @@ export function seedBuiltinBundles(spec: SeedSpec): SeedReport {
   pruneWithdrawnBundles(spec, profileDir, report)
   deselectPlaceholderBundles(profileDir, report)
   return report
-}
-
-/**
- * Rename the profile an earlier build of this shell seeded at
- * `$DSH_HOME/profiles/desktop` into {@link DESKTOP_PROFILE}'s place, so an
- * installed client keeps its manifest, its patch layer, its migration marker,
- * and every plugin it had admitted.
- *
- * The rename runs only where {@link DESKTOP_PROFILE} has no manifest yet — the
- * same predicate {@link initDesktopProfile} answers `created` with, so the two
- * cannot come to disagree about whether a profile is already there — and only
- * where the old directory's manifest carries
- * {@link LEGACY_PROFILE_MANIFEST_NAME}. A `desktop` profile upstream's own
- * Electron application created is left exactly as it is.
- *
- * Every link inside the directory survives the move: {@link ensureLink} writes
- * an absolute target, so a migrated plugin's link still resolves into
- * `$DSH_HOME/profiles/web/node_modules` from the new path, and the built-ins'
- * links live in `$DSH_HOME/profiles/node_modules`, which is not moved at all.
- *
- * Where the manifest is already in place, the one thing left to check is its
- * `name`: a run whose rename succeeded and whose rewrite did not leaves
- * {@link LEGACY_PROFILE_MANIFEST_NAME} on a `desktop-shell` directory, and
- * nothing else on the machine reports that afterwards. Finding that name here
- * completes the rewrite, and finding any other name — the one this shell
- * writes, or one the user chose — returns without a write, so repeated launches
- * settle after the first.
- *
- * A rename that fails leaves the old directory untouched and is recorded in
- * {@link SeedReport.skipped}; the seeding below then writes a fresh profile,
- * because a launchable application without the user's migrated plugins is the
- * outcome to prefer over one that will not start.
- * @param home - the Harness home for this launch.
- * @param profileDir - where {@link DESKTOP_PROFILE} lives under that home.
- * @param report - the run's report, extended with the rename or the reason there was none.
- */
-function adoptLegacyProfile(home: string, profileDir: string, report: SeedReport): void {
-  const manifestPath = join(profileDir, 'package.json')
-  if (existsSync(manifestPath)) {
-    const adopted = tryReadManifest(manifestPath)
-    if (adopted !== undefined && adopted['name'] === LEGACY_PROFILE_MANIFEST_NAME) {
-      renameProfileManifest(manifestPath, adopted, report)
-    }
-    return
-  }
-  const legacyDir = profileDirectory(home, LEGACY_DESKTOP_PROFILE)
-  const manifest = tryReadManifest(join(legacyDir, 'package.json'))
-  if (manifest === undefined || manifest['name'] !== LEGACY_PROFILE_MANIFEST_NAME) return
-  try {
-    mkdirSync(dirname(profileDir), { recursive: true })
-    renameSync(legacyDir, profileDir)
-  } catch (error) {
-    report.skipped.push(`${legacyDir}: could not be renamed to ${DESKTOP_PROFILE} (${String(error)})`)
-    return
-  }
-  report.renamedFrom = LEGACY_DESKTOP_PROFILE
-  renameProfileManifest(manifestPath, manifest, report)
-}
-
-/**
- * Write `dsh-profile-desktop-shell` as a migrated profile manifest's `name`,
- * keeping every other field the manifest holds.
- *
- * This is the one place this module replaces a file it did not write itself:
- * the name states which directory the manifest belongs to, and pnpm reads it
- * for every `dsh plugin --profile desktop-shell` command run there. A failed
- * write is recorded in {@link SeedReport.skipped} and stops nothing — the
- * profile is launchable under either name, and the next launch tries again.
- * @param manifestPath - the manifest inside {@link DESKTOP_PROFILE}'s directory.
- * @param manifest - the manifest as read, carrying {@link LEGACY_PROFILE_MANIFEST_NAME}.
- * @param report - the run's report, extended when the write fails.
- */
-function renameProfileManifest(manifestPath: string, manifest: ProfileManifest, report: SeedReport): void {
-  try {
-    writeAtomic(manifestPath, `${JSON.stringify({ ...manifest, name: `dsh-profile-${DESKTOP_PROFILE}` }, undefined, 2)}\n`)
-  } catch (error) {
-    report.skipped.push(`${manifestPath}: name still reads ${LEGACY_PROFILE_MANIFEST_NAME} (${String(error)})`)
-  }
 }
 
 /**
@@ -2239,7 +2142,9 @@ function reportShadowing(spec: SeedSpec, profileDir: string, name: string, repor
  * follow that layer, and the layer's rows for the ids it inserts would match
  * nothing.
  */
-function seedExistingManifest(manifestPath: string, available: readonly string[], report: SeedReport): void {
+function seedExistingManifest(
+  manifestPath: string, serverModules: string, available: readonly string[], report: SeedReport,
+): void {
   let manifest: ProfileManifest
   try {
     manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as ProfileManifest
@@ -2252,21 +2157,25 @@ function seedExistingManifest(manifestPath: string, available: readonly string[]
     report.skipped.push(`${manifestPath}: declares no dsh.profile.bundles list; not rewriting a hand-composed profile`)
     return
   }
+  const stripDesktopHost = bundles.includes(DESKTOP_HOST_BUNDLE)
+    && !existsSync(join(serverModules, DESKTOP_HOST_BUNDLE, 'package.json'))
+  const baseBundles = stripDesktopHost ? bundles.filter(name => name !== DESKTOP_HOST_BUNDLE) : bundles
   const recorded = recordedShipped(manifest)
   const keptOff = shippedPlugins(available)
-    .filter(name => !bundles.includes(name) && recorded?.includes(name) === true && !REQUIRED_WEB_BUNDLES.includes(name))
-  const placed = placeBuiltins(bundles, available.filter(name => !keptOff.includes(name)))
+    .filter(name => !baseBundles.includes(name) && recorded?.includes(name) === true && !REQUIRED_WEB_BUNDLES.includes(name))
+  const placed = placeBuiltins(baseBundles, available.filter(name => !keptOff.includes(name)))
   const shipped = shippedPlugins(available)
   report.keptOff.push(...keptOff)
   const sameList = (left: readonly string[], right: readonly string[] | undefined): boolean =>
     right !== undefined && left.length === right.length && left.every((name, index) => name === right[index])
-  if (sameList(placed.bundles, bundles) && sameList(shipped, recorded)) return
+  if (!stripDesktopHost && sameList(placed.bundles, bundles) && sameList(shipped, recorded)) return
   const updated: ProfileManifest = {
     ...manifest,
     dsh: { ...manifest.dsh, profile: { ...manifest.dsh?.profile, bundles: placed.bundles, shipped } },
   }
   writeAtomic(manifestPath, `${JSON.stringify(updated, undefined, 2)}\n`)
-  report.seeded.push(...available.filter(name => !bundles.includes(name) && !keptOff.includes(name)))
+  report.seeded.push(...available.filter(name => !baseBundles.includes(name) && !keptOff.includes(name)))
+  if (stripDesktopHost) report.pruned.push(DESKTOP_HOST_BUNDLE)
   if (placed.after !== undefined) report.reordered = placed.after
 }
 
@@ -2308,7 +2217,6 @@ function placeBuiltins(bundles: readonly string[], available: readonly string[])
  */
 export function describeSeed(report: SeedReport): string | undefined {
   const parts: string[] = []
-  if (report.renamedFrom !== undefined) parts.push(`renamed the ${report.renamedFrom} profile into place`)
   if (report.failed !== undefined) parts.push(`could not initialize the profile: ${report.failed}`)
   if (report.seeded.length > 0) {
     parts.push(`${report.created ? 'created with' : 'seeded'} built-in bundles ${report.seeded.join(', ')}`)

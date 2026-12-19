@@ -76,7 +76,7 @@
 import { chmodSync, existsSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { Document, isMap, isSeq, parseDocument, YAMLMap } from 'yaml'
-import { MIGRATION_MARKER_FILENAME, readMigrationMarker, writeAtomic } from './profile-seed.ts'
+import { MIGRATION_MARKER_FILENAME, profileDirectory, readMigrationMarker, writeAtomic } from './profile-seed.ts'
 
 /** The migration's record inside the desktop profile directory; distinct from the sync's `web-migration.json`. */
 export const SETTINGS_MIGRATION_MARKER = 'settings-migration.json'
@@ -368,11 +368,17 @@ function runMigration(home: string, profileDir: string, report: SettingsMigratio
       ? `${SETTINGS_FILENAME}${BACKUP_SUFFIX} is here without ${SETTINGS_FILENAME} or ${SETTINGS_FILENAME}${IMPORTED_SUFFIX}, so the last run stopped before it finished; writing the migrated copy from ${SETTINGS_FILENAME}${BACKUP_SUFFIX}`
       : `the last run stopped before it finished; writing the migrated copy from ${SETTINGS_FILENAME}${BACKUP_SUFFIX}`)
   } else if (!inPlace && existsSync(importedPath) && (read.kind === 'absent' || pending)) {
-    // S5: the only original is the file another profile's import renamed.
-    hasSettings = true
-    writeAtomic(backupPath, readFileSync(importedPath), PRIVATE_FILE_MODE)
-    marker.restoredImported = true
-    report.lines.push(`copied ${SETTINGS_FILENAME}${IMPORTED_SUFFIX} to ${SETTINGS_FILENAME}${BACKUP_SUFFIX} for this profile's import`)
+    const legacyMarker = readMarker(join(profileDirectory(home, 'desktop-shell'), SETTINGS_MIGRATION_MARKER))
+    if (legacyMarker.kind === 'marker' && legacyMarker.marker.state === 'done') {
+      // The pre-migration desktop-shell profile already imported settings.yaml; do not replay it.
+      report.lines.push(`left ${SETTINGS_FILENAME}${IMPORTED_SUFFIX} alone because profiles/desktop-shell/${SETTINGS_MIGRATION_MARKER} reads done`)
+    } else {
+      // S5: the only original is the file another profile's import renamed.
+      hasSettings = true
+      writeAtomic(backupPath, readFileSync(importedPath), PRIVATE_FILE_MODE)
+      marker.restoredImported = true
+      report.lines.push(`copied ${SETTINGS_FILENAME}${IMPORTED_SUFFIX} to ${SETTINGS_FILENAME}${BACKUP_SUFFIX} for this profile's import`)
+    }
   }
   if (previous?.restoredImported === true) marker.restoredImported = true
 

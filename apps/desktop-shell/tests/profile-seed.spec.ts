@@ -8,7 +8,7 @@
  */
 
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -224,7 +224,7 @@ describe('seedBuiltinBundles on a home with no profile', () => {
     expect(report.seeded).toEqual([...BUILTIN_WEB_BUNDLES])
     expect(report.skipped).toEqual([])
     expect(bundlesNow()).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...BUILTIN_WEB_BUNDLES])
-    expect(readProfile()).toMatchObject({ name: 'dsh-profile-desktop-shell', private: true, dependencies: {} })
+    expect(readProfile()).toMatchObject({ name: 'dsh-profile-desktop', private: true, dependencies: {} })
   })
 
   it('links each built-in into the shared flat fallback the Loader walks to', () => {
@@ -268,7 +268,7 @@ describe('seedBuiltinBundles on a home with no profile', () => {
 describe('seedBuiltinBundles on an initialized profile', () => {
   it('appends only the missing names, after everything already listed', () => {
     writeProfile(JSON.stringify({
-      name: 'dsh-profile-desktop-shell',
+      name: 'dsh-profile-desktop',
       private: true,
       dependencies: { '@sumomok/dsh-balance': '0.4.0' },
       dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@sumomok/dsh-balance'] } },
@@ -286,7 +286,7 @@ describe('seedBuiltinBundles on an initialized profile', () => {
     // written there since.
     const shippedThen = ['@haoran/dsh-screenshot', '@haoran/dsh-llm-permission-gateway', '@sumomok/dsh-balance']
     writeProfile(JSON.stringify({
-      name: 'dsh-profile-desktop-shell',
+      name: 'dsh-profile-desktop',
       private: true,
       dependencies: {},
       dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...shippedThen] } },
@@ -328,7 +328,7 @@ describe('seedBuiltinBundles on an initialized profile', () => {
     const gateway = '@haoran/dsh-llm-permission-gateway'
     const others = BUILTIN_WEB_BUNDLES.filter(name => name !== DESKTOP_COMPOSITION_BUNDLE && name !== gateway)
     writeProfile(JSON.stringify({
-      name: 'dsh-profile-desktop-shell',
+      name: 'dsh-profile-desktop',
       private: true,
       dependencies: {},
       dsh: { profile: { bundles: [...webTemplate, ...others, DESKTOP_COMPOSITION_BUNDLE, gateway, userPlugin] } },
@@ -345,7 +345,7 @@ describe('seedBuiltinBundles on an initialized profile', () => {
   it('adds a missing composition layer after the last built-in plugin', () => {
     const plugins = BUILTIN_WEB_BUNDLES.filter(name => name !== DESKTOP_COMPOSITION_BUNDLE)
     writeProfile(JSON.stringify({
-      name: 'dsh-profile-desktop-shell',
+      name: 'dsh-profile-desktop',
       private: true,
       dependencies: {},
       dsh: { profile: { bundles: [...webTemplate, ...plugins] } },
@@ -357,7 +357,7 @@ describe('seedBuiltinBundles on an initialized profile', () => {
 
   it('carries dependencies and unknown fields through untouched', () => {
     writeProfile(JSON.stringify({
-      name: 'dsh-profile-desktop-shell',
+      name: 'dsh-profile-desktop',
       private: true,
       dependencies: { '@haoran/gateway': 'file:../gateway.tgz' },
       packageManager: 'pnpm@11.7.0',
@@ -543,7 +543,7 @@ describe('seedBuiltinBundles on a profile it must not rewrite', () => {
   })
 
   it('leaves a manifest that declares no bundle list alone', () => {
-    const path = writeProfile(JSON.stringify({ name: 'dsh-profile-desktop-shell', dependencies: {} }, undefined, 2))
+    const path = writeProfile(JSON.stringify({ name: 'dsh-profile-desktop', dependencies: {} }, undefined, 2))
     const before = readFileSync(path, 'utf8')
     const report = seedBuiltinBundles({ home, serverModules })
     expect(readFileSync(path, 'utf8')).toBe(before)
@@ -613,7 +613,7 @@ describe.each(WITHDRAWN_WEB_BUNDLES)('seedBuiltinBundles on the withdrawn built-
   /** The profile an earlier build left: the withdrawn name listed, and its link into that build's closure. */
   function profileFromTheBuildThatShippedIt(target: string): void {
     writeProfile(JSON.stringify({
-      name: 'dsh-profile-desktop-shell',
+      name: 'dsh-profile-desktop',
       private: true,
       dependencies: {},
       dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', ...BUILTIN_WEB_BUNDLES, gone] } },
@@ -705,7 +705,7 @@ describe.each(WITHDRAWN_WEB_BUNDLES)('seedBuiltinBundles on the withdrawn built-
   })
 
   it('leaves a hand-composed manifest that lists no bundles alone', () => {
-    const path = writeProfile(JSON.stringify({ name: 'dsh-profile-desktop-shell', dependencies: {} }, undefined, 2))
+    const path = writeProfile(JSON.stringify({ name: 'dsh-profile-desktop', dependencies: {} }, undefined, 2))
     const before = readFileSync(path, 'utf8')
     const report = seedBuiltinBundles({ home, serverModules })
     expect(report.pruned).toEqual([])
@@ -779,7 +779,7 @@ describe('seedBuiltinBundles migrating the web profile', () => {
   it('leaves a name the desktop profile already lists to whoever put it there', () => {
     writeWebProfile([userPlugin])
     writeProfile(JSON.stringify({
-      name: 'dsh-profile-desktop-shell',
+      name: 'dsh-profile-desktop',
       private: true,
       dependencies: {},
       dsh: { profile: { bundles: [...webTemplate, userPlugin] } },
@@ -841,7 +841,7 @@ describe('seedBuiltinBundles migrating the web profile', () => {
   it('leaves a version the desktop profile declares for itself, and records none', () => {
     writeWebProfile([userPlugin])
     writeProfile(JSON.stringify({
-      name: 'dsh-profile-desktop-shell',
+      name: 'dsh-profile-desktop',
       private: true,
       dependencies: { [userPlugin]: 'file:../mine.tgz' },
       dsh: { profile: { bundles: [...webTemplate] } },
@@ -954,7 +954,7 @@ describe('seedBuiltinBundles migrating the web profile', () => {
 
   it('migrates nothing into a hand-composed manifest that lists no bundles', () => {
     writeWebProfile([userPlugin])
-    const path = writeProfile(JSON.stringify({ name: 'dsh-profile-desktop-shell', dependencies: {} }, undefined, 2))
+    const path = writeProfile(JSON.stringify({ name: 'dsh-profile-desktop', dependencies: {} }, undefined, 2))
     const before = readFileSync(path, 'utf8')
     const report = seedBuiltinBundles({ home, serverModules })
     expect(report.migrated).toEqual([])
@@ -1021,7 +1021,7 @@ describe('seedBuiltinBundles on a migration that stopped resolving', () => {
     // the value, is what says this shell did not write it.
     writeWebProfile([userPlugin])
     writeProfile(JSON.stringify({
-      name: 'dsh-profile-desktop-shell', private: true, dependencies: { [userPlugin]: '^1.2.3' },
+      name: 'dsh-profile-desktop', private: true, dependencies: { [userPlugin]: '^1.2.3' },
       dsh: { profile: { bundles: [...webTemplate] } },
     }, undefined, 2))
     expect(seedBuiltinBundles({ home, serverModules }).migrated).toEqual([userPlugin])
@@ -1234,7 +1234,7 @@ describe('seedBuiltinBundles on a migration that stopped resolving', () => {
     writeWebProfile([broken], { install: [] })
     installIntoWeb(broken, { dsh: { bundle: { patch: './cordis.patch.yml' } }, main: 'lib/index.js' }, false)
     writeProfile(JSON.stringify({
-      name: 'dsh-profile-desktop-shell', private: true, dependencies: { [broken]: '^1.0.0' },
+      name: 'dsh-profile-desktop', private: true, dependencies: { [broken]: '^1.0.0' },
       dsh: { profile: { bundles: [...webTemplate, ...BUILTIN_WEB_BUNDLES, broken] } },
     }, undefined, 2))
     mkdirSync(join(home, 'profiles', DESKTOP_PROFILE, 'node_modules', '@yuxianglin'), { recursive: true })
@@ -1342,7 +1342,7 @@ describe('seedBuiltinBundles on a dependencies entry an earlier drop left behind
     writeWebProfile([userPlugin], { install: [] })
     declareInWeb(userPlugin, linked)
     writeProfile(JSON.stringify({
-      name: 'dsh-profile-desktop-shell', private: true, dependencies: { [userPlugin]: linked },
+      name: 'dsh-profile-desktop', private: true, dependencies: { [userPlugin]: linked },
       dsh: { profile: { bundles: [...webTemplate, ...BUILTIN_WEB_BUNDLES], shipped: shippedNames } },
     }, undefined, 2))
     writeFileSync(markerPath(), JSON.stringify({ from: WEB_PROFILE, migrated: [], defective: [], removed: [], permissionPatch: 'absent' }))
@@ -2040,7 +2040,7 @@ describe('quarantineLoadFailureFromOutput', () => {
     const profileDir = join(home, 'profiles', DESKTOP_PROFILE)
     mkdirSync(profileDir, { recursive: true })
     writeFileSync(join(profileDir, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-desktop-shell', private: true, dependencies: {},
+      name: 'dsh-profile-desktop', private: true, dependencies: {},
       dsh: { profile: { bundles: [...webTemplate, blamed, other] } },
     }, undefined, 2))
     for (const [name, id] of [[blamed, 'bridge-browser'], [other, 'toolbox']] as const) {
@@ -2076,7 +2076,7 @@ describe('quarantineLoadFailureFromOutput', () => {
 
   it('reads the package out of a file: URL the audit block names', () => {
     const { markerPath } = stage()
-    const url = `file:///Users/field/.dsh/profiles/desktop-shell/node_modules/${blamed}/lib/index.js`
+    const url = `file:///Users/field/.dsh/profiles/desktop/node_modules/${blamed}/lib/index.js`
     expect(quarantineLoadFailureFromOutput(home, auditBlock(url))?.name).toBe(blamed)
     expect(readMigrationMarker(markerPath)?.migrated).toEqual([other])
   })
@@ -2223,19 +2223,19 @@ describe('describeSeed', () => {
       ...nothingHappened(), seeded: ['@sumomok/dsh-balance'], linked: ['@sumomok/dsh-balance'], created: true,
     })
     expect(line).toBe(
-      '[desktop] profile desktop-shell: created with built-in bundles @sumomok/dsh-balance; linked @sumomok/dsh-balance\n',
+      '[desktop] profile desktop: created with built-in bundles @sumomok/dsh-balance; linked @sumomok/dsh-balance\n',
     )
   })
 
   it('carries every skip reason', () => {
     const line = describeSeed({ ...nothingHappened(), skipped: ['a: why', 'b: why'] })
-    expect(line).toBe('[desktop] profile desktop-shell: skipped a: why; skipped b: why\n')
+    expect(line).toBe('[desktop] profile desktop: skipped a: why; skipped b: why\n')
   })
 
   it('names what it migrated and what it copied out of the web profile', () => {
     const line = describeSeed({ ...nothingHappened(), migrated: ['dsh-hello-world', '@x/b'], copied: ['cordis.patch.yml'] })
     expect(line).toBe(
-      '[desktop] profile desktop-shell: migrated dsh-hello-world, @x/b from the web profile; '
+      '[desktop] profile desktop: migrated dsh-hello-world, @x/b from the web profile; '
       + 'copied cordis.patch.yml from the web profile\n',
     )
   })
@@ -2244,7 +2244,7 @@ describe('describeSeed', () => {
     const line = describeSeed({ ...nothingHappened(), dropped: [
       'dsh-hello-world: no longer resolves in the web profile',
     ] })
-    expect(line).toBe('[desktop] profile desktop-shell: dropped migrated dsh-hello-world: no longer resolves in the web profile\n')
+    expect(line).toBe('[desktop] profile desktop: dropped migrated dsh-hello-world: no longer resolves in the web profile\n')
   })
 
   it('gives each name it disabled as defective its own reason', () => {
@@ -2252,7 +2252,7 @@ describe('describeSeed', () => {
       '@x/b: the installed package declares no dsh.bundle, which the server refuses as a bundle layer',
     ] })
     expect(line).toBe(
-      '[desktop] profile desktop-shell: disabled migrated @x/b: the installed package declares no dsh.bundle, '
+      '[desktop] profile desktop: disabled migrated @x/b: the installed package declares no dsh.bundle, '
       + 'which the server refuses as a bundle layer\n',
     )
   })
@@ -2262,19 +2262,19 @@ describe('describeSeed', () => {
       'dsh-hello-world: no longer linked in the desktop profile; still installed in the web profile, so it will not return on its own',
     ] })
     expect(line).toBe(
-      '[desktop] profile desktop-shell: removed dsh-hello-world: no longer linked in the desktop profile; '
+      '[desktop] profile desktop: removed dsh-hello-world: no longer linked in the desktop profile; '
       + 'still installed in the web profile, so it will not return on its own\n',
     )
   })
 
   it('names the placeholder bundles it dropped', () => {
     const line = describeSeed({ ...nothingHappened(), deselected: ['@deepseek-ai/dsh-experimental-auto-review'] })
-    expect(line).toBe('[desktop] profile desktop-shell: dropped withheld @deepseek-ai/dsh-experimental-auto-review\n')
+    expect(line).toBe('[desktop] profile desktop: dropped withheld @deepseek-ai/dsh-experimental-auto-review\n')
   })
 
   it('names a withdrawn built-in it dropped and unlinked', () => {
     const line = describeSeed({ ...nothingHappened(), pruned: ['@x/gone'], unlinked: ['@x/gone'] })
-    expect(line).toBe('[desktop] profile desktop-shell: dropped withdrawn built-in @x/gone; unlinked @x/gone\n')
+    expect(line).toBe('[desktop] profile desktop: dropped withdrawn built-in @x/gone; unlinked @x/gone\n')
   })
 })
 
@@ -2335,133 +2335,52 @@ describe('seedBuiltinBundles version reporting', () => {
   })
 })
 
-describe('seedBuiltinBundles on a home an earlier build seeded under the old profile name', () => {
-  /** Where the profile this shell wrote before upstream reserved `desktop` stood. */
-  const legacyDir = (): string => join(home, 'profiles', 'desktop')
-
-  /**
-   * Stage the profile an rc.31 client has: this shell's own manifest name, the
-   * built-ins that build seeded, one plugin migrated out of the `web` profile
-   * with its link, an edited patch layer, and the migration record.
-   * @param manifestName - the `name` field to write, for the case where the
-   * directory is upstream's rather than this shell's.
-   */
-  function legacyProfile(manifestName = 'dsh-profile-desktop'): void {
-    const dir = legacyDir()
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'package.json'), `${JSON.stringify({
-      name: manifestName,
+describe('seedBuiltinBundles shared desktop profile compatibility', () => {
+  it('preserves an existing @deepseek-ai/dsh-desktop-runtime manifest name', () => {
+    writeProfile(JSON.stringify({
+      name: '@deepseek-ai/dsh-desktop-runtime',
       private: true,
-      dependencies: { [userPlugin]: '^1.2.3' },
-      dsh: { profile: { bundles: [...webTemplate, ...BUILTIN_WEB_BUNDLES, userPlugin], patchReload: 'live' } },
-    }, undefined, 2)}\n`)
-    writeFileSync(join(dir, PROFILE_PATCH_FILENAME), '- id: at-file\n  disabled: true\n')
-    writeFileSync(join(dir, 'pnpm-workspace.yaml'), 'packages:\n  - .\n\nnodeLinker: hoisted\n')
-    writeFileSync(join(dir, MIGRATION_MARKER_FILENAME), `${JSON.stringify({
-      from: 'web', migrated: [userPlugin], defective: [], removed: [],
-    }, undefined, 2)}\n`)
-    ensureLink(join(dir, 'node_modules', userPlugin), webPackage(userPlugin))
-  }
-
-  it('renames it into place with its patch layer, its record, and its migrated plugin', () => {
-    writeWebProfile([userPlugin])
-    legacyProfile()
+      dependencies: { 'third-party-plugin': '1.0.0' },
+      dsh: { profile: { bundles: [...webTemplate, 'third-party-plugin'] } },
+    }, undefined, 2))
     const report = seedBuiltinBundles({ home, serverModules })
-
-    expect(report.renamedFrom).toBe('desktop')
-    expect(existsSync(legacyDir())).toBe(false)
     expect(report.created).toBe(false)
-    // The name is rewritten, and it is the one file a rename replaces.
-    expect(readProfile()).toMatchObject({ name: 'dsh-profile-desktop-shell', private: true })
-    expect(readProfile()['dependencies']).toMatchObject({ [userPlugin]: '^1.2.3' })
-    const dir = join(home, 'profiles', DESKTOP_PROFILE)
-    expect(readFileSync(join(dir, PROFILE_PATCH_FILENAME), 'utf8')).toBe('- id: at-file\n  disabled: true\n')
-    expect(migratedNow()).toEqual([userPlugin])
-    expect(readlinkSync(migratedLink(userPlugin))).toBe(webPackage(userPlugin))
-    // The user's own plugin survives beside every built-in this build ships.
-    expect(bundlesNow()).toEqual([...webTemplate, ...BUILTIN_WEB_BUNDLES, userPlugin])
-    expect(unresolvableBundles()).toEqual([])
-    expect(describeSeed(report)).toContain('renamed the desktop profile into place')
+    expect(readProfile()).toMatchObject({
+      name: '@deepseek-ai/dsh-desktop-runtime',
+      dependencies: { 'third-party-plugin': '1.0.0' },
+    })
+    expect(bundlesNow()).toContain('third-party-plugin')
   })
 
-  it('leaves a `desktop` profile upstream\'s own application wrote exactly as it is', () => {
-    writeWebProfile([userPlugin])
-    legacyProfile('@deepseek-ai/dsh-desktop-runtime')
-    const before = readFileSync(join(legacyDir(), 'package.json'), 'utf8')
+  it('strips @deepseek-ai/dsh-desktop-host when absent from serverModules while preserving name and third-party bundles', () => {
+    writeProfile(JSON.stringify({
+      name: '@deepseek-ai/dsh-desktop-runtime',
+      private: true,
+      dependencies: { 'third-party-plugin': '1.0.0' },
+      dsh: { profile: { bundles: [...webTemplate, '@deepseek-ai/dsh-desktop-host', 'third-party-plugin'] } },
+    }, undefined, 2))
     const report = seedBuiltinBundles({ home, serverModules })
-
-    expect(report.renamedFrom).toBeUndefined()
-    expect(readFileSync(join(legacyDir(), 'package.json'), 'utf8')).toBe(before)
-    expect(report.created).toBe(true)
-    expect(readProfile()).toMatchObject({ name: 'dsh-profile-desktop-shell' })
-    expect(existsSync(join(home, 'profiles', DESKTOP_PROFILE, MIGRATION_MARKER_FILENAME))).toBe(true)
-    expect(describeSeed(report)).not.toContain('renamed')
+    expect(report.pruned).toContain('@deepseek-ai/dsh-desktop-host')
+    expect(readProfile()).toMatchObject({
+      name: '@deepseek-ai/dsh-desktop-runtime',
+      dependencies: { 'third-party-plugin': '1.0.0' },
+    })
+    expect(bundlesNow()).not.toContain('@deepseek-ai/dsh-desktop-host')
+    expect(bundlesNow()).toContain('third-party-plugin')
   })
 
-  it('renames once: a second launch leaves whatever stands at the old name alone', () => {
-    writeWebProfile([userPlugin])
-    legacyProfile()
-    expect(seedBuiltinBundles({ home, serverModules }).renamedFrom).toBe('desktop')
-
-    // Something at the old path again — a reinstalled older build, or upstream's
-    // application — is not this run's to move: the profile it boots is there.
-    legacyProfile()
-    const second = seedBuiltinBundles({ home, serverModules })
-    expect(second.renamedFrom).toBeUndefined()
-    expect(existsSync(join(legacyDir(), 'package.json'))).toBe(true)
-    expect(readProfile()).toMatchObject({ name: 'dsh-profile-desktop-shell' })
-  })
-
-  it('finishes the rewrite for a directory that moved before the name did', () => {
-    writeWebProfile([userPlugin])
-    legacyProfile()
-    // What a run that died between the two writes leaves behind: the directory
-    // stands at the new name carrying the old one inside.
-    renameSync(legacyDir(), join(home, 'profiles', DESKTOP_PROFILE))
+  it('keeps @deepseek-ai/dsh-desktop-host when serverModules ships it', () => {
+    const hostDir = join(serverModules, '@deepseek-ai', 'dsh-desktop-host')
+    mkdirSync(hostDir, { recursive: true })
+    writeFileSync(join(hostDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-desktop-host', version: '0.3.0' }))
+    writeProfile(JSON.stringify({
+      name: '@deepseek-ai/dsh-desktop-runtime',
+      private: true,
+      dependencies: {},
+      dsh: { profile: { bundles: [...webTemplate, '@deepseek-ai/dsh-desktop-host'] } },
+    }, undefined, 2))
     const report = seedBuiltinBundles({ home, serverModules })
-
-    expect(report.renamedFrom).toBeUndefined()
-    expect(report.created).toBe(false)
-    expect(report.skipped.some(line => line.includes('name still reads'))).toBe(false)
-    expect(readProfile()).toMatchObject({ name: 'dsh-profile-desktop-shell', private: true })
-    // The rewrite replaces the name and nothing else the half-done run carried over.
-    expect(readProfile()['dependencies']).toMatchObject({ [userPlugin]: '^1.2.3' })
-    expect(migratedNow()).toEqual([userPlugin])
-    expect(bundlesNow()).toEqual([...webTemplate, ...BUILTIN_WEB_BUNDLES, userPlugin])
-
-    // Idempotent: the name it just wrote is not one it rewrites again.
-    const manifest = join(home, 'profiles', DESKTOP_PROFILE, 'package.json')
-    const settled = readFileSync(manifest, 'utf8')
-    seedBuiltinBundles({ home, serverModules })
-    expect(readFileSync(manifest, 'utf8')).toBe(settled)
-  })
-
-  it('seeds a fresh profile and keeps the old one when the rename cannot happen', () => {
-    writeWebProfile([userPlugin])
-    legacyProfile()
-    // A directory already at the new path with something in it: rename(2)
-    // refuses a non-empty target on every platform this ships to.
-    mkdirSync(join(home, 'profiles', DESKTOP_PROFILE, 'node_modules'), { recursive: true })
-    const report = seedBuiltinBundles({ home, serverModules })
-
-    expect(report.renamedFrom).toBeUndefined()
-    expect(report.failed).toBeUndefined()
-    expect(report.skipped.some(line => line.includes(legacyDir()))).toBe(true)
-    expect(describeSeed(report)).toContain(`could not be renamed to ${DESKTOP_PROFILE}`)
-    // The old profile is left whole, and the launch still has a profile to boot.
-    expect(existsSync(join(legacyDir(), MIGRATION_MARKER_FILENAME))).toBe(true)
-    expect(report.created).toBe(true)
-    expect(bundlesNow()).toEqual([...webTemplate, ...BUILTIN_WEB_BUNDLES, userPlugin])
-  })
-
-  it('reports the failure it always reported when the new path is not a directory at all', () => {
-    writeWebProfile([userPlugin])
-    legacyProfile()
-    writeFileSync(join(home, 'profiles', DESKTOP_PROFILE), '')
-    const report = seedBuiltinBundles({ home, serverModules })
-
-    expect(report.renamedFrom).toBeUndefined()
-    expect(report.failed).toContain(join(home, 'profiles', DESKTOP_PROFILE))
-    expect(existsSync(join(legacyDir(), MIGRATION_MARKER_FILENAME))).toBe(true)
+    expect(report.pruned).not.toContain('@deepseek-ai/dsh-desktop-host')
+    expect(bundlesNow()).toContain('@deepseek-ai/dsh-desktop-host')
   })
 })

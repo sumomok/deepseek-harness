@@ -125,6 +125,19 @@ describe('starting a data move', () => {
     expect(lines[0]).toContain(`could not mark ${fresh} with its identity`)
   })
 
+  it('refuses while profiles/desktop/lock is held by another live process or an orphan run.json is active', async () => {
+    const { f, request, probes } = await setup()
+    const profileDir = profileDirectory(f.home, DESKTOP_PROFILE)
+    mkdirSync(join(profileDir, '.plugin-manager'), { recursive: true })
+    writeFileSync(join(profileDir, '.plugin-manager', 'run.json'), '{not-json')
+    expect(await beginDataMove(request, probes)).toMatchObject({ kind: 'refused', refusal: { kind: 'profile-busy' } })
+    rmSync(join(profileDir, '.plugin-manager', 'run.json'))
+    writeFileSync(join(profileDir, 'lock'), `${String(process.ppid)}\n`)
+    expect(await beginDataMove(request, probes)).toMatchObject({ kind: 'refused', refusal: { kind: 'profile-busy' } })
+    expect(existsSync(join(moveDir(request.userData), JOURNAL_FILENAME))).toBe(false)
+    expect(existsSync(join(f.home, LOCK_FILENAME))).toBe(false)
+  })
+
   it('refuses without a readable terminal setting, and writes nothing', async () => {
     const { f, request, probes } = await setup({ kind: 'unknown', detail: 'login shell timed out' })
     expect(await beginDataMove(request, probes)).toEqual({ kind: 'refused', refusal: { kind: 'terminal-unreadable', detail: 'login shell timed out' } })

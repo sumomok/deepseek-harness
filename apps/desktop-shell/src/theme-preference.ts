@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isMap, isSeq, parseDocument } from 'yaml'
+import { LEGACY_SHELL_PROFILE } from './desktop-shell-migration.ts'
 import { DESKTOP_PROFILE, profileDirectory } from './profile-seed.ts'
 
 /** An explicit appearance; `system` and anything unreadable leave the choice to the OS. */
@@ -57,7 +58,9 @@ export function storedLanguagePreference(home: string): StoredLanguage | undefin
  */
 function storedPreference(home: string, id: string): unknown {
   const row = rowPreference(join(profileDirectory(home, DESKTOP_PROFILE), 'cordis.patch.yml'), id)
-  return row.found ? row.preference : legacyPreference(join(home, 'settings.yaml'), id)
+  if (row.found) return row.preference
+  const legacyRow = rowPreference(join(profileDirectory(home, LEGACY_SHELL_PROFILE), 'cordis.patch.yml'), id)
+  return legacyRow.found ? legacyRow.preference : legacyPreference(join(home, 'settings.yaml'), id)
 }
 
 /** The `config.preference` of the last row targeting `id`, and whether there is such a row. */

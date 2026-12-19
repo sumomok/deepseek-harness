@@ -89,15 +89,15 @@ describe('storeSetting', () => {
 
 describe('pinProfileStores', () => {
   it('adds the recorded store with its comment after the settings already there', () => {
-    const dir = profile('desktop-shell', { modules: { layoutVersion: 5, storeDir: STORE, virtualStoreDir: '.pnpm' }, workspace: TEMPLATE })
+    const dir = profile('desktop', { modules: { layoutVersion: 5, storeDir: STORE, virtualStoreDir: '.pnpm' }, workspace: TEMPLATE })
     expect(run()).toEqual({
-      changed: [`desktop-shell: storeDir /Users/me/Library/pnpm/store (node_modules was linked from ${STORE})`], skipped: [],
+      changed: [`desktop: storeDir /Users/me/Library/pnpm/store (node_modules was linked from ${STORE})`], skipped: [],
     })
     expect(workspace(dir)).toBe(`${TEMPLATE}${PIN_LINE}`)
   })
 
   it('pins every profile with a recorded store, and repeating the run changes nothing', () => {
-    const desktop = profile('desktop-shell', { modules: { storeDir: STORE }, workspace: TEMPLATE })
+    const desktop = profile('desktop', { modules: { storeDir: STORE }, workspace: TEMPLATE })
     const web = profile('web', { modules: { storeDir: '/Volumes/Ext/.pnpm-store/v11' }, workspace: TEMPLATE })
     expect(run().changed).toHaveLength(2)
     const pinned = [workspace(desktop), workspace(web)]
@@ -108,20 +108,20 @@ describe('pinProfileStores', () => {
 
   it('writes a Windows store path that reads back unchanged', () => {
     const recorded = 'C:\\Users\\me\\AppData\\Local\\pnpm\\store\\v11'
-    const dir = profile('desktop-shell', { modules: { storeDir: recorded }, workspace: TEMPLATE })
+    const dir = profile('desktop', { modules: { storeDir: recorded }, workspace: TEMPLATE })
     expect(run('win32').changed).toHaveLength(1)
     expect(parse(workspace(dir))).toMatchObject({ storeDir: 'C:\\Users\\me\\AppData\\Local\\pnpm\\store', nodeLinker: 'hoisted' })
   })
 
   it('keeps comments and the build decisions pnpm wrote', () => {
     const text = `# my settings\n${TEMPLATE}allowBuilds:\n  esbuild: true # needed\n  tiny-d: set this to true or false\n`
-    const dir = profile('desktop-shell', { modules: { storeDir: STORE }, workspace: text })
+    const dir = profile('desktop', { modules: { storeDir: STORE }, workspace: text })
     run()
     expect(workspace(dir)).toBe(`${text}${PIN_LINE}`)
   })
 
   it('stays in the settings, comment included, when the plugin manager approves a pending build', async () => {
-    const dir = profile('desktop-shell', {
+    const dir = profile('desktop', {
       modules: { storeDir: STORE }, workspace: `${TEMPLATE}allowBuilds:\n  tiny-d: set this to true or false\n`,
     })
     run()
@@ -136,12 +136,12 @@ describe('pinProfileStores', () => {
   })
 
   it('moves a pin it wrote to the store the record names now', () => {
-    const dir = profile('desktop-shell', { modules: { storeDir: STORE }, workspace: TEMPLATE })
+    const dir = profile('desktop', { modules: { storeDir: STORE }, workspace: TEMPLATE })
     run()
     record(dir, { storeDir: '/Volumes/Ext/.pnpm-store/v11' })
     expect(run()).toEqual({
       changed: [
-        'desktop-shell: storeDir "/Users/me/Library/pnpm/store" changed to /Volumes/Ext/.pnpm-store'
+        'desktop: storeDir "/Users/me/Library/pnpm/store" changed to /Volumes/Ext/.pnpm-store'
         + ' (node_modules was linked from /Volumes/Ext/.pnpm-store/v11)',
       ],
       skipped: [],
@@ -150,11 +150,11 @@ describe('pinProfileStores', () => {
   })
 
   it('removes a pin it wrote once nothing records a store', async () => {
-    const dir = profile('desktop-shell', { modules: { storeDir: STORE }, workspace: TEMPLATE })
+    const dir = profile('desktop', { modules: { storeDir: STORE }, workspace: TEMPLATE })
     run()
     await rm(join(dir, 'node_modules'), { recursive: true })
     expect(run()).toEqual({
-      changed: ['desktop-shell: storeDir "/Users/me/Library/pnpm/store" removed, since nothing installed records a store'], skipped: [],
+      changed: ['desktop: storeDir "/Users/me/Library/pnpm/store" removed, since nothing installed records a store'], skipped: [],
     })
     expect(workspace(dir)).toBe(TEMPLATE)
     record(dir, { layoutVersion: 5 })
@@ -205,12 +205,28 @@ describe('pinProfileStores', () => {
     expect(workspace(list)).toBe('- a\n')
   })
 
+  it('leaves the legacy desktop-shell profile untouched byte for byte', () => {
+    const dir = profile('desktop-shell', {
+      modules: {
+        layoutVersion: 5,
+        storeDir: STORE,
+        virtualStoreDir: '/Volumes/Old/.dsh/profiles/desktop-shell/node_modules/.pnpm',
+      },
+      workspace: TEMPLATE,
+    })
+    const beforeWorkspace = workspace(dir)
+    const beforeModules = modulesText(dir)
+    expect(run('win32')).toEqual({ changed: [], skipped: [] })
+    expect(workspace(dir)).toBe(beforeWorkspace)
+    expect(modulesText(dir)).toBe(beforeModules)
+  })
+
   it('answers an empty report for a home without profiles', () => {
     expect(run()).toEqual({ changed: [], skipped: [] })
   })
 
   posixOnly('keeps the settings file\'s permission bits', () => {
-    const dir = profile('desktop-shell', { modules: { storeDir: STORE }, workspace: TEMPLATE })
+    const dir = profile('desktop', { modules: { storeDir: STORE }, workspace: TEMPLATE })
     chmodSync(join(dir, 'pnpm-workspace.yaml'), 0o600)
     run()
     expect(statSync(join(dir, 'pnpm-workspace.yaml')).mode & 0o777).toBe(0o600)
@@ -244,10 +260,10 @@ describe('a virtual store recorded at another location', () => {
   }
 
   it('becomes the relative .pnpm, written as pnpm writes the record, and a repeated run changes nothing', () => {
-    const dir = profile('desktop-shell', { modules: WINDOWS_RECORD, workspace: TEMPLATE })
+    const dir = profile('desktop', { modules: WINDOWS_RECORD, workspace: TEMPLATE })
     expect(run('win32').changed).toEqual([
-      `desktop-shell: virtualStoreDir ${WINDOWS_RECORD.virtualStoreDir} changed to .pnpm in node_modules/.modules.yaml`,
-      `desktop-shell: storeDir C:\\Users\\me\\AppData\\Local\\pnpm\\store (node_modules was linked from ${WINDOWS_RECORD.storeDir})`,
+      `desktop: virtualStoreDir ${WINDOWS_RECORD.virtualStoreDir} changed to .pnpm in node_modules/.modules.yaml`,
+      `desktop: storeDir C:\\Users\\me\\AppData\\Local\\pnpm\\store (node_modules was linked from ${WINDOWS_RECORD.storeDir})`,
     ])
     expect(modulesText(dir)).toBe(JSON.stringify({ ...WINDOWS_RECORD, virtualStoreDir: '.pnpm' }, undefined, 2))
     const settings = workspace(dir)
@@ -257,14 +273,14 @@ describe('a virtual store recorded at another location', () => {
   })
 
   it('is repaired in a profile that has no settings file', () => {
-    const dir = profile('desktop-shell', { modules: WINDOWS_RECORD })
+    const dir = profile('desktop', { modules: WINDOWS_RECORD })
     expect(run('win32').changed).toHaveLength(1)
     expect(parse(modulesText(dir))).toMatchObject({ virtualStoreDir: '.pnpm' })
     expect(existsSync(join(dir, 'pnpm-workspace.yaml'))).toBe(false)
   })
 
   it('is left alone when it names the profile\'s own node_modules/.pnpm, compared without case on Windows', () => {
-    const dir = profile('desktop-shell', { workspace: TEMPLATE })
+    const dir = profile('desktop', { workspace: TEMPLATE })
     record(dir, { ...WINDOWS_RECORD, virtualStoreDir: win32.join(dir.toUpperCase(), 'node_modules', '.pnpm') })
     const before = modulesText(dir)
     expect(run('win32').changed).toHaveLength(1)
@@ -286,16 +302,16 @@ describe('a virtual store recorded at another location', () => {
   })
 
   it('is left alone, and reported, when the settings name a virtual store', () => {
-    const dir = profile('desktop-shell', { modules: WINDOWS_RECORD, workspace: `${TEMPLATE}virtual-store-dir: D:\\vstore\n` })
+    const dir = profile('desktop', { modules: WINDOWS_RECORD, workspace: `${TEMPLATE}virtual-store-dir: D:\\vstore\n` })
     const before = modulesText(dir)
     expect(run('win32').skipped).toEqual([
-      `desktop-shell: pnpm-workspace.yaml sets virtual-store-dir, so the recorded virtualStoreDir ${WINDOWS_RECORD.virtualStoreDir} is left as it is`,
+      `desktop: pnpm-workspace.yaml sets virtual-store-dir, so the recorded virtualStoreDir ${WINDOWS_RECORD.virtualStoreDir} is left as it is`,
     ])
     expect(modulesText(dir)).toBe(before)
   })
 
   posixOnly('keeps the record\'s permission bits', () => {
-    const dir = profile('desktop-shell', { modules: WINDOWS_RECORD, workspace: TEMPLATE })
+    const dir = profile('desktop', { modules: WINDOWS_RECORD, workspace: TEMPLATE })
     chmodSync(join(dir, 'node_modules', '.modules.yaml'), 0o600)
     run('win32')
     expect(statSync(join(dir, 'node_modules', '.modules.yaml')).mode & 0o777).toBe(0o600)

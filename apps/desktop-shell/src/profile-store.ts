@@ -316,8 +316,9 @@ export function pinProfileStores(spec: StorePinSpec): StorePinReport {
     return 0
   })
   for (const entry of entries) {
-    // `node_modules` beside the profiles is the shared flat fallback, not a profile.
-    if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name.startsWith('.')) continue
+    // `node_modules` beside the profiles is the shared flat fallback, not a profile;
+    // `desktop-shell` remains strictly read-only after migration onto `desktop`.
+    if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name === 'desktop-shell' || entry.name.startsWith('.')) continue
     try {
       pinProfile(entry.name, join(root, entry.name), spec.platform, report)
     } catch (error) {

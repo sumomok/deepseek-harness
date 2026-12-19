@@ -26,6 +26,8 @@ import {
 } from './move/preflight.ts'
 import { readHomeLinkBefore, readPointerFiles, startMove } from './move/run.ts'
 import type { TreeCheck } from './process-tree.ts'
+import { checkOrphanPnpmRun, isDesktopProfileLockedByOther } from './profile-lock.ts'
+import { DESKTOP_PROFILE, profileDirectory } from './profile-seed.ts'
 import type { ExplicitRead, TerminalSnapshot } from './terminal-env.ts'
 
 /** What a move is asked to do. */
@@ -65,6 +67,8 @@ export type MoveRefusal =
   | { kind: 'no-identity'; detail: string }
   /** Another installation holds the lock, or it cannot be read. */
   | { kind: 'locked'; lock: Exclude<LockState, { kind: 'none' } | { kind: 'ours' }> }
+  /** Another process holds `profiles/desktop/lock` or an orphaned pnpm run is still active. */
+  | { kind: 'profile-busy'; detail: string }
   /**
    * The server, or a process it started, could not be confirmed stopped; the move was withdrawn before anything was copied.
    * `pids` lists the processes still running; it is empty when the process list could not be read.
@@ -158,6 +162,14 @@ async function beginOnce(request: MoveRequest, probes: MoveStartProbes): Promise
   const snapshot = await probes.snapshotTerminal()
   if (snapshot.kind === 'unknown') return refused({ kind: 'terminal-unreadable', detail: snapshot.detail })
   const source = facts.source
+  const desktopProfileDir = profileDirectory(source, DESKTOP_PROFILE)
+  const orphan = await checkOrphanPnpmRun(desktopProfileDir, { waitMs: 0 })
+  if (orphan.active) {
+    return refused({ kind: 'profile-busy', detail: orphan.diagnostic ?? 'an earlier package operation is still running in profiles/desktop' })
+  }
+  if (isDesktopProfileLockedByOther(desktopProfileDir)) {
+    return refused({ kind: 'profile-busy', detail: `${join(desktopProfileDir, 'lock')} is held by another running process` })
+  }
   const id = readDataId(source)
   if (id.kind !== 'ok') return refused({ kind: 'no-identity', detail: id.kind === 'unreadable' ? id.detail : 'no identity marker' })
   const terminalBefore = await probes.readTerminal()

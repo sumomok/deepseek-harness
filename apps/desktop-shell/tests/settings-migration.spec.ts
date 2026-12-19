@@ -479,6 +479,20 @@ describe('migrateLegacySettings after another profile imported the file first (S
     expect(existsSync(join(home, 'settings.yaml'))).toBe(false)
   })
 
+  it('does not copy it back when profiles/desktop-shell already finished its migration (S5 guard)', () => {
+    const legacyDir = join(home, 'profiles', 'desktop-shell')
+    mkdirSync(legacyDir, { recursive: true })
+    writeFileSync(
+      join(legacyDir, SETTINGS_MIGRATION_MARKER),
+      '{ "state": "done", "rows": [], "dropped": [], "skipped": [] }\n',
+    )
+    writeFileSync(join(home, 'settings.yaml.imported'), RC33_SETTINGS)
+    const report = migrateLegacySettings(home, profileDir)
+    expect(existsSync(join(home, 'settings.yaml'))).toBe(false)
+    expect(markerNow().restoredImported).toBeUndefined()
+    expect(report.lines).toContain(`left settings.yaml.imported alone because profiles/desktop-shell/${SETTINGS_MIGRATION_MARKER} reads done`)
+  })
+
   it('does not copy it back over a marker it cannot read, and says so', () => {
     // A damaged marker may stand for a finished run whose import already
     // happened; copying the file back would import it a second time.
