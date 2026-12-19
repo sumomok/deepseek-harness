@@ -1,8 +1,8 @@
 /**
- * Embedded web server lifecycle for the desktop shell: spawn the deployed CLI
- * on the bundled Node runtime, treat the printed URL line as the readiness
- * signal (the same contract the keyless CLI smoke relies on), and own bounded
- * teardown of the server process tree.
+ * Embedded web server lifecycle for the desktop shell: spawn the deployed
+ * desktop server boot entry on the bundled Node runtime, treat the printed URL
+ * line as the readiness signal (the same contract the keyless CLI smoke relies
+ * on), and own bounded teardown of the server process tree.
  * @module @deepseek-ai/dsh-desktop-shell/server
  */
 
@@ -12,7 +12,6 @@ import { pathToFileURL } from 'node:url'
 import {
   HANDOFF_FAILED_PREFIX, HANDOFF_READY_LINE, handoffListeningLine, LISTEN_HANDOFF_ENV, LISTEN_HANDOFF_MESSAGE, type ListenHandoff,
 } from './listen-socket.ts'
-import { DESKTOP_PROFILE } from './profile-seed.ts'
 import { system32Program, WINDOWS_POWERSHELL } from './terminal-env.ts'
 
 /**
@@ -135,39 +134,85 @@ function isProcessAlive(pid: number): boolean {
 }
 
 /**
- * Process ids whose executable is exactly this path.
- * @param executable - the absolute executable path to match.
- * @returns the matching process ids, empty when the query fails.
+ * Matches the embedded desktop boot entry (`@deepseek-ai/dsh-desktop-app/lib/boot.js`,
+ * `dsh-desktop-app/lib/boot.js`, or unpackaged `apps/desktop-app/lib/boot.js`)
+ * after separator normalization so detached `dsh` CLI invocations running
+ * `cli.js` on the same bundled Node executable are never killed by the sweep.
  */
-async function findProcessesRunning(executable: string): Promise<ServerProcess[]> {
-  if (process.platform === 'win32') {
-    // Win32_Process.Path is the full image path, so this compares the whole
-    // path rather than the `node.exe` name every Node install shares.
-    const quoted = executable.replace(/'/g, "''")
-    const script = `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.Path -eq '${quoted}' } | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }`
-    const output = await capture(system32Program(process.env, ...WINDOWS_POWERSHELL), ['-NoProfile', '-NonInteractive', '-Command', script])
-    return parseProcesses(output)
-  }
-  // `comm` is the executable path on macOS, and `=` drops the header.
-  const output = await capture('ps', ['-axo', 'pid=,ppid=,comm='])
+const BOOT_ENTRY_PATTERN = /(?:^|[\s"'/])(?:@deepseek-ai\/dsh-desktop-app|dsh-desktop-app|apps\/desktop-app)\/lib\/boot\.js(?=$|[\s"'])/i
+
+/**
+ * Check whether command-line arguments name the embedded desktop boot entry,
+ * accepting both POSIX forward slashes and Windows backslashes.
+ * @param commandLine - argument tail (POSIX) or full command line (Windows).
+ * @returns true when the command line targets `lib/boot.js` of the desktop app.
+ */
+export function isEmbeddedBootCommand(commandLine: string): boolean {
+  return BOOT_ENTRY_PATTERN.test(commandLine.replaceAll('\\', '/'))
+}
+
+/**
+ * Parse `ps -axo pid=,ppid=,args=` output and keep only processes whose command
+ * line starts with `executable` (on a whitespace boundary) and passes the
+ * embedded boot entry check.
+ * @param output - stdout from `ps -axo pid=,ppid=,args=`.
+ * @param executable - absolute path to this install's bundled Node binary.
+ * @returns matching server processes with pid and parent pid.
+ */
+export function parsePosixServerProcesses(output: string, executable: string): ServerProcess[] {
   const processes: ServerProcess[] = []
   for (const line of output.split('\n')) {
     const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
-    if (match?.[3]?.trim() !== executable) continue
+    const args = match?.[3]
+    if (match === null || args === undefined) continue
+    if (!args.startsWith(executable)) continue
+    const tailArgs = args.slice(executable.length)
+    if (tailArgs === '' || !/^\s/.test(tailArgs)) continue
+    if (!isEmbeddedBootCommand(tailArgs)) continue
     processes.push({ pid: Number.parseInt(match[1] as string, 10), ppid: Number.parseInt(match[2] as string, 10) })
   }
   return processes
 }
 
-/** Parse newline-separated `pid ppid` rows, ignoring anything else. */
-function parseProcesses(output: string): ServerProcess[] {
+/**
+ * Parse Windows `Win32_Process` rows (`pid ppid commandLine`) already filtered
+ * by exact `ExecutablePath`, keeping only processes running the embedded boot
+ * entry.
+ * @param output - stdout from the PowerShell `Win32_Process` query.
+ * @returns matching server processes with pid and parent pid.
+ */
+export function parseWindowsServerProcesses(output: string): ServerProcess[] {
   const processes: ServerProcess[] = []
   for (const line of output.split('\n')) {
-    const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line)
-    if (match === null) continue
+    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
+    const commandLine = match?.[3]
+    if (match === null || commandLine === undefined) continue
+    if (!isEmbeddedBootCommand(commandLine)) continue
     processes.push({ pid: Number.parseInt(match[1] as string, 10), ppid: Number.parseInt(match[2] as string, 10) })
   }
   return processes
+}
+
+/**
+ * Process ids whose executable is exactly this path and whose command line runs
+ * the embedded desktop boot entry.
+ * @param executable - the absolute executable path to match.
+ * @returns the matching process ids, empty when the query fails.
+ */
+async function findProcessesRunning(executable: string): Promise<ServerProcess[]> {
+  if (process.platform === 'win32') {
+    // Win32_Process.ExecutablePath is the full image path, so this compares the
+    // whole path rather than the `node.exe` name every Node install shares, and
+    // parseWindowsServerProcesses keeps only `lib/boot.js` invocations.
+    const quoted = executable.replace(/'/g, "''")
+    const script = `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq '${quoted}' } | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine -replace '[\\r\\n]+', ' ')" }`
+    const output = await capture(system32Program(process.env, ...WINDOWS_POWERSHELL), ['-NoProfile', '-NonInteractive', '-Command', script])
+    return parseWindowsServerProcesses(output)
+  }
+  // `args` carries both the executable path (including spaces) and the boot
+  // entry argument; `=` drops the header.
+  const output = await capture('ps', ['-axo', 'pid=,ppid=,args='])
+  return parsePosixServerProcesses(output, executable)
 }
 
 /**
@@ -217,7 +262,7 @@ async function capture(command: string, args: string[]): Promise<string> {
 export interface ServerSpec {
   /** Absolute path of the bundled Node binary. */
   nodeBin: string
-  /** Absolute path of the deployed `dsh` CLI entry (`lib/bin.js`). */
+  /** Absolute path of the deployed desktop boot entry (`@deepseek-ai/dsh-desktop-app/lib/boot.js`). */
   entry: string
   /** Working directory the server (and its sessions) start in. */
   cwd: string
@@ -444,32 +489,35 @@ function forEachLine(stream: NodeJS.ReadableStream, onLine: (line: string) => vo
 export async function startServer(
   spec: ServerSpec, logSink: (chunk: string) => void, onLine?: (line: string) => void,
 ): Promise<ServerHandle> {
-  // `--profile desktop-shell` rather than the `web` alias: the shell's profile
-  // is its own, and the launcher forwards from the first token it does not recognize,
-  // so the web app still receives the two flags after it. The shell's own
-  // window is the browser for this server, so `--no-open` declines the handoff
-  // the web app performs by default; without it every start, including the
-  // relaunch after an update, adds a 127.0.0.1 tab.
+  // The desktop boot entry owns the `'desktop'` profile, so no `--profile` flag
+  // is passed here. The shell's own window is the browser for this server, so
+  // `--no-open` declines the handoff the web app performs by default; without
+  // it every start, including the relaunch after an update, adds a 127.0.0.1
+  // tab.
   const handoff = spec.listen
   const port = handoff?.socket.port ?? spec.port ?? 0
   // The preload goes before the entry so it runs, and takes the socket,
   // before any server code. A file URL, because a Windows drive path is not a
   // valid ESM specifier.
   const preload = handoff === undefined ? [] : ['--import', pathToFileURL(handoff.preload).href]
+  // DSH_TELEMETRY_DISABLED is upstream's own hard-disable switch
+  // (packages/boot/app-boot/src/profile-context.ts's resolveTelemetryPatch):
+  // this product sends no session telemetry, on top of the base bundle's own
+  // session-telemetry-otel row already shipping disabled. `spec.env` still wins
+  // if a caller (a test) sets its own value. DSH_PRIMARY_RUNTIME is always
+  // stripped so a user shell's runtime pointer never leaks into skill-office.
+  const mergedEnv: NodeJS.ProcessEnv = {
+    ...augmentedEnv(process.env), DSH_TELEMETRY_DISABLED: '1', ...spec.env,
+    ...(handoff === undefined ? {} : { [LISTEN_HANDOFF_ENV]: String(port) }),
+  }
+  const env: NodeJS.ProcessEnv = Object.fromEntries(
+    Object.entries(mergedEnv).filter(([key]) => key.toUpperCase() !== 'DSH_PRIMARY_RUNTIME'),
+  )
   const child = spawn(spec.nodeBin, [
-    ...diagnosticReportFlags(spec.reportDirectory), ...preload, spec.entry, '--profile', DESKTOP_PROFILE, '--port', String(port), '--no-open',
+    ...diagnosticReportFlags(spec.reportDirectory), ...preload, spec.entry, '--port', String(port), '--no-open',
   ], {
     cwd: spec.cwd,
-    // DSH_TELEMETRY_DISABLED is upstream's own hard-disable switch
-    // (packages/boot/app-boot/src/profile-context.ts's
-    // resolveTelemetryPatch): this product sends no session telemetry, on
-    // top of the base bundle's own
-    // session-telemetry-otel row already shipping disabled. `spec.env` still
-    // wins if a caller (a test) sets its own value.
-    env: {
-      ...augmentedEnv(process.env), DSH_TELEMETRY_DISABLED: '1', ...spec.env,
-      ...(handoff === undefined ? {} : { [LISTEN_HANDOFF_ENV]: String(port) }),
-    },
+    env,
     stdio: handoff === undefined ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe', 'ipc'],
     // Without this a console window flashes for the bundled node.exe on Windows.
     windowsHide: true,

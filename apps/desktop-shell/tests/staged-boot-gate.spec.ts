@@ -469,6 +469,13 @@ describe('verifyStagedBoot in package.ts', () => {
     expect(body.indexOf('await verifyPlaceholderBundles(base, cookie)')).toBeLessThan(body.indexOf("child.kill('SIGTERM')"))
   })
 
+  it('spawns the desktop boot entry without --profile and runs CLI smoke checks', () => {
+    expect(body).toContain("spawn(process.execPath, [join(root, SERVER_ENTRY), '--port', '0', '--no-open']")
+    expect(body).not.toContain("'--profile', DESKTOP_PROFILE")
+    expect(body).toContain("captureNode([join(root, CLI_ENTRY), '--version'], root)")
+    expect(body).toContain("captureNode([join(root, CLI_ENTRY), 'plugin', '--profile', 'desktop', 'list'], root)")
+  })
+
   it('throws when the boot output or the dump\'s stderr reports the retired auto-review row', () => {
     expect(body).toContain([
       "const guardWarnings = [...collected.split('\\n'), ...dump.stderr.split('\\n')].filter(line => line.includes(RETIRED_GUARD_WARNING))",

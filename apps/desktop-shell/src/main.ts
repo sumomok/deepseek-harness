@@ -25,6 +25,7 @@
  * @module @deepseek-ai/dsh-desktop-shell/main
  */
 
+import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -80,7 +81,9 @@ import { isExternalNavigationTarget, isServerNavigation } from './navigation.ts'
 import type { ListenHandoff } from './listen-socket.ts'
 import { setupNotifications, stopNotifications } from './notifications.ts'
 import { watchAccountLogin } from './account-login.ts'
-import { PNPM_LAUNCHER_ENV, pnpmInvocation, pnpmLauncherEnv } from './pnpm-launcher.ts'
+import { migrateDesktopShellProfile } from './desktop-shell-migration.ts'
+import { PNPM_LAUNCHER_ENV, pnpmInvocation, runtimeNodeBin, runtimePackageManagerEnv } from './pnpm-launcher.ts'
+import { withDesktopProfileLocks } from './profile-lock.ts'
 import { engineServerEnv, officeEngineRoot, pruneEngineRoot, readEngineRequirement, versionsToKeep } from './office-engine.ts'
 import {
   confirmDialogOptions, DECLINE_COOLDOWN_MS, ENDPOINT_ENV as OFFICE_ENGINE_ENDPOINT_ENV, INSTALL_TIMEOUT_MS, OfficeEngineManager,
@@ -109,7 +112,7 @@ import {
 } from './server-lifecycle.ts'
 import { watchSessionEnd } from './session-end.ts'
 import {
-  LOGIN_SHELL_TIMEOUT_MS, POINTER_HOME_ENV, readPersistentDshHome, snapshotTerminal, systemPowerShell, windowsSystemRoot,
+  LOGIN_SHELL_TIMEOUT_MS, POINTER_HOME_ENV, readPersistentDshHome, snapshotTerminal, system32Program, systemPowerShell, windowsSystemRoot,
   type TerminalEnvHost,
 } from './terminal-env.ts'
 import { terminalForLaunch } from './terminal-sync-record.ts'
@@ -162,8 +165,8 @@ function resolveSpec(logDir: string): LaunchSpec {
   if (app.isPackaged) {
     const modules = join(process.resourcesPath, 'server', 'node_modules')
     return {
-      nodeBin: join(process.resourcesPath, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node'),
-      entry: join(modules, '@deepseek-ai', 'dsh', 'lib', 'bin.js'),
+      nodeBin: runtimeNodeBin(process.resourcesPath, process.platform),
+      entry: join(modules, '@deepseek-ai', 'dsh-desktop-app', 'lib', 'boot.js'),
       builtinModules: modules,
       listenPreload: join(process.resourcesPath, 'app.asar.unpacked', 'lib', 'listen-handoff.mjs'),
       cwd: home,
@@ -173,7 +176,7 @@ function resolveSpec(logDir: string): LaunchSpec {
   const apps = join(app.getAppPath(), '..')
   return {
     nodeBin: process.env.DSH_DESKTOP_NODE ?? 'node',
-    entry: join(apps, 'cli', 'lib', 'bin.js'),
+    entry: join(apps, 'desktop-app', 'lib', 'boot.js'),
     builtinModules: join(apps, 'desktop-server', 'node_modules'),
     listenPreload: join(app.getAppPath(), 'lib', 'listen-handoff.mjs'),
     cwd: home,
@@ -182,6 +185,8 @@ function resolveSpec(logDir: string): LaunchSpec {
 }
 
 let server: ServerHandle | undefined
+/** Running pnpm child spawned by desktop-shell profile migration, terminated on quit. */
+let activeMigrationChild: ChildProcess | undefined
 /** A failed teardown must be resolved before another server can write to the same home. */
 let serverStopCheck: TreeCheck = { kind: 'gone' }
 let stopAccountLogin: (() => void) | undefined
@@ -297,6 +302,62 @@ const STOP_TIMEOUT_MS = process.platform === 'win32' ? 4_000 : 10_000
  * ([[@deepseek-ai/dsh-desktop-shell/server-lifecycle]]).
  * @returns resolves when the server stopped or the deadline passed.
  */
+/** Signal a POSIX process group, falling back to the direct child when ungrouped. */
+function signalPosixMigrationGroup(child: ChildProcess, pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal)
+  } catch (groupError) {
+    // No process group or already exited; fall through to the direct child.
+    void groupError
+    try {
+      child.kill(signal)
+    } catch (childError) {
+      // Child already exited.
+      void childError
+    }
+  }
+}
+
+/** Terminate the active migration child tree immediately without awaiting exit. */
+function terminateMigrationChild(child: ChildProcess, pid: number): void {
+  if (process.platform === 'win32') {
+    try {
+      spawn(system32Program(process.env, 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+        .once('error', () => { child.kill('SIGKILL') })
+    } catch (error) {
+      // Node throws instead of emitting 'error' for some failed starts.
+      void error
+      child.kill('SIGKILL')
+    }
+    return
+  }
+  signalPosixMigrationGroup(child, pid, 'SIGTERM')
+}
+
+/** Stop any running desktop-shell migration subprocess tree within a bounded deadline. */
+async function stopMigrationChildBounded(): Promise<void> {
+  const child = activeMigrationChild
+  activeMigrationChild = undefined
+  if (child === undefined || child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return
+  const pid = child.pid
+  await new Promise<void>((resolve) => {
+    let done = false
+    const finish = (): void => {
+      if (done) return
+      done = true
+      clearTimeout(escalate)
+      clearTimeout(deadline)
+      resolve()
+    }
+    child.once('exit', finish)
+    const escalate = process.platform === 'win32'
+      ? undefined
+      : setTimeout(() => { signalPosixMigrationGroup(child, pid, 'SIGKILL') }, 2_000)
+    const deadline = setTimeout(finish, STOP_TIMEOUT_MS)
+    terminateMigrationChild(child, pid)
+  })
+}
+
 async function stopServerBounded(): Promise<void> {
   const handle = server
   if (handle === undefined) return
@@ -1467,6 +1528,11 @@ if (!locked) {
     void updateService?.close()
     void dataLocationService?.close()
     void officeEngineService?.close()
+    const quittingMigrationChild = activeMigrationChild
+    if (quitting && quittingMigrationChild !== undefined && quittingMigrationChild.pid !== undefined) {
+      activeMigrationChild = undefined
+      terminateMigrationChild(quittingMigrationChild, quittingMigrationChild.pid)
+    }
     if (quitting) return
     quitting = true
     const move = moving
@@ -1479,9 +1545,9 @@ if (!locked) {
       void Promise.race([move.ended, deadline]).finally(() => { app.exit(0) })
       return
     }
-    if (server === undefined) return
+    if (server === undefined && activeMigrationChild === undefined) return
     event.preventDefault()
-    void stopServerBounded().finally(() => { app.exit(0) })
+    void Promise.all([stopMigrationChildBounded(), stopServerBounded()]).finally(() => { app.exit(0) })
   })
 
   let crashDumpsDir: string | undefined
@@ -1674,40 +1740,59 @@ if (!locked) {
       // that switched to it, a rejection here is the new location failing. The seeding, the store pins, and the settings,
       // model catalog, and account catalog migrations never reject: they log their own failures and go on.
       const startOnHome = async (): Promise<StartedOnHome> => {
-        // Before the server reads the profile, not after: `initProfile` writes a
-        // profile once and never revisits it, so a name added later would not
-        // reach this launch's composition.
-        const seeded = describeSeed(seedBuiltinBundles({
-          home: resolveHarnessHome(),
-          serverModules: spec.builtinModules,
-        }))
-        if (seeded !== undefined) sink(seeded)
-        // After the seeding, which creates a fresh installation's data directory.
-        markSettledHome(settled, sink)
-        // Before the server, whose plugin manager runs pnpm in these profiles.
-        const storePins = pinProfileStores({ home: resolveHarnessHome(), platform: process.platform })
-        for (const line of [...storePins.changed, ...storePins.skipped]) sink(`[desktop] pnpm store: ${line}\n`)
-        // After the seeding, whose permission-row retirement the gateway step
-        // waits for (the migration reads its record in web-migration.json, so a
-        // seeding that stopped before recording it defers that step), and before
-        // the server whose settings import this prepares.
-        const desktopProfileDir = profileDirectory(resolveHarnessHome(), DESKTOP_PROFILE)
-        const settingsMigration = migrateLegacySettings(resolveHarnessHome(), desktopProfileDir)
-        for (const line of settingsMigration.lines) sink(`[desktop] settings migration: ${line}\n`)
-        // After the settings migration, whose finished record is what lets these
-        // two steps clear settings.yaml, and before the server that imports it.
-        const modelCatalog = migrateModelCatalog(resolveHarnessHome(), desktopProfileDir)
-        for (const line of modelCatalog.lines) sink(`[desktop] model catalog migration: ${line}\n`)
-        const accountCatalog = migrateAccountCatalog(resolveHarnessHome(), desktopProfileDir)
-        for (const line of accountCatalog.lines) sink(`[desktop] account catalog migration: ${line}\n`)
+        const home = resolveHarnessHome()
+        const desktopProfileDir = profileDirectory(home, DESKTOP_PROFILE)
+        const location = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform }
+        // Hold both desktop profile locks across legacy desktop-shell migration,
+        // built-in bundle seeding, store pinning, and settings/catalog migrations
+        // so concurrent CLI or Electron instances cannot interleave writes.
+        const settingsMigration = await withDesktopProfileLocks(desktopProfileDir, async () => {
+          try {
+            const migration = await migrateDesktopShellProfile({
+              home,
+              serverModules: spec.builtinModules,
+              pnpm: pnpmInvocation({ ...location, nodeBin: spec.nodeBin }),
+              logSink: sink,
+              onChild: (child) => { activeMigrationChild = child },
+            })
+            for (const line of migration.lines) sink(`[desktop] desktop-shell migration: ${line}\n`)
+          } finally {
+            activeMigrationChild = undefined
+          }
+          // Before the server reads the profile, not after: `initProfile` writes a
+          // profile once and never revisits it, so a name added later would not
+          // reach this launch's composition.
+          const seeded = describeSeed(seedBuiltinBundles({
+            home,
+            serverModules: spec.builtinModules,
+          }))
+          if (seeded !== undefined) sink(seeded)
+          // After the seeding, which creates a fresh installation's data directory.
+          markSettledHome(settled, sink)
+          // Before the server, whose plugin manager runs pnpm in these profiles.
+          const storePins = pinProfileStores({ home, platform: process.platform })
+          for (const line of [...storePins.changed, ...storePins.skipped]) sink(`[desktop] pnpm store: ${line}\n`)
+          // After the seeding, whose permission-row retirement the gateway step
+          // waits for (the migration reads its record in web-migration.json, so a
+          // seeding that stopped before recording it defers that step), and before
+          // the server whose settings import this prepares.
+          const migratedSettings = migrateLegacySettings(home, desktopProfileDir)
+          for (const line of migratedSettings.lines) sink(`[desktop] settings migration: ${line}\n`)
+          // After the settings migration, whose finished record is what lets these
+          // two steps clear settings.yaml, and before the server that imports it.
+          const modelCatalog = migrateModelCatalog(home, desktopProfileDir)
+          for (const line of modelCatalog.lines) sink(`[desktop] model catalog migration: ${line}\n`)
+          const accountCatalog = migrateAccountCatalog(home, desktopProfileDir)
+          for (const line of accountCatalog.lines) sink(`[desktop] account catalog migration: ${line}\n`)
+          return migratedSettings
+        }, { logSink: sink })
         // Before the spawn, because the address and token reach the server as
         // environment variables of that child and of nothing else.
         const renderEnv = await startRenderServiceForServer(sink)
         const updateEnv = await startUpdateForServer(host, sink)
         const dataEnv = await startDataLocationForServer(sink)
         const officeEngineEnv = await startOfficeEngineForServer(spec, sink)
-        const location = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform }
-        const pnpmEnv = pnpmLauncherEnv(location)
+        const pnpmEnv = runtimePackageManagerEnv(location)
         const installEnv = installDirEnv(location)
         const launcher = pnpmEnv[PNPM_LAUNCHER_ENV]
         sink(launcher === undefined

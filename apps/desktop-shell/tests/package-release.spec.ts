@@ -195,7 +195,11 @@ async function extracted(): Promise<string> {
   const resources = join(root, 'resources')
   await runtime(join(resources, 'server'))
   await put(join(resources, 'app-update.yml'), 'provider: generic\nurl: https://lhr.ink/dsh-updates/v2/win\nchannel: latest\nupdaterCacheDirName: "@deepseek-aidsh-desktop-updater"\n')
-  await put(join(resources, 'runtime/node.exe'), pe())
+  await put(join(resources, 'runtime/bin/node.exe'), pe())
+  await put(join(resources, 'runtime/bin/node.cmd'), '@echo off\r\n"%~dp0node.exe" %*\r\nexit /b %ERRORLEVEL%\r\n')
+  await put(join(resources, 'runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs'), '')
+  await put(join(resources, 'runtime/cli/bin/dsh.cmd'), '@echo off\r\n')
+  await put(join(resources, 'runtime/versions.json'), JSON.stringify({ schemaVersion: 1, node: 'v24.22.3', pnpm: '11.28.5' }))
   await put(join(root, 'DSH Desktop.exe'), pe())
   return resources
 }
@@ -213,12 +217,16 @@ describe('extracted package checks', () => {
     await expect(verifyExtractedRelease(await extracted(), shell, { identity: bridge, platform: 'win32' })).rejects.toThrow()
   })
 
-  it.each(['runtime', 'feed', 'architecture', 'cache'])('refuses extracted %s drift', async (kind) => {
+  it.each(['runtime', 'feed', 'architecture', 'cache', 'node-cmd', 'pnpm-mjs', 'cli-launcher', 'versions'])('refuses extracted %s drift', async (kind) => {
     const resources = await extracted()
     if (kind === 'runtime') await runtime(join(resources, 'server'), '0.2.2-rc.3')
     if (kind === 'feed') await put(join(resources, 'app-update.yml'), 'provider: generic\nurl: https://lhr.ink/dsh-updates/win\nchannel: latest\n')
     if (kind === 'cache') await put(join(resources, 'app-update.yml'), 'provider: generic\nurl: https://lhr.ink/dsh-updates/v2/win\nchannel: latest\nupdaterCacheDirName: other-app\n')
-    if (kind === 'architecture') await put(join(resources, 'runtime/node.exe'), pe(0x14c))
+    if (kind === 'architecture') await put(join(resources, 'runtime/bin/node.exe'), pe(0x14c))
+    if (kind === 'node-cmd') await rm(join(resources, 'runtime/bin/node.cmd'))
+    if (kind === 'pnpm-mjs') await rm(join(resources, 'runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs'))
+    if (kind === 'cli-launcher') await rm(join(resources, 'runtime/cli/bin/dsh.cmd'))
+    if (kind === 'versions') await put(join(resources, 'runtime/versions.json'), JSON.stringify({ schemaVersion: 2, node: 'v24.22.3', pnpm: '11.28.5' }))
     await expect(verifyExtractedRelease(resources, { name: '@deepseek-ai/dsh-desktop', ...bridge }, { identity: bridge, platform: 'win32' })).rejects.toThrow()
   })
 

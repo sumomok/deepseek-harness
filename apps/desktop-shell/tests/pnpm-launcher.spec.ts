@@ -16,7 +16,42 @@ import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { PNPM_LAUNCHER_ENV, PNPM_LAUNCHERS, pnpmInvocation, pnpmLauncherEnv } from '../src/pnpm-launcher.ts'
+import {
+  NODE_BIN_DIR_ENV, PNPM_LAUNCHER_ENV, PNPM_LAUNCHERS, PNPM_MJS_ENV, pnpmInvocation, pnpmLauncherEnv,
+  RUNTIME_VERSIONS_FILE, runtimeNodeBin, runtimeNodeBinDir, runtimePackageManagerEnv, runtimePnpmMjs, WINDOWS_NODE_CMD,
+} from '../src/pnpm-launcher.ts'
+
+describe('runtime layout helpers', () => {
+  it('resolves Node, bin dir, pnpm.mjs, and versions.json under resources/runtime/', () => {
+    const macResources = join('/Applications', 'DSH Desktop.app', 'Contents', 'Resources')
+    expect(runtimeNodeBinDir(macResources)).toBe(join(macResources, 'runtime', 'bin'))
+    expect(runtimeNodeBin(macResources, 'darwin')).toBe(join(macResources, 'runtime', 'bin', 'node'))
+    expect(runtimePnpmMjs(macResources)).toBe(join(macResources, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
+    const winResources = join('C:', 'DSH', 'resources')
+    expect(runtimeNodeBin(winResources, 'win32')).toBe(join(winResources, 'runtime', 'bin', 'node.exe'))
+    expect(RUNTIME_VERSIONS_FILE).toBe('versions.json')
+  })
+
+  it('defines Windows node.cmd forwarding directly to node.exe without ELECTRON_RUN_AS_NODE', () => {
+    expect(WINDOWS_NODE_CMD).toBe('@echo off\r\n"%~dp0node.exe" %*\r\nexit /b %ERRORLEVEL%\r\n')
+    expect(WINDOWS_NODE_CMD).not.toContain('ELECTRON_RUN_AS_NODE')
+  })
+})
+
+describe('runtimePackageManagerEnv', () => {
+  it('returns nothing in a development launch', () => {
+    expect(runtimePackageManagerEnv({ packaged: false, resourcesPath: '/res', platform: 'darwin' })).toEqual({})
+  })
+
+  it('exports legacy shim, pnpm.mjs, and runtime/bin directory when packaged', () => {
+    const resources = join('/Applications', 'DSH Desktop.app', 'Contents', 'Resources')
+    expect(runtimePackageManagerEnv({ packaged: true, resourcesPath: resources, platform: 'darwin' })).toEqual({
+      [PNPM_LAUNCHER_ENV]: join(resources, 'runtime', 'dsh-pnpm'),
+      [PNPM_MJS_ENV]: join(resources, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'),
+      [NODE_BIN_DIR_ENV]: join(resources, 'runtime', 'bin'),
+    })
+  })
+})
 
 describe('pnpmInvocation', () => {
   it('runs pnpm from PATH in a development launch', () => {
@@ -24,13 +59,13 @@ describe('pnpmInvocation', () => {
       .toEqual({ command: 'pnpm', prefixArgs: [] })
   })
 
-  it('runs the shipped pnpm.mjs under the bundled Node, with runtime/ first on PATH, never through a script', () => {
+  it('runs the shipped pnpm.mjs under the bundled Node, with runtime/bin first on PATH, never through a script', () => {
     const resources = join('C:', 'DSH', 'resources')
-    const nodeBin = join(resources, 'runtime', 'node.exe')
+    const nodeBin = join(resources, 'runtime', 'bin', 'node.exe')
     expect(pnpmInvocation({ packaged: true, resourcesPath: resources, platform: 'win32', nodeBin })).toEqual({
       command: nodeBin,
-      prefixArgs: [join(resources, 'runtime', 'pnpm', 'bin', 'pnpm.mjs')],
-      pathPrefix: join(resources, 'runtime'),
+      prefixArgs: [join(resources, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')],
+      pathPrefix: join(resources, 'runtime', 'bin'),
     })
   })
 })
@@ -68,8 +103,8 @@ describe('PNPM_LAUNCHERS', () => {
   it('writes the Windows script with CRLF line ends and returns pnpm\'s exit status', () => {
     const lines = PNPM_LAUNCHERS.win.content.split('\r\n')
     expect(PNPM_LAUNCHERS.win.content.replaceAll('\r\n', '')).not.toContain('\n')
-    expect(lines).toContain('"%~dp0node.exe" "%~dp0pnpm\\bin\\pnpm.mjs" %*')
-    expect(lines).toContain('set "PATH=%~dp0;%PATH%"')
+    expect(lines).toContain('"%~dp0bin\\node.exe" "%~dp0primary-runtime\\dependencies\\pnpm\\bin\\pnpm.mjs" %*')
+    expect(lines).toContain('set "PATH=%~dp0bin;%PATH%"')
     expect(lines.at(-2)).toBe('exit /b %ERRORLEVEL%')
   })
 })
@@ -93,26 +128,29 @@ interface Received {
  * @param platform - which launcher to write.
  * @returns the runtime directory and the launcher's path.
  */
-function stageRuntime(platform: 'darwin' | 'win'): { runtime: string; script: string } {
+function stageRuntime(platform: 'darwin' | 'win'): { runtime: string; binDir: string; script: string } {
   root = mkdtempSync(join(tmpdir(), 'dsh-pnpm-launcher-'))
   const runtime = join(root, 'DSH Desktop', 'runtime')
-  mkdirSync(join(runtime, 'pnpm', 'bin'), { recursive: true })
+  const binDir = join(runtime, 'bin')
+  const pnpmBinDir = join(runtime, 'primary-runtime', 'dependencies', 'pnpm', 'bin')
+  mkdirSync(binDir, { recursive: true })
+  mkdirSync(pnpmBinDir, { recursive: true })
   writeFileSync(
-    join(runtime, 'pnpm', 'bin', 'pnpm.mjs'),
+    join(pnpmBinDir, 'pnpm.mjs'),
     'console.log(JSON.stringify({ argv: process.argv.slice(2), path: process.env.PATH }))\nprocess.exit(3)\n',
   )
-  if (platform === 'win') copyFileSync(process.execPath, join(runtime, 'node.exe'))
-  else symlinkSync(process.execPath, join(runtime, 'node'))
+  if (platform === 'win') copyFileSync(process.execPath, join(binDir, 'node.exe'))
+  else symlinkSync(process.execPath, join(binDir, 'node'))
   const launcher = PNPM_LAUNCHERS[platform]
   const script = join(runtime, launcher.file)
   writeFileSync(script, launcher.content)
   if (launcher.executable) chmodSync(script, 0o755)
-  return { runtime, script }
+  return { runtime, binDir, script }
 }
 
 describe.runIf(process.platform !== 'win32')('the POSIX launcher', () => {
-  it('runs pnpm.mjs under the Node beside it with every argument intact and itself first on PATH', () => {
-    const { runtime, script } = stageRuntime('darwin')
+  it('runs pnpm.mjs under runtime/bin/node with every argument intact and runtime/bin first on PATH', () => {
+    const { binDir, script } = stageRuntime('darwin')
     const run = spawnSync(script, ['add', 'two words', '--flag=a b'], {
       env: { PATH: '/usr/bin:/bin' },
       encoding: 'utf8',
@@ -120,7 +158,7 @@ describe.runIf(process.platform !== 'win32')('the POSIX launcher', () => {
     expect(run.status).toBe(3)
     const received = JSON.parse(run.stdout) as Received
     expect(received.argv).toEqual(['add', 'two words', '--flag=a b'])
-    expect(received.path).toBe(`${runtime}:/usr/bin:/bin`)
+    expect(received.path).toBe(`${binDir}:/usr/bin:/bin`)
   })
 
   it('needs no node on the PATH it was started with', () => {
@@ -132,8 +170,8 @@ describe.runIf(process.platform !== 'win32')('the POSIX launcher', () => {
 })
 
 describe.runIf(process.platform === 'win32')('the Windows launcher', () => {
-  it('runs pnpm.mjs under the node.exe beside it with its directory first on PATH', () => {
-    const { runtime, script } = stageRuntime('win')
+  it('runs pnpm.mjs under runtime\\bin\\node.exe with runtime\\bin first on PATH', () => {
+    const { binDir, script } = stageRuntime('win')
     const run = spawnSync(process.env['ComSpec'] ?? 'cmd.exe', ['/d', '/s', '/c', `"${script}" add pkg`], {
       encoding: 'utf8',
       windowsVerbatimArguments: true,
@@ -141,6 +179,6 @@ describe.runIf(process.platform === 'win32')('the Windows launcher', () => {
     expect(run.status).toBe(3)
     const received = JSON.parse(run.stdout) as Received
     expect(received.argv).toEqual(['add', 'pkg'])
-    expect(received.path.split(delimiter)[0]).toBe(`${runtime}\\`)
+    expect(received.path.split(delimiter)[0]).toBe(binDir)
   })
 })

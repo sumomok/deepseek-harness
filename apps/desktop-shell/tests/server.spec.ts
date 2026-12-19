@@ -11,14 +11,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { parseDshArgs } from '../../cli/src/args.ts'
 import { holdLoopbackPort, LISTEN_HANDOFF_ENV, type HeldListenSocket } from '../src/listen-socket.ts'
 import {
   DESKTOP_PROFILE, MIGRATION_MARKER_FILENAME, quarantineLoadFailureFromOutput, readMigrationMarker, WEB_PROFILE, writeMigrationMarker,
 } from '../src/profile-seed.ts'
 import {
-  diagnosticReportFlags, ListenHandoffFailed, orphanedProcesses, type QuarantineLoadFailure, ServerExitedBeforeUrl, type ServerExitInfo,
-  startServer, startServerWithQuarantine, type ServerHandle, type ServerSpec,
+  diagnosticReportFlags, isEmbeddedBootCommand, ListenHandoffFailed, orphanedProcesses,
+  parsePosixServerProcesses, parseWindowsServerProcesses, type QuarantineLoadFailure, ServerExitedBeforeUrl,
+  type ServerExitInfo, startServer, startServerWithQuarantine, type ServerHandle, type ServerSpec,
 } from '../src/server.ts'
 
 /**
@@ -166,20 +166,12 @@ describe('startServer', () => {
     expect(exited.message).not.toContain('@yuxianglin/dsh-bridge-browser')
   })
 
-  it('spawns a profile the launcher accepts', async () => {
+  it('spawns without a --profile flag because the desktop boot entry owns it', async () => {
     const { entry, argvFile } = argvReportingEntry()
     const handle = await startServer(specFor(entry), () => {})
     const { readFile } = await import('node:fs/promises')
     const argv = JSON.parse(await readFile(argvFile, 'utf8')) as string[]
-    expect(argv).toEqual(['--profile', DESKTOP_PROFILE, '--port', '0', '--no-open'])
-    // The launcher reserves `desktop` for upstream's own Electron application
-    // and exits on `--profile desktop` from anything else, which is a boot this
-    // shell cannot recover from: it spawns the server and waits for a URL line
-    // that never comes. Parsing the very arguments the spawn used is what
-    // proves the profile this shell asks for is one the launcher will boot.
-    expect(parseDshArgs(argv, '0.0.0')).toEqual({
-      mode: 'profile', profile: DESKTOP_PROFILE, patches: [], args: ['--port', '0', '--no-open'],
-    })
+    expect(argv).toEqual(['--port', '0', '--no-open'])
     await handle.stop()
   })
 
@@ -187,8 +179,25 @@ describe('startServer', () => {
     const { entry, argvFile } = argvReportingEntry()
     const handle = await startServer(specFor(entry, { port: 49_321 }), () => {})
     const argv = JSON.parse(readFileSync(argvFile, 'utf8')) as string[]
-    expect(argv).toEqual(['--profile', DESKTOP_PROFILE, '--port', '49321', '--no-open'])
+    expect(argv).toEqual(['--port', '49321', '--no-open'])
     await handle.stop()
+  })
+
+  it('always strips DSH_PRIMARY_RUNTIME from the spawned server environment', async () => {
+    const { entry, envFile } = envReportingEntry('DSH_PRIMARY_RUNTIME')
+    const previous = process.env.DSH_PRIMARY_RUNTIME
+    process.env.DSH_PRIMARY_RUNTIME = '/stale/primary-runtime'
+    try {
+      const handle = await startServer(
+        specFor(entry, { env: { DSH_PRIMARY_RUNTIME: '/caller/primary-runtime' } }), () => {},
+      )
+      const { readFile } = await import('node:fs/promises')
+      expect(await readFile(envFile, 'utf8')).toBe('<unset>')
+      await handle.stop()
+    } finally {
+      if (previous === undefined) delete process.env.DSH_PRIMARY_RUNTIME
+      else process.env.DSH_PRIMARY_RUNTIME = previous
+    }
   })
 
   it('always sets DSH_TELEMETRY_DISABLED on the spawned server, unconditionally', async () => {
@@ -275,6 +284,41 @@ describe('the orphan sweep', () => {
       { pid: 8, ppid: 1 },
       { pid: 9, ppid: 99 },
     ], alive)).toEqual([{ pid: 8, ppid: 1 }, { pid: 9, ppid: 99 }])
+  })
+
+  it('matches only embedded boot entries across POSIX and Windows path styles', () => {
+    expect(isEmbeddedBootCommand('/Applications/DSH Desktop.app/Contents/Resources/server/node_modules/@deepseek-ai/dsh-desktop-app/lib/boot.js --port 0')).toBe(true)
+    expect(isEmbeddedBootCommand('C:\\Program Files\\DSH Desktop\\resources\\server\\node_modules\\@deepseek-ai\\dsh-desktop-app\\lib\\boot.js --port 0')).toBe(true)
+    expect(isEmbeddedBootCommand('/repo/apps/desktop-app/lib/boot.js --port 0 --no-open')).toBe(true)
+    expect(isEmbeddedBootCommand('/Applications/DSH Desktop.app/Contents/Resources/server/node_modules/@deepseek-ai/dsh-desktop-app/lib/cli.js web')).toBe(false)
+    expect(isEmbeddedBootCommand('dsh-desktop-app/lib/boot.js.bak')).toBe(false)
+  })
+
+  it('filters POSIX ps args output to this executable running boot.js and spares detached CLI processes', () => {
+    const nodeBin = '/Applications/DSH Desktop.app/Contents/Resources/runtime/bin/node'
+    const output = [
+      `101 1 ${nodeBin} --report-on-fatalerror /Applications/DSH Desktop.app/Contents/Resources/server/node_modules/@deepseek-ai/dsh-desktop-app/lib/boot.js --port 0 --no-open`,
+      `102 1 ${nodeBin} /Applications/DSH Desktop.app/Contents/Resources/server/node_modules/@deepseek-ai/dsh-desktop-app/lib/cli.js plugin list`,
+      `103 1 ${nodeBin}-other /Applications/DSH Desktop.app/Contents/Resources/server/node_modules/@deepseek-ai/dsh-desktop-app/lib/boot.js --port 0`,
+      '104 1 /usr/bin/grep dsh-desktop-app/lib/boot.js',
+      `105 42 ${nodeBin} /repo/apps/desktop-app/lib/boot.js --port 0 --no-open`,
+    ].join('\n')
+    expect(parsePosixServerProcesses(output, nodeBin)).toEqual([
+      { pid: 101, ppid: 1 },
+      { pid: 105, ppid: 42 },
+    ])
+  })
+
+  it('filters Windows Win32_Process rows to boot.js and spares cli.js', () => {
+    const output = [
+      '201 1 "C:\\Program Files\\DSH Desktop\\resources\\runtime\\bin\\node.exe" "C:\\Program Files\\DSH Desktop\\resources\\server\\node_modules\\@deepseek-ai\\dsh-desktop-app\\lib\\boot.js" --port 0 --no-open',
+      '202 1 "C:\\Program Files\\DSH Desktop\\resources\\runtime\\bin\\node.exe" "C:\\Program Files\\DSH Desktop\\resources\\server\\node_modules\\@deepseek-ai\\dsh-desktop-app\\lib\\cli.js" --version',
+      '203 1 "C:\\Program Files\\DSH Desktop\\resources\\runtime\\bin\\node.exe" "C:/Program Files/DSH Desktop/resources/server/node_modules/@deepseek-ai/dsh-desktop-app/lib/boot.js" --port 0 --no-open',
+    ].join('\n')
+    expect(parseWindowsServerProcesses(output)).toEqual([
+      { pid: 201, ppid: 1 },
+      { pid: 203, ppid: 1 },
+    ])
   })
 })
 
@@ -520,7 +564,7 @@ describe('a start with a held socket', () => {
     expect(handle.url).toBe(`http://127.0.0.1:${String(socket.port)}`)
     expect(JSON.parse(readFileSync(reportFile, 'utf8'))).toEqual({
       execArgv: [...diagnosticReportFlags(root), '--import', pathToFileURL(PRELOAD).href],
-      argv: ['--profile', DESKTOP_PROFILE, '--port', String(socket.port), '--no-open'],
+      argv: ['--port', String(socket.port), '--no-open'],
     })
   })
 

@@ -502,9 +502,9 @@ function findRow(rows: readonly unknown[], id: string): Record<string, unknown> 
  *
  * `@deepseek-ai/dsh-desktop-app` is the last bundle the profile names, and the
  * one row every layer below leaves at `openAt: never` is the full-text search
- * row it opens at `first-search`. The row is looked up in what
- * `dsh --profile <name> --dump-config` printed, which composes the same bundle
- * list the boot resolved.
+ * row it opens at `first-search`. The row is looked up in what the desktop
+ * entry's `--dump-config` printed, which composes the same bundle list the boot
+ * resolved.
  * @param dump - the stdout of `--dump-config`.
  * @throws when the dump is not an entry list, has no such row, or the row is disabled or not opened at the first search.
  */

@@ -268,6 +268,28 @@ async function checkArchitecture(path: string, platform: ReleasePlatform): Promi
   }
 }
 
+async function requireRuntimeFile(path: string, label: string): Promise<void> {
+  try {
+    const info = await stat(path)
+    if (!info.isFile()) throw new Error('not a regular file')
+  } catch (cause) {
+    throw new BuildReleaseError('BUILD_PACKAGE_INVALID', `package: extracted ${label} is missing at ${path}`, { cause })
+  }
+}
+
+async function verifyRuntimeVersionsFile(path: string): Promise<void> {
+  await requireRuntimeFile(path, 'runtime/versions.json')
+  let parsed: unknown
+  try {
+    parsed = await json(path)
+  } catch (cause) {
+    throw new BuildReleaseError('BUILD_PACKAGE_INVALID', `package: extracted ${path} is not valid JSON`, { cause })
+  }
+  if (field(parsed, 'schemaVersion') !== 1 || typeof field(parsed, 'node') !== 'string' || typeof field(parsed, 'pnpm') !== 'string') {
+    throw new BuildReleaseError('BUILD_PACKAGE_INVALID', `package: extracted ${path} has invalid runtime version metadata`)
+  }
+}
+
 /**
  * Check extracted package metadata and runtime, including the actual executable.
  * @param resources - The extracted application's resources directory.
@@ -285,7 +307,15 @@ export async function verifyExtractedRelease(resources: string, shellManifest: u
     || field(feed, 'updaterCacheDirName') !== '@deepseek-aidsh-desktop-updater') {
     throw new BuildReleaseError('BUILD_PACKAGE_INVALID', 'package: extracted updater configuration must retain the installed cache identity and production v2/latest feed')
   }
-  await checkArchitecture(join(resources, 'runtime', request.platform === 'darwin' ? 'node' : 'node.exe'), request.platform)
+  const runtimeDir = join(resources, 'runtime')
+  await checkArchitecture(join(runtimeDir, 'bin', request.platform === 'darwin' ? 'node' : 'node.exe'), request.platform)
+  if (request.platform === 'win32') {
+    await requireRuntimeFile(join(runtimeDir, 'bin', 'node.cmd'), 'runtime/bin/node.cmd')
+  }
+  await requireRuntimeFile(join(runtimeDir, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'), 'runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs')
+  const cliName = request.platform === 'darwin' ? 'dsh' : 'dsh.cmd'
+  await requireRuntimeFile(join(runtimeDir, 'cli', 'bin', cliName), `runtime/cli/bin/${cliName}`)
+  await verifyRuntimeVersionsFile(join(runtimeDir, 'versions.json'))
   if (request.platform === 'darwin') {
     const contents = resolve(resources, '..')
     const plist = join(contents, 'Info.plist')

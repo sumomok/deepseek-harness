@@ -40,7 +40,7 @@ import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import { parseArgs } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { DEPLOY_PNPM, filteredDeployArgs, verifyStagedPatches } from '../../../scripts/filtered-deploy.ts'
-import { BUILTIN_WEB_BUNDLES, DESKTOP_PROFILE, PLACEHOLDER_BUNDLES, seedBuiltinBundles } from '../src/profile-seed.ts'
+import { BUILTIN_WEB_BUNDLES, PLACEHOLDER_BUNDLES, seedBuiltinBundles } from '../src/profile-seed.ts'
 import { SERVER_LOG_ENV } from '../src/server.ts'
 import type { ReleaseIdentity, ReleasePlatform } from '../src/release-identity.ts'
 import { buildRelease, collectReleaseArtifacts, recordBuildStaging, verifyBuildSource, verifyBuildStaging, verifyPackagedRelease, verifyRuntimeVersion } from './build-release.ts'
@@ -51,7 +51,10 @@ import { packedTarball, type PackSource } from './npm-pack-cache.ts'
 import { assertDesktopClientTitle, DESKTOP_BUILD_STEPS, desktopRepositoryBuildEnvironment } from './client-build.ts'
 import { restoreHoistedDependencies, type RestoredHoist } from './legacy-hoists.ts'
 import { pinWorkspaceRanges, type PinnableManifest } from './pin-workspace-ranges.ts'
-import { pnpmLauncherProblems, stagePnpmLaunchers } from './pnpm-launcher-staging.ts'
+import {
+  cliLauncherProblems, pnpmLauncherProblems, runtimeVersionsProblems, stageCliLaunchers, stagePnpmLaunchers,
+  stageRuntimeVersions, stageWindowsNodeCmd, windowsNodeCmdProblems,
+} from './pnpm-launcher-staging.ts'
 import {
   findWithheldDirectories, INSTALLATION_PACKAGE, loadFailureLines, missingProductionDependencies, offeredInstallTargets,
   placeholderBundleProblems,
@@ -77,7 +80,8 @@ const STAGING = join(APP_DIR, 'staging')
 const SERVER_STAGING = join(STAGING, 'server')
 const DEPLOY_ROOT_PACKAGE = '@deepseek-ai/dsh-desktop-server'
 const DEPLOY_SOURCE_NODE_MODULES = join(ROOT, 'apps', 'desktop-server', 'node_modules')
-const SERVER_ENTRY = join('node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+const SERVER_ENTRY = join('node_modules', '@deepseek-ai', 'dsh-desktop-app', 'lib', 'boot.js')
+const CLI_ENTRY = join('node_modules', '@deepseek-ai', 'dsh-desktop-app', 'lib', 'cli.js')
 const FRONTEND_DIST_INDEX = join('node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist', 'index.html')
 /** Bundled runtime: pinned to the repo's Node floor (engines ^24.22.3 || >=26.13.1). */
 const NODE_VERSION = 'v24.22.3'
@@ -85,12 +89,16 @@ const NODE_WIN_X64_URL = `https://nodejs.org/dist/${NODE_VERSION}/win-x64/node.e
 const CACHE_DIR = join(APP_DIR, '.cache')
 /** Registry tarballs `npm pack` wrote, kept across runs ([[packedTarball]]). */
 const NPM_PACK_DIR = join(CACHE_DIR, 'npm-pack')
-/** The staged package manager, copied into `resources/runtime/pnpm` by scripts/after-pack.cjs. */
+/** The staged package manager, copied into `resources/runtime/primary-runtime/dependencies/pnpm` by scripts/after-pack.cjs. */
 const PNPM_STAGING = join(STAGING, 'pnpm')
 /** The staged package manager's entry, which the launcher scripts run under the bundled Node. */
 const PNPM_ENTRY = join('bin', 'pnpm.mjs')
-/** The staged pnpm launcher scripts, one per platform, copied into `resources/runtime` by scripts/after-pack.cjs. */
+/** The staged legacy pnpm launcher scripts, copied into `resources/runtime` by scripts/after-pack.cjs. */
 const PNPM_LAUNCHER_STAGING = join(STAGING, 'pnpm-launchers')
+/** The staged CLI launcher scripts, copied into `resources/runtime/cli/bin` by scripts/after-pack.cjs. */
+const CLI_LAUNCHER_STAGING = join(STAGING, 'cli-launchers')
+/** The staged runtime version metadata, copied into `resources/runtime/versions.json` by scripts/after-pack.cjs. */
+const RUNTIME_VERSIONS_STAGING = join(STAGING, 'runtime-versions.json')
 
 interface Cli {
   mac: boolean
@@ -621,15 +629,16 @@ async function stagePnpm(): Promise<void> {
 /** Stage the bundled Node runtime for one platform; [[stagePnpm]] stages the pnpm that runs on it. */
 async function stageRuntime(platform: 'darwin' | 'win'): Promise<void> {
   const dir = join(STAGING, 'runtime', platform)
+  const binDir = join(dir, 'bin')
   await rm(dir, { recursive: true, force: true })
-  await mkdir(dir, { recursive: true })
+  await mkdir(binDir, { recursive: true })
   if (platform === 'darwin') {
     // The build machine's own Node is the tested engines match.
     if (!process.version.startsWith('v24.')) {
       throw new Error(`package: build Node is ${process.version}; the bundled runtime must be the tested v24 line.`)
     }
-    await copyFile(process.execPath, join(dir, 'node'))
-    await chmod(join(dir, 'node'), 0o755)
+    await copyFile(process.execPath, join(binDir, 'node'))
+    await chmod(join(binDir, 'node'), 0o755)
     return
   }
   const cached = join(CACHE_DIR, `node-${NODE_VERSION}-win-x64.exe`)
@@ -649,12 +658,18 @@ async function stageRuntime(platform: 'darwin' | 'win'): Promise<void> {
     await copyFile(`${cached}.part`, cached)
     await rm(`${cached}.part`)
   }
-  await copyFile(cached, join(dir, 'node.exe'))
+  await copyFile(cached, join(binDir, 'node.exe'))
+  const nodeCmd = join(binDir, 'node.cmd')
+  await stageWindowsNodeCmd(nodeCmd)
+  const nodeCmdProblems = await windowsNodeCmdProblems(nodeCmd)
+  if (nodeCmdProblems.length > 0) {
+    throw new Error(`package: staged Windows node.cmd is invalid:\n  ${nodeCmdProblems.join('\n  ')}`)
+  }
 }
 
 /** Verify the staged server answers the packaged layout's launch contract. */
 async function verifyStaging(): Promise<void> {
-  for (const required of [SERVER_ENTRY, FRONTEND_DIST_INDEX]) {
+  for (const required of [SERVER_ENTRY, CLI_ENTRY, FRONTEND_DIST_INDEX]) {
     const path = join(SERVER_STAGING, required)
     if (!existsSync(path)) {
       throw new Error(`package: staged server is missing ${required} — run without --skip-repo-build/--skip-deploy.`)
@@ -667,6 +682,18 @@ async function verifyStaging(): Promise<void> {
   const launcherProblems = await pnpmLauncherProblems(PNPM_LAUNCHER_STAGING)
   if (launcherProblems.length > 0) {
     throw new Error(`package: the staged pnpm launchers are not what the payload ships:\n  ${launcherProblems.join('\n  ')}`)
+  }
+  const cliProblems = await cliLauncherProblems(CLI_LAUNCHER_STAGING)
+  if (cliProblems.length > 0) {
+    throw new Error(`package: the staged CLI launchers are not what the payload ships:\n  ${cliProblems.join('\n  ')}`)
+  }
+  const versionsProblems = await runtimeVersionsProblems(RUNTIME_VERSIONS_STAGING, {
+    schemaVersion: 1,
+    node: NODE_VERSION,
+    pnpm: await pnpmVersion(),
+  })
+  if (versionsProblems.length > 0) {
+    throw new Error(`package: the staged runtime-versions.json is invalid:\n  ${versionsProblems.join('\n  ')}`)
   }
   // Found by unscoped name at any depth, wider than the copies
   // `withholdPackages` removes, so any other directory of that name fails here.
@@ -699,10 +726,10 @@ async function verifyStaging(): Promise<void> {
   }
   verifyMacCuaHelper(join(SERVER_STAGING, 'node_modules', CUA_MACOS_PACKAGE), process.arch, { checkExecBit: process.platform !== 'win32' })
   verifyWindowsCuaHelper(join(SERVER_STAGING, 'node_modules', CUA_WINDOWS_PACKAGE), 'x64')
-  // Resolution smoke on the staged tree: `--version` imports the launcher
-  // graph, so a package the deployer dropped (a link: override the manifest
-  // forgot to list directly) fails the build here instead of on first launch.
-  await run('staged launcher smoke', process.execPath, [join(SERVER_STAGING, SERVER_ENTRY), '--version'], SERVER_STAGING)
+  // Resolution smoke on the staged tree: `--version` imports the CLI graph,
+  // so a package the deployer dropped (a link: override the manifest forgot to
+  // list directly) fails the build here instead of on first launch.
+  await run('staged CLI smoke', process.execPath, [join(SERVER_STAGING, CLI_ENTRY), '--version'], SERVER_STAGING)
 }
 
 /**
@@ -759,7 +786,7 @@ async function verifyStagedBoot(root: string, buildHome: string): Promise<void> 
   // server answers one fetch and is killed seconds later, so the tab it would
   // open lands on a port that is already gone. A build should not reach for the
   // developer's browser, and the shell declines the same handoff for its own.
-  const child = spawn(process.execPath, [join(root, SERVER_ENTRY), '--profile', DESKTOP_PROFILE, '--port', '0', '--no-open'], {
+  const child = spawn(process.execPath, [join(root, SERVER_ENTRY), '--port', '0', '--no-open'], {
     cwd: root,
     env: stagedServerEnv(process.env, join(buildHome, 'dsh-server.log')),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -819,7 +846,7 @@ async function verifyStagedBoot(root: string, buildHome: string): Promise<void> 
   if (bootFailures.length > 0) {
     throw new Error(`package: staged boot started without part of its profile:\n  ${bootFailures.join('\n  ')}`)
   }
-  const dump = await captureNode([join(root, SERVER_ENTRY), '--profile', DESKTOP_PROFILE, '--dump-config'], root)
+  const dump = await captureNode([join(root, SERVER_ENTRY), '--dump-config'], root)
   const dumpFailures = loadFailureLines(dump.stderr)
   if (dump.code !== 0 || dumpFailures.length > 0) {
     throw new Error(`package: staged --dump-config failed (exit ${String(dump.code)}):\n${dump.stderr.split('\n').slice(-20).join('\n')}`)
@@ -830,6 +857,16 @@ async function verifyStagedBoot(root: string, buildHome: string): Promise<void> 
   }
   verifyDesktopLayer(dump.stdout)
   console.log('package: staged profile composed every seeded bundle, the desktop layer included')
+  // Proves bundle-closure.ts preserved every dependency the installed CLI needs.
+  const cliVersion = await captureNode([join(root, CLI_ENTRY), '--version'], root)
+  if (cliVersion.code !== 0) {
+    throw new Error(`package: staged CLI --version failed (exit ${String(cliVersion.code)}):\n${cliVersion.stderr}`)
+  }
+  const cliPlugins = await captureNode([join(root, CLI_ENTRY), 'plugin', '--profile', 'desktop', 'list'], root)
+  if (cliPlugins.code !== 0) {
+    throw new Error(`package: staged CLI plugin list failed (exit ${String(cliPlugins.code)}):\n${cliPlugins.stderr}`)
+  }
+  console.log('package: staged CLI --version and plugin list verified')
 }
 
 /**
@@ -1140,7 +1177,7 @@ async function deriveServerPayload(target: PayloadTarget, staged: PayloadSnapsho
     console.log(`package: WARNING — ${String(194 - relative.length)} chars from the installer's MAX_PATH budget:\n  ${relative}`)
   }
   // Resolution smoke on every payload; the host's own payload additionally boots.
-  await run(`pruned ${target} payload smoke`, process.execPath, [join(destination, SERVER_ENTRY), '--version'], destination)
+  await run(`pruned ${target} payload CLI smoke`, process.execPath, [join(destination, CLI_ENTRY), '--version'], destination)
   const cuaSmoke = await captureNode([
     '--input-type=module', '-e',
     "import { pathToFileURL } from 'node:url'; const m = await import(pathToFileURL(process.argv[1]).href); if (typeof m.apply !== 'function') throw new Error('missing apply')",
@@ -1226,6 +1263,12 @@ async function prepareRelease(cli: Cli, buildHome: string, identity: ReleaseIden
   }
   // Written on every run, `--skip-deploy` included: they are text this
   // repository owns, and verifyStaging checks them whatever else was skipped.
+  await stageCliLaunchers(CLI_LAUNCHER_STAGING)
+  await stageRuntimeVersions(RUNTIME_VERSIONS_STAGING, {
+    schemaVersion: 1,
+    node: NODE_VERSION,
+    pnpm: await pnpmVersion(),
+  })
   await stagePnpmLaunchers(PNPM_LAUNCHER_STAGING)
   await verifyStaging()
   if (!cli.skipDeploy) await recordBuildStaging(SERVER_STAGING, identity)

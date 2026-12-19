@@ -63,7 +63,7 @@
 # Three kinds of process can hold a file inside the install directory:
 #
 #   ${APP_EXECUTABLE_FILENAME}  the app, asked to quit a moment ago,
-#   node.exe                    its embedded server, under resources\runtime,
+#   node.exe                    its embedded server, under resources\runtime\bin,
 #   elevate.exe                 the updater's own launcher, under resources.
 #
 # The first two are on their way out, so they are waited for and only then

@@ -43,7 +43,7 @@
 'use strict'
 
 const { execFileSync } = require('node:child_process')
-const { chmodSync, existsSync, readdirSync, rmSync, writeFileSync } = require('node:fs')
+const { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { signMacApp } = require('./sign-mac.cjs')
 
@@ -82,30 +82,57 @@ module.exports = async function afterPack(context) {
   execFileSync('cp', ['-R', source, server])
   console.log(`after-pack: copied ${source} into ${server}`)
 
-  // Beside the bundled Node that runs it: the launcher script copied below
-  // runs `runtime/pnpm/bin/pnpm.mjs` under `runtime/node`, which is how
-  // upstream's plugin manager installs on a machine with no package manager.
-  // `runtime/` itself is already there, from the platform's extraResources
-  // entry.
+  // Verify the platform's bundled Node runtime laid down by extraResources
+  // before sealing the macOS bundle.
+  const runtimeDir = join(resources, 'runtime')
+  const runtimeNode = join(runtimeDir, 'bin', isMac ? 'node' : 'node.exe')
+  if (!existsSync(runtimeNode)) throw new Error(`after-pack: bundled Node runtime is missing at ${runtimeNode}`)
+  if (context.electronPlatformName === 'win32') {
+    const nodeCmd = join(runtimeDir, 'bin', 'node.cmd')
+    if (!existsSync(nodeCmd)) throw new Error(`after-pack: Windows node.cmd wrapper is missing at ${nodeCmd}`)
+  }
+
+  // Copy pnpm into `runtime/primary-runtime/dependencies/pnpm`, matching the
+  // official 0.3.0-rc.4 runtime layout.
   const pnpmSource = join(__dirname, '..', 'staging', 'pnpm')
   if (!existsSync(pnpmSource)) throw new Error(`after-pack: no staged package manager at ${pnpmSource}`)
-  const pnpm = join(resources, 'runtime', 'pnpm')
+  const pnpmParent = join(runtimeDir, 'primary-runtime', 'dependencies')
+  mkdirSync(pnpmParent, { recursive: true })
+  const pnpm = join(pnpmParent, 'pnpm')
   rmSync(pnpm, { recursive: true, force: true })
   execFileSync('cp', ['-R', pnpmSource, pnpm])
   if (!existsSync(join(pnpm, 'bin', 'pnpm.mjs'))) throw new Error(`after-pack: ${pnpm} carries no bin/pnpm.mjs`)
   console.log(`after-pack: copied ${pnpmSource} into ${pnpm}`)
 
-  // The platform's pnpm launcher, whose path the shell hands the server as
-  // DSH_DESKTOP_PNPM. The file names restate PNPM_LAUNCHERS in
-  // src/pnpm-launcher.ts, which this CommonJS hook cannot import;
-  // scripts/package.ts stages both under these names.
+  // Copy the platform's CLI launcher into `runtime/cli/bin/`. File names restate
+  // CLI_LAUNCHERS in src/pnpm-launcher.ts, which this CommonJS hook cannot import.
+  const cliName = context.electronPlatformName === 'win32' ? 'dsh.cmd' : 'dsh'
+  const cliSource = join(__dirname, '..', 'staging', 'cli-launchers', cliName)
+  if (!existsSync(cliSource)) throw new Error(`after-pack: no staged CLI launcher at ${cliSource}`)
+  const cliBinDir = join(runtimeDir, 'cli', 'bin')
+  mkdirSync(cliBinDir, { recursive: true })
+  const cliLauncher = join(cliBinDir, cliName)
+  execFileSync('cp', [cliSource, cliLauncher])
+  if (isMac) chmodSync(cliLauncher, 0o755)
+  console.log(`after-pack: copied ${cliSource} into ${cliLauncher}`)
+
+  // Copy the platform's legacy pnpm launcher, whose path the shell hands the
+  // server as DSH_DESKTOP_PNPM. File names restate PNPM_LAUNCHERS in
+  // src/pnpm-launcher.ts, which this CommonJS hook cannot import.
   const launcherName = context.electronPlatformName === 'win32' ? 'dsh-pnpm.cmd' : 'dsh-pnpm'
   const launcherSource = join(__dirname, '..', 'staging', 'pnpm-launchers', launcherName)
   if (!existsSync(launcherSource)) throw new Error(`after-pack: no staged pnpm launcher at ${launcherSource}`)
-  const launcher = join(resources, 'runtime', launcherName)
+  const launcher = join(runtimeDir, launcherName)
   execFileSync('cp', [launcherSource, launcher])
   if (isMac) chmodSync(launcher, 0o755)
   console.log(`after-pack: copied ${launcherSource} into ${launcher}`)
+
+  // Copy runtime versions metadata into `runtime/versions.json`.
+  const versionsSource = join(__dirname, '..', 'staging', 'runtime-versions.json')
+  if (!existsSync(versionsSource)) throw new Error(`after-pack: no staged runtime versions at ${versionsSource}`)
+  const versionsTarget = join(runtimeDir, 'versions.json')
+  execFileSync('cp', [versionsSource, versionsTarget])
+  console.log(`after-pack: copied ${versionsSource} into ${versionsTarget}`)
 
   if (isMac) {
     signMacApp({ appPath, log: line => { console.log(line) } })
