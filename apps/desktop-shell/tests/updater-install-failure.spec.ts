@@ -1115,14 +1115,14 @@ describe('disk space guards and ENOSPC recovery', () => {
 
   it('blocks macOS AppTranslocation and EROFS before confirmation, and permits EACCES', async () => {
     onPlatform('darwin')
-    fixture.realpathOverride = target => target.endsWith('DSH Desktop.app')
-      ? '/private/var/folders/xx/T/AppTranslocation/abcd/d/DSH Desktop.app'
-      : target
     const { host, steps } = recordingHost()
     const { setupUpdates, updateActions } = await import('../src/updater.ts')
     setupUpdates(host)
     await reachReady(host, updateActions)
 
+    fixture.realpathOverride = target => target.endsWith('DSH Desktop.app')
+      ? '/private/var/folders/xx/T/AppTranslocation/abcd/d/DSH Desktop.app'
+      : target
     updateActions(host).install()
     await vi.waitFor(() => { expect(fixture.dialogs).toHaveLength(1) })
     expect(fixture.dialogDetails[0]?.message).toBe('当前位置无法直接更新')
@@ -1235,5 +1235,75 @@ describe('disk space guards and ENOSPC recovery', () => {
     expect(existsSync(join(pending, ARTIFACT))).toBe(false)
     expect(receipt()).toBeUndefined()
     expect(lines.join('')).toContain('skipping differential baseline retention due to insufficient disk space')
+  })
+
+  it.each([
+    {
+      label: 'EROFS',
+      setup: () => {
+        fixture.accessOverride = () => { throw Object.assign(new Error('read-only'), { code: 'EROFS' }) }
+      },
+      expected: '只读磁盘映像',
+    },
+    {
+      label: 'AppTranslocation',
+      setup: () => {
+        fixture.realpathOverride = target => target.endsWith('DSH Desktop.app')
+          ? '/private/var/folders/xx/T/AppTranslocation/abcd/d/DSH Desktop.app'
+          : target
+      },
+      expected: '系统临时安全目录',
+    },
+  ])('blocks cold-launch macOS $label before download space check without demoting', async ({ setup, expected }) => {
+    onPlatform('darwin')
+    // Keep reported free space critically low so passing location checks first is observable.
+    fixture.statfsOverride = () => ({ bavail: 10, bsize: MIB })
+    setup()
+    const { host, lines } = recordingHost()
+    const { setupUpdates, updateActions } = await import('../src/updater.ts')
+    setupUpdates(host)
+    const actions = updateActions(host)
+    actions.check()
+
+    await vi.waitFor(() => { expect(actions.state().phase).toBe('failed') })
+    expect(fixture.downloadCalls).toBe(0)
+    const reason = actions.state().reason ?? ''
+    expect(reason).toContain(expected)
+    expect(reason).not.toContain('磁盘空间不足')
+    expect(reason).not.toMatch(FORBIDDEN_JARGON)
+    expect(lines.join('')).not.toContain('in-place update unavailable')
+  })
+
+  it('permits cold-launch macOS EACCES to proceed with download', async () => {
+    onPlatform('darwin')
+    fixture.statfsOverride = () => ({ bavail: 10_000, bsize: MIB })
+    fixture.accessOverride = () => { throw Object.assign(new Error('permission denied'), { code: 'EACCES' }) }
+    const { host } = recordingHost()
+    const { setupUpdates, updateActions } = await import('../src/updater.ts')
+    setupUpdates(host)
+    await reachReady(host, updateActions)
+
+    expect(fixture.downloadCalls).toBe(1)
+  })
+
+  it('shows Applications-folder guidance in mandatory download retry dialog for macOS EROFS', async () => {
+    onPlatform('darwin')
+    fixture.info = { ...fixture.info, minimumBuildSequence: 35 }
+    fixture.statfsOverride = () => ({ bavail: 10, bsize: MIB })
+    fixture.accessOverride = () => { throw Object.assign(new Error('read-only'), { code: 'EROFS' }) }
+    fixture.answers = [1]
+    const { host } = recordingHost()
+    const { launchGate } = await import('../src/updater.ts')
+
+    expect(await launchGate(host, () => undefined)).toBe(true)
+    await vi.waitFor(() => { expect(fixture.quits).toBe(1) })
+    expect(fixture.downloadCalls).toBe(0)
+    const detail = fixture.dialogDetails[0]?.detail ?? ''
+    expect(detail).toContain('只读磁盘映像')
+    expect(detail).toContain('应用程序')
+    expect(detail).not.toContain('磁盘空间不足')
+    expect(detail).not.toContain('请清理磁盘空间后重试')
+    expect(detail).not.toContain('检查网络后重试')
+    expect(detail).not.toMatch(FORBIDDEN_JARGON)
   })
 })

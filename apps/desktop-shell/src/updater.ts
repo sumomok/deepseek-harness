@@ -320,8 +320,8 @@ let sharedCheck: Promise<UpdateOffer | undefined> | undefined
  */
 let downloading = false
 
-/** Detailed plain-Chinese space shortage message from the latest download failure, if any. */
-let lastDownloadSpaceDetail: string | undefined
+/** Detailed plain-Chinese block message and follow-up hint from the latest download failure, if any. */
+let lastDownloadBlock: { detail: string; hint: string } | undefined
 
 /** Progress hook bound to the active download's live free-space guard, if any. */
 let activeDownloadGuard: { onProgress: (transferred: number, total?: number) => void } | undefined
@@ -1160,13 +1160,25 @@ async function download(
   // bytes already moving are for that same artifact.
   if (downloading) return true
   downloading = true
-  lastDownloadSpaceDetail = undefined
+  lastDownloadBlock = undefined
   const cacheDir = updaterCacheDir()
   try {
     const alreadyStaged = isArtifactAlreadyStaged(cacheDir, offer)
     if (!alreadyStaged) {
       const paths = resolveSpacePaths()
       if (paths !== undefined) {
+        if (paths.platform === 'darwin') {
+          const location = checkMacInstallLocation(paths.installDir)
+          if (!location.ok) {
+            host.log(`[updater] download blocked by macOS bundle location (${paths.installDir}): ${location.reason}\n`)
+            lastDownloadBlock = {
+              detail: `${location.reason}\n当前版本未受影响，应用会继续运行。`,
+              hint: '请将应用移至「应用程序」文件夹后重新启动。',
+            }
+            updateState(host).downloadFailed(location.reason)
+            return false
+          }
+        }
         const demands = downloadSpaceDemands({ ...paths, artifactSize: offer.artifact.size, alreadyStaged: false })
         let spaceCheck = checkVolumeSpace(demands, paths.platform)
         logSpaceWarnings(host, spaceCheck.warnings)
@@ -1179,7 +1191,10 @@ async function download(
         if (!spaceCheck.ok) {
           host.log(`[updater] download blocked by insufficient disk space: ${describeShortagesForLog(spaceCheck.shortages)}\n`)
           const formatted = formatSpaceShortage(spaceCheck.shortages, 'download')
-          lastDownloadSpaceDetail = formatted.detail
+          lastDownloadBlock = {
+            detail: formatted.detail,
+            hint: '请清理磁盘空间后重试，或退出应用稍后再启动。',
+          }
           updateState(host).downloadFailed(formatted.summary)
           return false
         }
@@ -1261,7 +1276,7 @@ async function download(
       },
     })
     if (outcome !== 'exhausted') return true
-    updateState(host).downloadFailed(lastDownloadSpaceDetail ?? 'the transfer could not be completed')
+    updateState(host).downloadFailed('the transfer could not be completed')
     return false
   } catch (error) {
     const detail = describeDownloadError(error)
@@ -1271,10 +1286,16 @@ async function download(
       const shortage = shortageOfDiskSpaceError(error)
       if (shortage !== undefined) {
         const formatted = formatSpaceShortage([shortage], 'downloading')
-        lastDownloadSpaceDetail = formatted.detail
+        lastDownloadBlock = {
+          detail: formatted.detail,
+          hint: '请清理磁盘空间后重试，或退出应用稍后再启动。',
+        }
         updateState(host).downloadFailed(formatted.summary)
       } else {
-        lastDownloadSpaceDetail = '下载更新时磁盘空间不足，已停止下载并清理临时文件。当前版本未受影响，请清理磁盘空间后重试。'
+        lastDownloadBlock = {
+          detail: '下载更新时磁盘空间不足，已停止下载并清理临时文件。当前版本未受影响，请清理磁盘空间后重试。',
+          hint: '请清理磁盘空间后重试，或退出应用稍后再启动。',
+        }
         updateState(host).downloadFailed('磁盘空间不足，已停止下载更新并清理临时文件。请清理空间后重试。')
       }
       return false
@@ -1527,8 +1548,8 @@ async function blockWithInstaller(host: UpdateHost, offer: UpdateOffer): Promise
     // blocking path adds is that this one has no tier to fall back to.
     host.log(`[updater] mandatory download cannot proceed: ${describeDownloadError(error)}\n`)
   }
-  const spaceDetail = lastDownloadSpaceDetail
-  await retryMandatoryDownload(host, offer, spaceDetail ?? '下载没有完成。', spaceDetail !== undefined)
+  const block = lastDownloadBlock
+  await retryMandatoryDownload(host, offer, block?.detail ?? '下载没有完成。', block?.hint)
 }
 
 /**
@@ -1542,16 +1563,15 @@ async function blockWithInstaller(host: UpdateHost, offer: UpdateOffer): Promise
  * installs, and nothing lets the app open.
  * @param host - logging and quit coordination from the main process.
  * @param offer - the candidate the launch is blocked on.
- * @param detail - what went wrong, in one line.
- * @param isSpace - whether the failure was caused by insufficient disk space.
+ * @param detail - what went wrong, in plain text.
+ * @param hint - optional follow-up action shown beneath `detail`.
  */
 async function retryMandatoryDownload(
   host: UpdateHost,
   offer: UpdateOffer,
   detail: string,
-  isSpace = false,
+  hint = '检查网络后重试,或退出应用稍后再启动。',
 ): Promise<void> {
-  const hint = isSpace ? '请清理磁盘空间后重试，或退出应用稍后再启动。' : '检查网络后重试,或退出应用稍后再启动。'
   const answer = await ask({
     type: 'error',
     title: '更新下载失败',

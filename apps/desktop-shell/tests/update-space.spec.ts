@@ -609,4 +609,24 @@ describe('formatSpaceShortage', () => {
     expect(active.summary).not.toMatch(FORBIDDEN_JARGON)
     expect(active.detail).not.toMatch(FORBIDDEN_JARGON)
   })
+
+  it('rounds GB free space down and required space up without IEEE-754 drift', () => {
+    const rounded = formatSpaceShortage([{
+      location: '/Applications',
+      freeBytes: 1.199 * GIB,
+      requiredBytes: 2.344 * GIB,
+      labels: ['应用安装目录'],
+    }], 'download')
+    expect(rounded.summary).toContain('/Applications 剩余 1.1 GB，需要至少 2.4 GB')
+    expect(rounded.detail).toContain('剩余 1.1 GB，需要至少 2.4 GB')
+
+    const exact = formatSpaceShortage([{
+      location: '/Applications',
+      freeBytes: 1.1 * GIB,
+      requiredBytes: 1.1 * GIB,
+      labels: ['应用安装目录'],
+    }], 'download')
+    expect(exact.summary).toContain('/Applications 剩余 1.1 GB，需要至少 1.1 GB')
+    expect(exact.detail).toContain('剩余 1.1 GB，需要至少 1.1 GB')
+  })
 })

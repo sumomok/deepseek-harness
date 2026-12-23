@@ -730,7 +730,11 @@ export function reclaimUpdaterCache(cacheDir: string, options?: { keepPart?: str
 function formatBytes(bytes: number, rounding: 'floor' | 'ceil'): string {
   const safe = Math.max(0, bytes)
   if (safe === 0) return '0 MB'
-  if (safe >= GIB) return `${(safe / GIB).toFixed(1)} GB`
+  if (safe >= GIB) {
+    const scaled = Number(((safe * 10) / GIB).toFixed(6))
+    const tenths = rounding === 'floor' ? Math.floor(scaled) : Math.ceil(scaled)
+    return `${(tenths / 10).toFixed(1)} GB`
+  }
   const mb = rounding === 'floor' ? Math.floor(safe / MIB) : Math.max(1, Math.ceil(safe / MIB))
   if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`
   return `${String(mb)} MB`
