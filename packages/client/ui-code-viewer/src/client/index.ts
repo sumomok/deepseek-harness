@@ -25,6 +25,7 @@ export type { CodeViewerLocaleKey } from './locales.ts'
 
 const NS = 'codeViewer'
 const FIND = { code: 'KeyF', modifiers: ['primary'] } as const
+const SEARCH_MESSAGES_ID = 'search.messages' as ShortcutCommandId
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -122,10 +123,14 @@ export function apply(ctx: ClientContext): void {
     const mac = binding.modifiers.includes('meta')
     const primary = mac ? 'meta' : 'control'
     const overlapsFind = (entry: ShortcutCatalogEntry): boolean =>
-      entry.modified && entry.issue === null && entry.binding !== null
+      entry.issue === null && entry.binding !== null
       && entry.binding.modifiers.length === 1 && entry.binding.modifiers[0] === primary
       && (entry.binding.code === 'KeyF' || entry.binding.secondCode === 'KeyF')
+    const overlapsUserFind = (entry: ShortcutCatalogEntry): boolean =>
+      entry.modified && overlapsFind(entry)
+    const findHint: FindShortcut = { keys, aria: mac ? 'Meta+F' : 'Control+F' }
     let findReserved = false
+    let localFindEnabled = true
     scope.effect(() => {
       const composition = observeComposition(document)
       searchEscapeState = { primary, composition }
@@ -134,16 +139,29 @@ export function apply(ctx: ClientContext): void {
         searchEscapeState = undefined
       }
     }, 'ui-code-viewer: search escape')
-    // Only Find in file is listed when unclaimed: a fixed row reserves its bindings, so yielding whenever an editable
-    // command carries a user-saved Mod+F override preserves existing user keybindings across upgrades.
+    // Only reserve Find in file as a fixed binding when Mod+F is unclaimed: yielding to a user-saved override preserves
+    // custom keybindings across upgrades, while omitting the fixed reservation when a Desktop default command shares
+    // Mod+F (such as search.messages) avoids blocking that command with a conflict and lets focus route local find.
     scope.effect(() => {
       let releaseFixed: (() => void) | undefined
       const syncFindReservation = (): void => {
-        if (scope.shortcuts.catalog.getSnapshot().some(overlapsFind)) {
+        const catalog = scope.shortcuts.catalog.getSnapshot()
+        const userClaimed = catalog.some(overlapsUserFind)
+        const defaultClaimed = !userClaimed && (catalog.some(overlapsFind)
+          || (scope.shortcuts.runtime === 'desktop' && catalog.some(entry => entry.id === SEARCH_MESSAGES_ID)))
+        localFindEnabled = !userClaimed
+        if (userClaimed) {
           findReserved = false
           releaseFixed?.()
           releaseFixed = undefined
           findShortcut.set(undefined)
+          return
+        }
+        if (defaultClaimed) {
+          findReserved = false
+          releaseFixed?.()
+          releaseFixed = undefined
+          if (findShortcut.getSnapshot() === undefined) findShortcut.set(findHint)
           return
         }
         if (!findReserved) {
@@ -151,7 +169,7 @@ export function apply(ctx: ClientContext): void {
           releaseFixed = scope.shortcuts.registerFixed({
             id: 'codeViewer.find' as ShortcutCommandId, label: () => t('search'), keys, bindings: [FIND], group: 'application',
           })
-          findShortcut.set({ keys, aria: mac ? 'Meta+F' : 'Control+F' })
+          findShortcut.set(findHint)
         }
       }
       syncFindReservation()
@@ -159,6 +177,7 @@ export function apply(ctx: ClientContext): void {
       return () => {
         unsubscribe()
         findReserved = false
+        localFindEnabled = false
         releaseFixed?.()
         findShortcut.set(undefined)
       }
@@ -173,7 +192,7 @@ export function apply(ctx: ClientContext): void {
       if (run === undefined) return
       const action = codeKeyAction(gesture, context.target, primary)
       if (action === undefined) return
-      if (!findReserved && (action === 'openSearchPanel' || action === 'focusSearchField')) return
+      if (!localFindEnabled && (action === 'openSearchPanel' || action === 'focusSearchField')) return
       input.consume()
       run(action)
     }), 'ui-code-viewer: keyboard forwarding')

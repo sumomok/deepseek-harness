@@ -612,6 +612,157 @@ describe('code.viewer factory and keyboard forwarding', () => {
     expect(document.activeElement).toBe(view.getByRole('textbox', { name: 'Find' }))
   })
 
+  it('shares Desktop Mod+F with default search.messages by focus without flagging a conflict', async () => {
+    const rt = await SlotTestRuntime.create()
+    runtime = rt
+    const locale = new LocaleRuntime(rt.ctx)
+    rt.ctx.provide('locale', locale)
+    rt.slots.installLocale(locale)
+    locale.setLocale('en')
+    document.documentElement.dataset.platform = 'win32'
+    let currentSnapshot: ShortcutConfigSnapshot = {
+      ...initialShortcutConfig(),
+      revision: 'rev-1' as ShortcutRevision,
+      sequence: 1,
+      status: 'ready',
+      error: null,
+      usingDefaults: true,
+      document: { schemaVersion: 2, profiles: {} },
+    }
+    let publishConfig: ((next: ShortcutConfigSnapshot) => void) | undefined
+    let nativeKeyListener: ((input: {
+      kind: 'keyboard'
+      revision: ShortcutRevision
+      frameName: string
+      code: string
+      repeat: boolean
+      control: boolean
+      alt: boolean
+      shift: boolean
+      meta: boolean
+    }) => void) | undefined
+    Object.defineProperty(window, 'dshDesktop', {
+      configurable: true,
+      value: {
+        keyboard: {
+          closeWindow: vi.fn(),
+          subscribe: vi.fn((listener: typeof nativeKeyListener) => {
+            nativeKeyListener = listener
+            return () => { nativeKeyListener = undefined }
+          }),
+        },
+        shortcuts: {
+          get: vi.fn(async () => currentSnapshot),
+          edit: vi.fn(async (edit: { type: string }) => {
+            currentSnapshot = edit.type === 'set'
+              ? {
+                ...currentSnapshot,
+                revision: 'rev-2' as ShortcutRevision,
+                sequence: 2,
+                usingDefaults: false,
+                document: {
+                  schemaVersion: 2,
+                  profiles: { 'desktop:windows': { 'search.messages': { code: 'KeyF', modifiers: ['control', 'shift'] } } },
+                },
+              }
+              : {
+                ...currentSnapshot,
+                revision: 'rev-3' as ShortcutRevision,
+                sequence: 3,
+                usingDefaults: true,
+                document: { schemaVersion: 2, profiles: {} },
+              }
+            publishConfig?.(currentSnapshot)
+            return { status: 'saved' as const, snapshot: currentSnapshot }
+          }),
+          recording: vi.fn(async () => {}),
+          subscribe: vi.fn((listener: (next: ShortcutConfigSnapshot) => void) => {
+            publishConfig = listener
+            return () => { publishConfig = undefined }
+          }),
+        },
+      },
+    })
+    await rt.mount(ShortcutsService, syncedConfig({}))
+    const shortcuts = rt.ctx.get('shortcuts')!
+    const globalSearchOpened = vi.fn()
+    shortcuts.register({
+      id: 'search.messages' as ShortcutCommandId,
+      label: () => 'Search messages',
+      aliases: [],
+      defaults: {
+        'desktop:macos': { code: 'KeyF', modifiers: ['primary'] },
+        'desktop:windows': { code: 'KeyF', modifiers: ['primary'] },
+        'desktop:linux': { code: 'KeyF', modifiers: ['primary'] },
+      },
+      regions: ['page', 'editable'],
+      modals: [],
+      resolve: (context) => {
+        if (context.source !== 'menu' && context.target?.closest('.cm-editor') != null) return { status: 'pass' }
+        return { status: 'handled', run: globalSearchOpened }
+      },
+    })
+    await rt.mount({ inject: [...inject], apply })
+    function Frame({ renderFactorySlot }: PropsRenderFactories) {
+      return (
+        <div>
+          <button type="button">Outside focus</button>
+          {renderFactorySlot('code.viewer', {
+            code: 'const alpha = 1\nconst beta = 2',
+            path: 'sample.ts',
+            onLoadFailure: vi.fn(),
+          })}
+        </div>
+      )
+    }
+    await rt.root.declare({}, Frame)
+    const view = rt.renderRoot()
+    await waitFor(() => {
+      expect(shortcuts.config.getSnapshot().status).toBe('ready')
+    })
+    // Default search.messages keeps Ctrl+F without conflict while Find in file keeps its keycap and editor focus handling.
+    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
+    expect(shortcuts.catalog.getSnapshot().find(row => row.id === ('search.messages' as ShortcutCommandId))?.conflicts).toEqual([])
+    const findButton = view.getByRole('button', { name: 'Find in file' })
+    expect(findButton.getAttribute('aria-keyshortcuts')).toBe('Control+F')
+
+    // Outside `.cm-editor`, Desktop Ctrl+F invokes global search.messages.
+    view.getByRole('button', { name: 'Outside focus' }).focus()
+    nativeKeyListener?.({
+      kind: 'keyboard', revision: currentSnapshot.revision, frameName: '', code: 'KeyF',
+      repeat: false, control: true, alt: false, shift: false, meta: false,
+    })
+    expect(globalSearchOpened).toHaveBeenCalledTimes(1)
+    expect(view.queryByRole('textbox', { name: 'Find' })).toBeNull()
+
+    // Inside `.cm-editor`, search.messages yields so Find in file opens via DOM keydown.
+    const cm = EditorView.findFromDOM(view.container.querySelector<HTMLElement>('.cm-editor')!)!
+    cm.focus()
+    nativeKeyListener?.({
+      kind: 'keyboard', revision: currentSnapshot.revision, frameName: '', code: 'KeyF',
+      repeat: false, control: true, alt: false, shift: false, meta: false,
+    })
+    expect(globalSearchOpened).toHaveBeenCalledTimes(1)
+    expect(press(cm.contentDOM, 'KeyF', { ctrlKey: true })).toBe(true)
+    expect(document.activeElement).toBe(view.getByRole('textbox', { name: 'Find' }))
+
+    // Remapping search.messages away from Mod+F does not lock Mod+F behind a fixed reservation, so reset stays conflict-free.
+    await act(async () => {
+      await shortcuts.edit(
+        { type: 'set', id: 'search.messages' as ShortcutCommandId, binding: { code: 'KeyF', modifiers: ['control', 'shift'] } },
+        shortcuts.config.getSnapshot().revision,
+      )
+    })
+    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
+    await act(async () => {
+      await shortcuts.edit(
+        { type: 'reset', id: 'search.messages' as ShortcutCommandId },
+        shortcuts.config.getSnapshot().revision,
+      )
+    })
+    expect(shortcuts.catalog.getSnapshot().find(row => row.id === ('search.messages' as ShortcutCommandId))?.conflicts).toEqual([])
+  })
+
   it('skips composing, locally handled, and modal input', async () => {
     const h = await open(['alpha beta'])
     const cm = h.editor(0)
