@@ -777,7 +777,9 @@ export class BasicCompactionEngine extends CompactionEngine {
     let stoppedForFloor = false
     let stoppedForCheckpoint = false
     for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
-      const range = selectCompactableRangeAtTurnBoundary(agent.session, measurement, spec.retainTokens, scan.boundaries)
+      const range = spec.retainTail
+        ? selectCompactableRangeAtTurnBoundary(agent.session, measurement, spec.retainTokens, scan.boundaries)
+        : selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
       if (range === null) {
         this.ctx.logger.info(
           'compaction (pressure): no selectable span remains that keeps a complete user turn '
@@ -788,6 +790,7 @@ export class BasicCompactionEngine extends CompactionEngine {
         } else if (!previewApplied && legacyPrune && prune !== undefined) {
           await this.applyToolResultPruning(agent, prune)
         }
+        if (result !== null && !spec.retainTail && occupancy >= spec.thresholdTokens) break
         return result
       }
       if (await this.isOnlyCheckpointRange(agent.session, range)) {
@@ -895,7 +898,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       await this.applyToolResultPruning(agent, prune)
       previewApplied = true
     }
-    if (stoppedForCheckpoint) return result
+    if (stoppedForCheckpoint && (spec.retainTail || result === null)) return result
     if (stoppedForFloor && result !== null) {
       this.ctx.logger.info(
         'compaction (pressure): threshold not reached (%d >= %d) but only a sub-envelope '
@@ -905,8 +908,10 @@ export class BasicCompactionEngine extends CompactionEngine {
       return result
     }
     throw /* plain-error: automatic compaction retry exhaustion caught by pre-step and request-error listeners */ new Error(
-      `compaction still above threshold after ${spec.compactionRetries + 1} compaction attempts `
-      + `(${occupancy} estimated tokens >= threshold ${spec.thresholdTokens})`,
+      !spec.retainTail
+        ? `compaction still above threshold (${occupancy} estimated tokens >= threshold ${spec.thresholdTokens})`
+        : `compaction still above threshold after ${spec.compactionRetries + 1} compaction attempts `
+          + `(${occupancy} estimated tokens >= threshold ${spec.thresholdTokens})`,
     )
   }
 
@@ -1242,9 +1247,11 @@ export class BasicCompactionEngine extends CompactionEngine {
     if (occupancy < spec.thresholdTokens) return null
 
     let result: CompactionResult | null = null
+    const summaryTools = this.summaryToolsForAgent(agent)
     for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
       const range = selectCompactableRange(agent.session, measurement, spec.retainTokens, true)
       if (range === null) {
+        if (result !== null) break
         throw /* plain-error: internal model-switch failure cause wrapped into LlmError('MODEL_SWITCH_COMPACTION_FAILED') */ new Error(
           'no safe compaction range can reduce context below threshold '
           + `(${occupancy} estimated tokens >= threshold ${spec.thresholdTokens})`,
@@ -1252,8 +1259,25 @@ export class BasicCompactionEngine extends CompactionEngine {
       }
       // Model switching likewise terminates on its retry budget rather than
       // rejecting a summary before that budget has a chance to recover.
-      result = await this.compactPressureRegion(range.start, range.end, agent, signal,
-        Number.POSITIVE_INFINITY, undefined, this.summaryToolsForAgent(agent))
+      result = await this.compactRange(
+        range.start,
+        range.end,
+        agent,
+        {
+          owner: 'current-turn',
+          stability: 'whole-surface',
+          manual: false,
+          summaryMaxRatio: Number.POSITIVE_INFINITY,
+          checkpointReadback: this.config.checkpointReadback,
+          quoteTokens: spec.quoteTokens,
+          quoteBeforeSummary: spec.quoteBeforeSummary,
+          includeFailedToolCalls: spec.includeFailedToolCalls,
+          maxSummaryOmissions: spec.maxSummaryOmissions,
+          toolResultLimits: spec.summaryToolResultLimits,
+          ...(summaryTools === undefined ? {} : { tools: summaryTools }),
+        },
+        signal,
+      )
       measurement = meter.measure(agent.session, header)
       occupancy = this.occupancyTokens(agent.session, measurement)
       if (occupancy < spec.thresholdTokens) return result

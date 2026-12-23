@@ -162,7 +162,7 @@ describe('retention experiment', () => {
     const rows: string[] = []
     for (const share of [0.16, 0.08, 0.04, 0.02, 0.005]) {
       const retainTokens = Math.round(WINDOW * share)
-      const measured = await measure({ auto: false, thresholdRatio: 0.4, retainTokens }, turns, resultChars)
+      const measured = await measure({ auto: false, thresholdRatio: 0.4, retainTail: true, retainTokens }, turns, resultChars)
       rows.push(
         `retain=${String(retainTokens).padStart(7)}  before=${String(measured.before).padStart(8)}`
         + `  after=${String(measured.after).padStart(7)}  reclaimed=${String(measured.reclaimed).padStart(8)}`

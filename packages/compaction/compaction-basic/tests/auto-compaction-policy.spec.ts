@@ -328,7 +328,7 @@ describe('live compaction policy', () => {
     const ctx = await createContext(WINDOW)
     const session = await conversation(ctx)
     const projected = meterNumerator(ctx, session)
-    const engine = new TestEngine(ctx, { retainTokens: 500 })
+    const engine = new TestEngine(ctx, { retainTail: true, retainTokens: 500 })
     expect(projected).toBeLessThan(Math.floor(WINDOW * 0.8))
 
     await preStep(ctx, agent(session))
@@ -342,7 +342,7 @@ describe('live compaction policy', () => {
     const session = await conversation(ctx)
     const projected = meterNumerator(ctx, session)
     policy.ratio = (projected - 1) / WINDOW
-    const engine = new TestEngine(ctx, { retainTokens: 500 })
+    const engine = new TestEngine(ctx, { retainTail: true, retainTokens: 500 })
 
     await preStep(ctx, agent(session))
 
@@ -357,9 +357,10 @@ describe('live compaction policy', () => {
       const session = await conversation(ctx)
       policy.ratio = (meterNumerator(ctx, session) - 1) / WINDOW
       const engine = new TestEngine(ctx, {
+        retainTail: true,
         retainTokens: 500,
         // A threshold this per-model override could never reach on its own.
-        modelPolicies: [{ provider: MODEL, model: MODEL, thresholdRatio: 1, retainTokens }],
+        modelPolicies: [{ provider: MODEL, model: MODEL, thresholdRatio: 1, retainTail: true, retainTokens }],
       })
 
       await preStep(ctx, agent(session))
@@ -380,7 +381,7 @@ describe('live compaction policy', () => {
     const session = await conversation(ctx)
     policy.ratio = (meterNumerator(ctx, session) - 1) / WINDOW
     policy.enabled = false
-    const engine = new TestEngine(ctx, { retainTokens: 500 })
+    const engine = new TestEngine(ctx, { retainTail: true, retainTokens: 500 })
 
     await preStep(ctx, agent(session))
     expect(engine.calls).toBe(0)
@@ -394,7 +395,7 @@ describe('live compaction policy', () => {
     const ctx = await createContext(WINDOW)
     const policy = new TestPolicy(ctx)
     policy.enabled = false
-    const engine = new TestEngine(ctx, { thresholdRatio: 1, retainTokens: 500 })
+    const engine = new TestEngine(ctx, { thresholdRatio: 1, retainTail: true, retainTokens: 500 })
     const session = await conversation(ctx, 3)
 
     expect(await recover(ctx, agent(session))).toBe(true)
@@ -417,6 +418,7 @@ describe('live compaction policy', () => {
     const projected = meterNumerator(ctx, session)
     const engine = new TestEngine(ctx, {
       thresholdRatio: (projected - 1) / WINDOW,
+      retainTail: true,
       retainTokens: 500,
     })
 
@@ -438,7 +440,7 @@ describe('automatic failure record', () => {
     const policy = new TestPolicy(ctx)
     const session = await conversation(ctx)
     policy.ratio = (meterNumerator(ctx, session) - 1) / WINDOW
-    const engine = new TestEngine(ctx, { retainTokens: 500 })
+    const engine = new TestEngine(ctx, { retainTail: true, retainTokens: 500 })
     engine.error = new Error('summarizer unavailable')
 
     await preStep(ctx, agent(session))

@@ -850,27 +850,37 @@ async function summarizeCompaction(
     options.toolResultLimits,
     options.includeFailedToolCalls,
   )
+  const summaryCeiling = Math.floor(prepared.shadowedRouteTokenCount * prepared.summaryMaxRatio)
+  const needsDenseCheck = (message: UserMessage): boolean =>
+    prepared.summaryMaxRatio < 1 || messageHasDenseText(message)
   const recent = quote(options.quoteTokens)
   let checkpointMessage = frame(recent)
   // The checkpoint is text-only, so its fixed-heuristic price IS its route
   // price; comparing it against the span's route price asks the real
   // question — does the replacement lower the next request's pressure.
   let framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
+  let denseSummaryTokenCount = estimateDenseMessageTokens(checkpointMessage)
   const limitTokens = Math.min(
     prepared.shadowedRouteTokenCount,
     options.checkpointLimitTokens ?? Number.POSITIVE_INFINITY,
   )
-  if (recent !== undefined && framedSummaryTokenCount >= limitTokens) {
+  const denseTooLarge = (message: UserMessage, denseCount: number): boolean =>
+    needsDenseCheck(message) && denseCount >= summaryCeiling
+  if (recent !== undefined && (framedSummaryTokenCount >= limitTokens || denseTooLarge(checkpointMessage, denseSummaryTokenCount))) {
     checkpointMessage = frame()
     framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage)
+    denseSummaryTokenCount = estimateDenseMessageTokens(checkpointMessage)
     // A shorter quote may cost half of the room the summary alone leaves below the limit.
-    const shorter = quote(Math.floor((limitTokens - framedSummaryTokenCount) / 2))
+    const room = Math.min(limitTokens - framedSummaryTokenCount, summaryCeiling - denseSummaryTokenCount)
+    const shorter = quote(Math.floor(room / 2))
     if (shorter !== undefined) {
       const shortened = frame(shorter)
       const shortenedTokenCount = dependencies.meter.estimateMessage(shortened)
-      if (shortenedTokenCount < limitTokens) {
+      const shortenedDenseTokenCount = estimateDenseMessageTokens(shortened)
+      if (shortenedTokenCount < limitTokens && !denseTooLarge(shortened, shortenedDenseTokenCount)) {
         checkpointMessage = shortened
         framedSummaryTokenCount = shortenedTokenCount
+        denseSummaryTokenCount = shortenedDenseTokenCount
       }
     }
   }
@@ -884,9 +894,7 @@ async function summarizeCompaction(
   // span it replaces. The dense price is the conservative side of the same
   // question, and the ratio keeps a replacement worth the transaction: a span
   // that can only shrink a little is not worth a summary request.
-  const denseSummaryTokenCount = estimateDenseMessageTokens(checkpointMessage)
-  const summaryCeiling = Math.floor(prepared.shadowedRouteTokenCount * prepared.summaryMaxRatio)
-  if (denseSummaryTokenCount >= summaryCeiling) {
+  if (denseTooLarge(checkpointMessage, denseSummaryTokenCount)) {
     throw /* plain-error: shrink guard wrapped into ManualCompactionError('summary') for manual compaction */ new Error(
       `summary is not small enough for the shadowed content (${denseSummaryTokenCount} dense tokens > `
       + `${summaryCeiling} = ${prepared.summaryMaxRatio} of ${prepared.shadowedRouteTokenCount} route tokens)`,
@@ -1058,6 +1066,17 @@ function buildSummarizationInput(
     ...requestTools === undefined ? {} : { tools: requestTools },
     messages: system === null ? regionMessages : [system, ...regionMessages],
   }
+}
+
+/** Matches CJK scripts where the dense estimator bills 1 token/code-point rather than the 1/4 heuristic. */
+const DENSE_CODE_POINT_RE = new RegExp(
+  '[\\u2E80-\\u2EFF\\u2F00-\\u2FFF\\u3000-\\u303F\\u3040-\\u30FF'
+  + '\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]',
+)
+
+/** Whether any text block in `message` carries dense CJK characters that the 1/4 heuristic under-prices. */
+function messageHasDenseText(message: UserMessage): boolean {
+  return message.content.some(block => block.type === 'text' && DENSE_CODE_POINT_RE.test(block.text))
 }
 
 /** Inspect open-turn, unmatched-compaction, and latest seed-boundary state independently. */
