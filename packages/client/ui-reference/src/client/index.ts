@@ -1,23 +1,8 @@
 /**
- * Unified Web `@` reference source. File and session discovery run through
- * the cancellable generated Remote namespaces in parallel with deterministic
- * ordering and labels; Workspace roots read the Client Workspace projection
- * without a Remote call.
- * Candidate requests retain an existing Client Session through completion
- * and wait for its initial history open to succeed before contacting the Host.
- *
- * Rows carry only what distinguishes them: a file names its parent directory
- * (nothing at the workspace root), a directory listing names none because its
- * breadcrumb already does, a Workspace root names its path so same-titled
- * roots stay distinct, and a session names its workspace only when that
- * workspace is not the current one. A session is dated from the Host session
- * list, so the `@` menu and the session list never disagree about its age.
- *
- * A file or folder mention in sent text renders as a chip only after the
- * Session's filesystem confirms the path exists; picking a listed candidate
- * confirms it, and any other mention stays original text until a Host stat
- * answers.
- *
+ * Searches files, Workspaces, and Sessions in parallel. Retain the Client Session until completion and
+ * await its initial history before querying the Host. Render file chips only after a pick or a successful
+ * path check.
+ * @see [Candidate flow](../../README.md#candidate-flow)
  * @module @deepseek-ai/dsh-client-ui-reference/client
  */
 // Type-only: pulls the generated Remote API and ctx.remote merge through the Client assembly boundary.
@@ -28,7 +13,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { ISessions, ReferentRef } from '@deepseek-ai/dsh-api-session-controller/client'
-import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type { IWorkspaces, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -47,7 +31,7 @@ import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
 import type { SessionReferenceMentionCandidate } from '@deepseek-ai/dsh-session-reference/types'
 import {
-  abbreviateHomePath, fileAddressFor, resolveWorkspacePath, workspaceTitleOf,
+  abbreviateHomePath, fileAddressFor, listedWorkingDirectory, resolveWorkspacePath, workspaceTitleOf,
 } from '@deepseek-ai/dsh-util-workspace-path'
 import { en, ja, es, fr, de, ru, pt, NS, zh } from './locales.ts'
 import { registerReferenceMenu } from './context-menu.ts'
@@ -62,8 +46,8 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
 
 /** Required services: the trigger registry, the Remote namespaces, the copy, the Workspace projection, and the reference-open seam. */
 export const inject = [
-  'inputTriggers', 'locale', 'sessions', 'workspaces', 'referent', 'remote', 'remote.fileReferences',
-  'remote.sessionReferenceResolver', 'remote.workspaceFiles', 'sidebarRight', 'slots', 'uiConversation',
+  'inputTriggers', 'locale', 'sessions', 'workspaces', 'referent', 'remote', 'remote:fileReferences',
+  'remote:sessionReferenceResolver', 'remote:workspaceFiles', 'sidebarRight', 'slots', 'uiConversation',
 ]
 
 /**
@@ -77,6 +61,7 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['conversation'], (dropCtx) => { registerSessionDrop(dropCtx, t) })
   const sessions = ctx.get('sessions') as ISessions
   const workspaces = ctx.get('workspaces') as IWorkspaces
+  const localDirectory = (id: MentionSessionId) => listedWorkingDirectory(sessions.list.getSnapshot(), id)
   const presence = createPathPresence((sessionId, path, signal) => ctx.remote.workspaceFiles.stat(sessionId, path, signal))
   ctx.effect(() => () => { presence.dispose() }, 'ui-reference: mention path stats')
   const presenceFor = (sessionId: MentionSessionId): PathPresenceInjected => ({
@@ -90,9 +75,9 @@ export function apply(ctx: ClientContext): void {
       inject: (sessionId: UserTextNodeProps<'file'>['sessionId']): FileReferenceInjected => ({
         ...presenceFor(sessionId),
         // referent/open first: a listener may claim the click before the Sidebar opens the file.
-        resolveFilePath: path => resolveWorkspacePath(sessionDirectory(sessions, sessionId), path),
+        resolveFilePath: path => resolveWorkspacePath(localDirectory(sessionId), path),
         openFile: (path) => {
-          const cwd = sessionDirectory(sessions, sessionId)
+          const cwd = localDirectory(sessionId)
           const ref: ReferentRef = {
             kind: 'file',
             target: resolveWorkspacePath(cwd, path),
@@ -183,7 +168,9 @@ export function apply(ctx: ClientContext): void {
         if (value.fileKind === 'directory' && action === 'drill') {
           return { text: value.mention, continue: true }
         }
-        const mention = absoluteMention(value.mention, sessionDirectory(sessions, session.sessionId))
+        const directory = sessions.binding(session.sessionId)?.session.executionWorkingDirectory()
+          ?? localDirectory(session.sessionId)
+        const mention = absoluteMention(value.mention, directory)
         // The Host has just listed this path, so its sent echo renders as a chip without a stat.
         presence.confirm(session.sessionId, mentionPath(mention))
         return {
@@ -212,7 +199,7 @@ export function apply(ctx: ClientContext): void {
     openReference(session, { ref, appearance }) {
       if (appearance !== 'file') return false
       const path = mentionPath(ref)
-      ctx.sidebarRight.openResource(fileAddressFor(session.sessionId, sessionDirectory(sessions, session.sessionId), path))
+      ctx.sidebarRight.openResource(fileAddressFor(session.sessionId, localDirectory(session.sessionId), path))
       return true
     },
     codec: {

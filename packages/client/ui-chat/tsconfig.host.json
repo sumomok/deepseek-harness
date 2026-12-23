@@ -17,7 +17,7 @@
       "path": "../../../vendor/schemastery"
     },
     {
-      "path": "../../compaction/compaction"
+      "path": "../../compaction/compaction/tsconfig.host.json"
     },
     {
       "path": "../../settings/settings"

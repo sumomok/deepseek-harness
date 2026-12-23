@@ -1,7 +1,7 @@
 /**
- * Workspace entity registry (`ctx.workspaceRegistry`): durable workspace records,
- * stable registry order, and header-validated session membership over the
- * domain data form.
+ * Workspace entity registry (`ctx.workspaceRegistry`): durable workspace
+ * records, stable registry order, session membership by id, and the
+ * environment each workspace owns, over the domain data form.
  * @module @deepseek-ai/dsh-workspace
  */
 
@@ -14,16 +14,21 @@ import pLimit, { type LimitFunction } from 'p-limit'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { DomainGlobal, KvTable } from '@deepseek-ai/dsh-storage-domain'
-import { WorkspaceEntity } from './entity.ts'
+import { currentWorkspaceRecord, WorkspaceEntity } from './entity.ts'
 import type { WorkspaceEntityHost } from './entity.ts'
+import { Environments, mainDirectoryOf } from './environments.ts'
 
-export { WorkspaceMoveInvalidError } from './entity.ts'
+export { WorkspaceMoveInvalidError, WorkspaceSessionOwnedError } from './entity.ts'
+export { EnvironmentResourcesInvalidError, EnvironmentUnknownError } from './environments.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
 import { workspaceDomainSpec } from './spec.ts'
-import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
-import type { SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
+import type { EnvironmentRecord, StoredWorkspaceRecord, WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
+import type {
+  Environment, EnvironmentId, EnvironmentStore, SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand,
+} from './types.ts'
 
 export type {
+  DirectoryResource, Environment, EnvironmentId, EnvironmentStore, EnvironmentResource,
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, Workspace,
 } from './types.ts'
 export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
@@ -148,9 +153,7 @@ declare module '@deepseek-ai/cordis' {
      * archived. A listener prepends its own {@link SessionActivity} entries to
      * the result of `next()`; the registry's innermost callback returns an
      * empty list, so a composition without providers archives freely. Any
-     * non-empty result refuses the archive without a write. The archive holds
-     * the registry's mutation queue while it asks, so a listener that awaits
-     * another registry mutation, an attach included, never settles.
+     * non-empty result refuses the archive without a write.
      * @param request - the session about to be archived.
      * @param next - delegate to the remaining providers.
      * @mode waterfall
@@ -168,9 +171,8 @@ declare module '@deepseek-ai/cordis' {
      * open turn regularly and a later unarchive can continue the
      * conversation. Listeners issue their stop requests without waiting for
      * running work to settle; a listener may await its own durability
-     * barrier, but not another registry mutation, an attach included: the
-     * archive holds the registry's mutation queue until the dispatch settles.
-     * A rejection is logged by the registry and does not undo the archive.
+     * barrier. A rejection is logged by the registry and does not undo the
+     * archive.
      * @param request - the session being archived.
      * @mode parallel
      */
@@ -194,50 +196,37 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** Default maximum Session cwd resolutions in flight while indexing headers. */
+/** Default maximum Session cwd resolutions in flight during the history bootstrap. */
 const DEFAULT_INDEX_CONCURRENCY = 4
 
 /** Workspace registry deployment policy. */
 export interface Config {
   /**
    * Maximum Session cwd resolutions (`realpath` and `stat`) in flight while the
-   * registry indexes Session headers. Defaults to 4.
+   * one-time history bootstrap groups stored Sessions by directory. Defaults to 4.
    */
   readonly indexConcurrency?: number
 }
 
 interface BootstrapGroup {
+  /** Physical directory the group's Sessions were created in. */
   readonly path: string
   readonly headers: SessionHeader[]
   readonly newestAt: number
 }
 
-/** How a header's cwd enters the header index. */
-type SessionCwd =
-  | { readonly status: 'directory'; readonly path: string }
-  | { readonly status: 'invalid'; readonly reason: string; readonly missing: boolean }
-
-/** The index entry of a header without a cwd. */
-const NO_CWD: SessionCwd = { status: 'invalid', reason: 'header has no cwd', missing: false }
-
 /**
- * Canonicalize one Session cwd. Resolution never rejects: a fully qualified
- * cwd that fails with `ENOENT` is `missing`, which keeps an existing account.
+ * Canonicalize one Session cwd for the history bootstrap. Resolution never rejects.
+ * @param cwd - Directory a stored Session header records.
+ * @returns the physical directory, or `undefined` when the cwd is relative, does not resolve, or names no directory.
  */
-async function resolveSessionCwd(cwd: string): Promise<SessionCwd> {
+async function resolveSessionCwd(cwd: string): Promise<string | undefined> {
   try {
     const path = await realpathNormalize(cwd)
-    if (!(await stat(path)).isDirectory()) {
-      return { status: 'invalid', reason: `cwd '${cwd}' is not a directory`, missing: false }
-    }
-    return { status: 'directory', path }
-  } catch (error) {
-    return {
-      status: 'invalid',
-      reason: `cwd '${cwd}' does not resolve`,
-      missing: fullyQualifiedWorkspacePath(cwd)
-        && error instanceof Error && 'code' in error && error.code === 'ENOENT',
-    }
+    return (await stat(path)).isDirectory() ? path : undefined
+  } catch {
+    // A cwd that does not resolve founds no workspace; its Session stays ungrouped.
+    return undefined
   }
 }
 
@@ -248,12 +237,12 @@ const compareHeaders = (left: SessionHeader, right: SessionHeader): number =>
   right.createdAt - left.createdAt || String(left.id).localeCompare(String(right.id))
 
 /**
- * Durable workspace registry. Startup waits for `sessionPersistence`,
- * re-resolves every stored workspace path, builds one canonical-cwd header
- * index, completes the one-time history bootstrap, and leaves each session
- * listed once in at most one workspace record before the service becomes
- * active. The persistence dependency is mandatory so an unavailable peer can
- * never be mistaken for an empty history and commit the initialized marker.
+ * Durable workspace registry. Startup waits for `sessionPersistence`, gives
+ * every version 2 record a default environment, indexes the stored Session
+ * headers, and completes the one-time history bootstrap before the service
+ * becomes active. The persistence dependency is mandatory so an unavailable
+ * peer can never be mistaken for an empty history and commit the initialized
+ * marker.
  */
 export class WorkspaceRegistry extends Service {
   static inject = ['storageDomain', 'sessionPersistence']
@@ -262,40 +251,41 @@ export class WorkspaceRegistry extends Service {
     indexConcurrency: z.natural().min(1).default(DEFAULT_INDEX_CONCURRENCY),
   })
 
-  private table?: KvTable<WorkspaceId, WorkspaceRecord>
+  private table?: KvTable<WorkspaceId, StoredWorkspaceRecord>
+  private environmentTable?: KvTable<EnvironmentId, EnvironmentRecord>
   private global?: DomainGlobal<WorkspaceDomainState>
   private state?: WorkspaceDomainState
-  /** Bounds Session cwd resolutions across concurrent header indexing. */
+  /** Bounds Session cwd resolutions of the history bootstrap. */
   private readonly indexLimit: LimitFunction
   private readonly entities = new Map<WorkspaceId, WorkspaceEntity>()
   private readonly headers = new Map<SessionId, SessionHeader>()
-  private readonly sessionPaths = new Map<SessionId, string>()
-  private readonly missingSessionPaths = new Set<SessionId>()
-  private readonly invalidSessionPaths = new Map<SessionId, string>()
   /** The header of each session's latest relocation event whose queued move has not run yet. */
   private readonly relocations = new Map<SessionId, SessionHeader>()
   private operationTail: Promise<void> = Promise.resolve()
 
+  /**
+   * The environments. Each workspace names exactly one as its default
+   * environment and no two workspaces name the same one: the registry
+   * creates an environment with its workspace and deletes it with its
+   * workspace, so this store only reads one and replaces its resources.
+   */
+  readonly environments: EnvironmentStore
+
+  /** The same store with the record writes that this registry orders with its workspace writes. */
+  private readonly environmentRecords: Environments
+
   private readonly host: WorkspaceEntityHost = {
     table: () => this.requireTable(),
-    candidateMatches: (id, path) => this.sessionPaths.get(id) === path || this.missingSessionPaths.has(id),
+    sessionIndexed: id => this.headers.has(id),
     readSessionHeader: id => this.readSessionHeader(id),
-    indexesHeader: header => this.headers.get(header.id) === header,
     sessionHeader: (id) => {
       const header = this.headers.get(id)
-      /* v8 ignore next 3 -- every path that admits a candidate indexes its header first. */
+      /* v8 ignore next 3 -- `sessionIds` returns indexed ids only. */
       if (header === undefined) {
         throw new Error(`workspace member '${id}' has no indexed session header`)
       }
       return header
     },
-    rememberSessionPath: (id, path) => {
-      this.sessionPaths.set(id, path)
-      this.missingSessionPaths.delete(id)
-      this.invalidSessionPaths.delete(id)
-    },
-    detachElsewhere: (id, keep) => this.detachElsewhere(id, keep),
-    enqueue: operation => this.enqueueOperation(operation),
   }
 
   /**
@@ -305,30 +295,35 @@ export class WorkspaceRegistry extends Service {
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'workspaceRegistry')
     this.indexLimit = pLimit(WorkspaceRegistry.Config(config).indexConcurrency)
+    this.environmentRecords = new Environments({
+      table: () => this.requireEnvironmentTable(),
+      enqueue: operation => this.enqueueOperation(operation),
+    })
+    this.environments = this.environmentRecords
   }
 
-  /** Open the domain, re-resolve stored paths, finish bootstrap when required, and rebuild the ordered cache. */
+  /** Open the domain, rewrite version 2 records, finish bootstrap when required, and rebuild the ordered cache. */
   protected async [Service.init](): Promise<void> {
     const domain = await this.ctx.storageDomain.open(workspaceDomainSpec)
     this.ctx.effect(() => () => domain.close(), 'workspace.domainClose')
     this.table = domain.table('workspaces')
+    this.environmentTable = domain.table('environments')
     this.global = domain.global
     this.state = domain.global.get()
 
     await this.recoverPendingMutation()
+    await this.rewriteDirectoryRecords()
+    await this.removeUnownedEnvironments()
     this.validateStoredState(this.state)
-    const canonicalRecords = await this.recanonicalizeRecordPaths()
     if (!this.state.initialized) {
       const headers = await this.listStoredHeaders()
-      await this.replaceHeaderIndex(headers)
+      this.replaceHeaderIndex(headers)
       await this.bootstrap(headers)
     } else if (this.table.size > 0) {
-      await this.replaceHeaderIndex(await this.listStoredHeaders())
+      this.replaceHeaderIndex(await this.listStoredHeaders())
     }
 
-    await this.indexLiveSessions()
-    await this.repairSharedSessions()
-    await this.detachMovedSessions(canonicalRecords)
+    this.indexLiveSessions()
     this.validateStoredState(this.requireState())
     this.rebuildEntities()
     this.reportFilteredCandidates()
@@ -338,13 +333,14 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
-   * Create or reuse a workspace for an existing directory. The fully qualified
-   * path is canonicalized through `fs.realpath`; a relative, nonexistent, or
-   * non-directory path rejects. Repeated calls for the same canonical path
-   * return the existing entity without changing its title.
-   * A newly created workspace is prepended to the durable registry order.
-   * Different canonical paths may share a display title.
-   * @param path - Existing directory to own, in a fully qualified path spelling.
+   * Create a workspace for an existing directory, or return the first one in
+   * registry order whose default environment has that directory as its main
+   * directory. The fully qualified path is canonicalized through
+   * `fs.realpath`; a relative, nonexistent, or non-directory path rejects. A
+   * returned existing workspace keeps its title. A new workspace gets a new
+   * environment of its own whose only resource is the directory, and is
+   * prepended to the durable registry order.
+   * @param path - Existing directory new Sessions start in, in a fully qualified path spelling.
    * @param title - Display title used only when a new record is created.
    * @returns the existing or newly durable workspace.
    */
@@ -369,7 +365,8 @@ export class WorkspaceRegistry extends Service {
    * eligible creation, inside the registry mutation queue. Missing directories
    * are created recursively before registration, and the initial title is the
    * requested directory's own final segment — not the canonical one, so a
-   * symlink at that path does not retitle the Workspace after its target.
+   * symlink at that path does not retitle the Workspace after its target. The
+   * directory becomes the only resource of the Workspace's default environment.
    * After resolution, caller cancellation does not roll back creation or registration.
    * @returns the initialized Workspace, or undefined when automatic creation is ineligible.
    */
@@ -404,7 +401,7 @@ export class WorkspaceRegistry extends Service {
   /**
    * Synchronous workspace projection in durable registry order. Every
    * entity's `sessionIds` getter is already filtered by the startup/live
-   * canonical-cwd header index; this method performs no persistence reads.
+   * header index; this method performs no persistence reads.
    * @returns a fresh ordered array of workspace entities.
    */
   list(): Workspace[] {
@@ -418,10 +415,13 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
-   * Delete one workspace registration while retaining its directory and every
-   * session log. The durable order is updated before the table deletion; a
-   * failed table write restores the prior order and keeps the entity
-   * published. Unknown ids are an idempotent no-op for domain callers.
+   * Delete one workspace registration and its environment while retaining
+   * every directory and every session log. A Session that followed the
+   * environment keeps its own directory and the record in its log, and has
+   * no other directory from then on. The durable order is updated before
+   * the table deletion; a failed table write restores the prior order and
+   * keeps the entity published. Unknown ids are an idempotent no-op for
+   * domain callers.
    * @param id - Workspace registration to remove.
    * @returns `true` when a record was deleted, `false` when it was unknown.
    */
@@ -634,7 +634,7 @@ export class WorkspaceRegistry extends Service {
   private async sessionKnown(id: SessionId): Promise<boolean> {
     if (this.ctx.get('sessions')?.get(id) !== undefined) return true
     if (this.headers.has(id)) return true
-    await this.indexHeaders(await this.listStoredHeaders())
+    this.indexHeaders(await this.listStoredHeaders())
     return this.headers.has(id)
   }
 
@@ -662,33 +662,62 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
-   * Resolve by canonical directory path without creating or mutating a
-   * workspace. A missing path rejects during `realpath`; an existing unowned
-   * directory returns `undefined`.
+   * Find the workspace new Sessions in a directory belong to, without creating
+   * or mutating anything. A missing path rejects during `realpath`.
    * @param path - Existing directory path in a fully qualified spelling.
-   * @returns the workspace owning the canonical path, when one exists.
+   * @returns the first workspace in registry order whose default environment has the canonical path as its
+   *   main directory, or `undefined` when none has.
    */
   async resolveByPath(path: string): Promise<Workspace | undefined> {
-    const canonical = await realpathNormalize(path)
+    return this.startingIn(await realpathNormalize(path)).at(0)
+  }
+
+  /**
+   * Find every workspace that starts in a directory, without creating or mutating anything. Several
+   * workspaces may start in one directory, so a caller that needs exactly one decides what several mean.
+   * A missing path rejects during `realpath`.
+   * @param path - Existing directory path in a fully qualified spelling.
+   * @returns the workspaces, in registry order, whose default environment has the canonical path as its
+   *   main directory; empty when none has.
+   */
+  async findByMainDirectory(path: string): Promise<readonly Workspace[]> {
+    return this.startingIn(await realpathNormalize(path))
+  }
+
+  /**
+   * Find the workspace that accounts a Session, without persistence reads.
+   * @param sessionId - Session id.
+   * @returns the owning workspace, or `undefined` when no workspace accounts the id.
+   */
+  resolveBySession(sessionId: SessionId): Workspace | undefined {
     for (const entity of this.entities.values()) {
-      if (entity.path === canonical) return entity
+      if (entity.accounts(sessionId)) return entity
     }
     return undefined
   }
 
-  private async createCanonical(canonical: string, title?: string, firstUse = false): Promise<WorkspaceEntity> {
-    for (const entity of this.entities.values()) {
-      if (entity.path === canonical) return entity
+  /** The workspaces, in registry order, whose default environment has `canonical` as its main directory. */
+  private startingIn(canonical: string): WorkspaceEntity[] {
+    const starting: WorkspaceEntity[] = []
+    for (const id of this.requireState().workspaceIds) {
+      const entity = this.entities.get(id)
+      if (entity !== undefined && this.environments.mainDirectory(entity.defaultEnvironmentId) === canonical) starting.push(entity)
     }
+    return starting
+  }
 
-    const workspaceName = title ?? defaultWorkspaceTitle(canonical)
+  private async createCanonical(canonical: string, title?: string, firstUse = false): Promise<WorkspaceEntity> {
+    const existing = this.startingIn(canonical).at(0)
+    if (existing !== undefined) return existing
+
     const table = this.requireTable()
     const state = this.requireState()
     const id = brandString<WorkspaceId>(randomUUID())
+    const environmentId = this.environmentRecords.newId()
     const now = new Date().toISOString()
     const record: WorkspaceRecord = {
-      path: canonical,
-      title: workspaceName,
+      title: title ?? defaultWorkspaceTitle(canonical),
+      defaultEnvironmentId: environmentId,
       sessionIds: [],
       createdAt: now,
       updatedAt: now,
@@ -706,15 +735,18 @@ export class WorkspaceRegistry extends Service {
       throw error
     }
     try {
+      // The environment is stored first: a listener of the workspace write reads it.
+      await this.environmentRecords.create(environmentId, canonical, { createdAt: now, updatedAt: now })
       await table.put(id, record)
     } catch (error) {
       this.entities.delete(id)
       try {
+        await this.environmentRecords.delete(environmentId)
         await this.setState(state)
       } catch (rollbackError) {
-        throw new AggregateError(
+        throw /* plain-error: two storage failures reported together, like the other rollback failures here */ new AggregateError(
           [error, rollbackError],
-          `workspace '${id}' record write and pending-marker rollback both failed`,
+          `workspace '${id}' record write and its rollback both failed; the pending marker remains recoverable`,
         )
       }
       throw error
@@ -732,6 +764,7 @@ export class WorkspaceRegistry extends Service {
       this.entities.delete(id)
       try {
         await table.delete(id)
+        await this.environmentRecords.delete(environmentId)
       } catch (rollbackError) {
         throw new AggregateError(
           [error, rollbackError],
@@ -785,13 +818,15 @@ export class WorkspaceRegistry extends Service {
       throw error
     }
     try {
+      await this.environmentRecords.delete(entity.defaultEnvironmentId)
       await this.setState(nextState)
     } catch (error) {
       // The deletion committed at the table write and was already published
-      // to Host streams. Keep the durable marker for startup recovery rather
-      // than reporting failure after the requested state became true.
+      // to Host streams. Keep the durable marker for recovery, which also
+      // removes the environment, rather than reporting failure after the
+      // requested state became true.
       this.ctx.logger.warn(
-        `workspace '${id}' was deleted but its pending marker could not be cleared: ${String(error)}`,
+        `workspace '${id}' was deleted but its environment or pending marker could not be cleared: ${String(error)}`,
       )
     }
     return true
@@ -813,184 +848,81 @@ export class WorkspaceRegistry extends Service {
       )
     }
     await this.requireTable().delete(pending.workspaceId)
+    await this.removeUnownedEnvironments()
     await this.setState({ ...state, pendingMutation: undefined })
   }
 
   /**
-   * Re-resolve every stored record path through `fs.realpath` before bootstrap,
-   * the header index, and attach validation compare canonical cwd values
-   * against it, so a directory reached through a path component that became a
-   * symlink keeps its workspace. Each record ends in one of three outcomes:
-   * an unchanged canonical path is not written; a new canonical directory that
-   * is neither another record's stored path nor another record's new canonical
-   * path replaces `path` and stamps `updatedAt`, keeping every other field and
-   * the registry state; a path that does not resolve or cannot be read, does
-   * not name a directory, or collides stays as stored and is logged, so a
-   * later startup retries it. Each rewrite is one atomic record write that keeps paths
-   * unique, so an interrupted pass leaves a valid registry and needs no
-   * pending-mutation marker; a write failure rejects startup.
-   * @returns the records whose stored path is canonical after the pass: unchanged or replaced.
+   * Delete every environment that no workspace record names. Only a write
+   * sequence that stopped halfway leaves one: a creation, a deletion, the
+   * version 2 rewrite, or the history bootstrap. No operation of this
+   * registry stores an environment without a workspace, so nothing but
+   * Session logs can still refer to such a record, and those keep their
+   * directories.
    */
-  private async recanonicalizeRecordPaths(): Promise<ReadonlySet<WorkspaceId>> {
-    const table = this.requireTable()
-    const records = [...table.entries()]
-    const targets = new Map<WorkspaceId, string>()
-    const canonicalRecords = new Set<WorkspaceId>()
-    for (const [id, record] of records) {
-      let canonical: string
-      let directory = true
-      try {
-        canonical = await realpathNormalize(record.path)
-        if (canonical !== record.path) directory = (await stat(canonical)).isDirectory()
-      } catch (error) {
-        this.ctx.logger.warn(
-          `workspace '${id}' path '${record.path}' kept as stored: it does not resolve or cannot be read (${String(error)})`,
-        )
-        continue
-      }
-      if (canonical === record.path) {
-        canonicalRecords.add(id)
-        continue
-      }
-      if (!directory) {
-        this.ctx.logger.warn(
-          `workspace '${id}' path '${record.path}' kept as stored: it resolves to '${canonical}', which is not a directory`,
-        )
-        continue
-      }
-      targets.set(id, canonical)
+  private async removeUnownedEnvironments(): Promise<void> {
+    const owned = new Set<EnvironmentId>()
+    for (const [, record] of this.requireTable().entries()) {
+      if (!('path' in record)) owned.add(record.defaultEnvironmentId)
     }
-
-    const stored = new Set(records.map(([, record]) => record.path))
-    const seen = new Set<string>()
-    const shared = new Set<string>()
-    for (const canonical of targets.values()) {
-      if (seen.has(canonical)) shared.add(canonical)
-      seen.add(canonical)
-    }
-    for (const [id, canonical] of targets) {
-      if (stored.has(canonical) || shared.has(canonical)) {
-        this.ctx.logger.warn(
-          `workspace '${id}' path '${(table.get(id) as WorkspaceRecord).path}' kept as stored: `
-          + `its canonical path '${canonical}' is claimed by another workspace`,
-        )
-        continue
-      }
-      await table.update(id, record => ({ ...record, path: canonical, updatedAt: new Date().toISOString() }))
-      canonicalRecords.add(id)
-    }
-    return canonicalRecords
+    await this.environmentRecords.deleteExcept(owned)
   }
 
   /**
-   * Leave every session in at most one workspace record, listed once. The
-   * registry attaches through its mutation queue, but a store written by an
-   * earlier build can list one session more than once in a record or in
-   * several records. A record keeps the first occurrence of a repeated id,
-   * and a warning names the record and the ids. For a session in several
-   * records the record whose path is the session's indexed canonical cwd
-   * keeps it, and an info line names the records it left. When no listing
-   * record has that path — the header is missing, its cwd does not identify
-   * a directory, or the directory is no listing record's path — the listing
-   * record first in registry order keeps it, and a warning names the
-   * session, the records it left, and the reason. In the last case
-   * {@link detachMovedSessions} then removes the session from the record
-   * that kept it as well, so it ends in no record, unless re-resolution kept
-   * that record's path as stored. Every record is in the registry order
-   * here: an initialized registry was validated, and bootstrap orders the
-   * rest. Each changed record is one write that only removes ids, so an
-   * interrupted pass leaves a registry the next start completes; a write
-   * failure rejects startup.
+   * Give every version 2 record a default environment: a new environment
+   * whose only resource is the record's directory, then the record with
+   * that environment's id in place of its directory. A rewrite that stopped
+   * between the two writes repeats both at the next start, and
+   * {@link removeUnownedEnvironments} deletes the environment the first
+   * attempt stored.
    */
-  private async repairSharedSessions(): Promise<void> {
+  private async rewriteDirectoryRecords(): Promise<void> {
     const table = this.requireTable()
-    const holders = new Map<SessionId, WorkspaceId[]>()
-    const changed = new Set<WorkspaceId>()
-    for (const id of this.requireState().workspaceIds) {
-      const sessionIds = (table.get(id) as WorkspaceRecord).sessionIds
-      const once = new Set(sessionIds)
-      if (once.size !== sessionIds.length) {
-        changed.add(id)
-        const repeated = [...once].filter(sessionId => sessionIds.indexOf(sessionId) !== sessionIds.lastIndexOf(sessionId))
-        this.ctx.logger.warn(
-          `workspace '${id}' listed sessions ${repeated.map(sessionId => `'${sessionId}'`).join(', ')} more than once; kept the first occurrence of each`,
-        )
-      }
-      for (const sessionId of once) holders.set(sessionId, [...holders.get(sessionId) ?? [], id])
-    }
-    const dropped = new Map<WorkspaceId, Set<SessionId>>()
-    for (const [sessionId, ids] of holders) {
-      if (ids.length === 1) continue
-      const path = this.sessionPaths.get(sessionId)
-      const owner = ids.find(id => (table.get(id) as WorkspaceRecord).path === path)
-      const keep = owner ?? ids[0]
-      const left = ids.filter(id => id !== keep)
-      for (const id of left) {
-        changed.add(id)
-        dropped.set(id, (dropped.get(id) ?? new Set<SessionId>()).add(sessionId))
-      }
-      const listed = `workspace: session '${sessionId}' was accounted by workspaces ${ids.map(id => `'${id}'`).join(', ')}; `
-      if (owner === undefined) {
-        const reason = this.invalidSessionPaths.get(sessionId)
-          ?? (path === undefined
-            ? 'session header is missing'
-            : `canonical cwd '${path}' is no listing workspace's path; this start then detaches it from '${keep}' too unless the path of '${keep}' was kept as stored`)
-        this.ctx.logger.warn(`${listed}kept in '${keep}', first in registry order (${reason}), and detached from ${left.map(id => `'${id}'`).join(', ')}`)
-      } else {
-        this.ctx.logger.info(`${listed}kept in '${keep}', whose path is its canonical cwd, and detached from ${left.map(id => `'${id}'`).join(', ')}`)
-      }
-    }
-    for (const id of changed) {
-      const leaving = dropped.get(id)
-      await table.update(id, current => ({
-        ...current,
-        sessionIds: [...new Set(current.sessionIds)].filter(sessionId => leaving?.has(sessionId) !== true),
-        updatedAt: new Date().toISOString(),
-      }))
-    }
-  }
-
-  /**
-   * Durably detach every session whose indexed canonical cwd is an existing
-   * directory other than the path of the workspace record listing it. A
-   * relocation whose `session-persistence/relocated` event never reached this
-   * registry (it was not running, recovery finished the move, or an earlier
-   * listener threw) leaves the session listed at its old path; the read
-   * filter hides it there, but `workspace/follow` deltas send the stored ids
-   * unfiltered. Only records whose stored path is canonical this start are
-   * checked, and an id whose cwd does not resolve stays for the read filter.
-   * Each record is one write; a write failure rejects startup.
-   * @param canonicalRecords - records whose stored path is canonical after re-resolution.
-   */
-  private async detachMovedSessions(canonicalRecords: ReadonlySet<WorkspaceId>): Promise<void> {
-    const table = this.requireTable()
-    for (const [id, record] of [...table.entries()]) {
-      if (!canonicalRecords.has(id)) continue
-      const moved = record.sessionIds.filter((sessionId) => {
-        const path = this.sessionPaths.get(sessionId)
-        return path !== undefined && path !== record.path
+    for (const [id, record] of table.entries()) {
+      if (!('path' in record)) continue
+      const defaultEnvironmentId = this.environmentRecords.newId()
+      await this.environmentRecords.create(defaultEnvironmentId, record.path, { createdAt: record.createdAt, updatedAt: record.createdAt })
+      await table.put(id, {
+        title: record.title,
+        defaultEnvironmentId,
+        sessionIds: record.sessionIds,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
       })
-      if (moved.length === 0) continue
-      await table.update(id, current => ({
-        ...current,
-        sessionIds: current.sessionIds.filter(sessionId => !moved.includes(sessionId)),
-        updatedAt: new Date().toISOString(),
-      }))
-      for (const sessionId of moved) {
-        this.ctx.logger.info(
-          `workspace '${id}' detached session '${sessionId}': its canonical cwd `
-          + `'${this.sessionPaths.get(sessionId) as string}' differs from workspace path '${record.path}'`,
-        )
-      }
     }
+  }
+
+  /**
+   * Resolve the directory of each stored Session once per distinct cwd.
+   * @param headers - Stored Session headers.
+   * @returns the physical directory of every Session whose cwd names one.
+   */
+  private async resolveSessionPaths(headers: readonly SessionHeader[]): Promise<Map<SessionId, string>> {
+    const resolutions = new Map<string, Promise<string | undefined>>()
+    const resolutionOf = (cwd: string): Promise<string | undefined> => {
+      let resolution = resolutions.get(cwd)
+      if (resolution === undefined) {
+        resolution = this.indexLimit(() => resolveSessionCwd(cwd))
+        resolutions.set(cwd, resolution)
+      }
+      return resolution
+    }
+    const paths = new Map<SessionId, string>()
+    await Promise.all(headers.map(async (header) => {
+      if (header.cwd === undefined) return
+      const path = await resolutionOf(header.cwd)
+      if (path !== undefined) paths.set(header.id, path)
+    }))
+    return paths
   }
 
   private async bootstrap(headers: readonly SessionHeader[]): Promise<void> {
     const table = this.requireTable()
     const state = this.requireState()
+    const sessionPaths = await this.resolveSessionPaths(headers)
     const groupsByPath = new Map<string, SessionHeader[]>()
     for (const header of headers) {
-      const path = this.sessionPaths.get(header.id)
+      const path = sessionPaths.get(header.id)
       if (path === undefined) continue
       const group = groupsByPath.get(path)
       if (group === undefined) groupsByPath.set(path, [header])
@@ -1003,10 +935,15 @@ export class WorkspaceRegistry extends Service {
     }).sort((left, right) =>
       right.newestAt - left.newestAt || left.path.localeCompare(right.path))
 
+    // The directory a workspace starts its Sessions in; the first record of a directory keeps it.
+    const pathOf = new Map<WorkspaceId, string>()
     const byPath = new Map<string, WorkspaceId>()
     const accounted = new Map<SessionId, WorkspaceId>()
-    for (const [id, record] of table.entries()) {
-      byPath.set(record.path, id)
+    for (const [id, stored] of table.entries()) {
+      const record = currentWorkspaceRecord(id, stored)
+      const path = mainDirectoryOf(this.requireDefaultEnvironment(id, record))
+      pathOf.set(id, path)
+      if (!byPath.has(path)) byPath.set(path, id)
       for (const sessionId of record.sessionIds) accounted.set(sessionId, id)
     }
 
@@ -1019,20 +956,23 @@ export class WorkspaceRegistry extends Service {
         if (sessionIds.length === 0) continue
         id = brandString<WorkspaceId>(randomUUID())
         const createdAt = new Date(group.newestAt).toISOString()
+        const defaultEnvironmentId = this.environmentRecords.newId()
         const record: WorkspaceRecord = {
-          path: group.path,
           title: defaultWorkspaceTitle(group.path),
+          defaultEnvironmentId,
           sessionIds,
           createdAt,
           updatedAt: createdAt,
         }
+        await this.environmentRecords.create(defaultEnvironmentId, group.path, { createdAt, updatedAt: createdAt })
         await table.put(id, record)
+        pathOf.set(id, group.path)
         byPath.set(group.path, id)
         for (const sessionId of sessionIds) accounted.set(sessionId, id)
         continue
       }
 
-      const current = table.get(id) as WorkspaceRecord
+      const current = currentWorkspaceRecord(id, table.get(id) as StoredWorkspaceRecord)
       const historical = group.headers
         .map(header => header.id)
         .filter(sessionId => accounted.get(sessionId) === undefined || accounted.get(sessionId) === id)
@@ -1051,12 +991,12 @@ export class WorkspaceRegistry extends Service {
     }
 
     const groupRank = new Map(groups.map(group => [group.path, group.newestAt]))
+    const rankOf = (id: WorkspaceId, record: StoredWorkspaceRecord): number =>
+      groupRank.get(pathOf.get(id) as string) ?? Date.parse(record.createdAt)
     const priorRank = new Map(state.workspaceIds.map((id, index) => [id, index]))
     const workspaceIds = [...table.entries()]
       .sort(([leftId, left], [rightId, right]) => {
-        const leftTime = groupRank.get(left.path) ?? Date.parse(left.createdAt)
-        const rightTime = groupRank.get(right.path) ?? Date.parse(right.createdAt)
-        return rightTime - leftTime
+        return rankOf(rightId, right) - rankOf(leftId, left)
           || (priorRank.get(leftId) ?? Number.MAX_SAFE_INTEGER)
             - (priorRank.get(rightId) ?? Number.MAX_SAFE_INTEGER)
           || String(leftId).localeCompare(String(rightId))
@@ -1079,12 +1019,6 @@ export class WorkspaceRegistry extends Service {
     })
   }
 
-  /**
-   * Fail loud on a registry order that repeats a workspace or names a missing
-   * record, on an initialized order that omits a record, and on two records
-   * that store one path. A session listed by several records or more than
-   * once in one record is repaired instead, by {@link repairSharedSessions}.
-   */
   private validateStoredState(state: WorkspaceDomainState): void {
     const table = this.requireTable()
     const order = new Set<WorkspaceId>()
@@ -1104,132 +1038,100 @@ export class WorkspaceRegistry extends Service {
       )
     }
 
-    const paths = new Map<string, WorkspaceId>()
-    for (const [id, record] of table.entries()) {
-      const pathHolder = paths.get(record.path)
-      if (pathHolder !== undefined) {
-        throw new Error(
-          `workspace domain is inconsistent: path '${record.path}' is claimed `
-          + `by both workspace '${pathHolder}' and workspace '${id}'`,
+    const accounted = new Map<SessionId, WorkspaceId>()
+    const owners = new Map<EnvironmentId, WorkspaceId>()
+    for (const [id, stored] of table.entries()) {
+      const record = currentWorkspaceRecord(id, stored)
+      this.requireDefaultEnvironment(id, record)
+      const owner = owners.get(record.defaultEnvironmentId)
+      if (owner !== undefined) {
+        throw /* plain-error: stored state that contradicts itself, reported like the other consistency failures here */ new Error(
+          `workspace domain is inconsistent: environment '${record.defaultEnvironmentId}' is named `
+          + `by both workspace '${owner}' and workspace '${id}'`,
         )
       }
-      paths.set(record.path, id)
+      owners.set(record.defaultEnvironmentId, id)
+      for (const sessionId of record.sessionIds) {
+        const holder = accounted.get(sessionId)
+        if (holder !== undefined) {
+          throw new Error(
+            `workspace domain is inconsistent: session '${sessionId}' is accounted `
+            + `by both workspace '${holder}' and workspace '${id}'`,
+          )
+        }
+        accounted.set(sessionId, id)
+      }
     }
+  }
+
+  /** The stored default environment of a record; a record that names a missing one is an inconsistent domain. */
+  private requireDefaultEnvironment(id: WorkspaceId, record: WorkspaceRecord): Environment {
+    const profile = this.environments.get(record.defaultEnvironmentId)
+    if (profile === undefined) {
+      throw /* plain-error: stored state that contradicts itself, reported like the other consistency failures here */ new Error(
+        `workspace domain is inconsistent: workspace '${id}' names the missing environment '${record.defaultEnvironmentId}'`,
+      )
+    }
+    return profile
   }
 
   private rebuildEntities(): void {
     this.entities.clear()
     for (const id of this.requireState().workspaceIds) {
-      const record = this.requireTable().get(id) as WorkspaceRecord
+      const record = currentWorkspaceRecord(id, this.requireTable().get(id) as StoredWorkspaceRecord)
       this.entities.set(id, new WorkspaceEntity(this.host, id, record))
     }
   }
 
-  private async replaceHeaderIndex(headers: readonly SessionHeader[]): Promise<void> {
+  private replaceHeaderIndex(headers: readonly SessionHeader[]): void {
     this.headers.clear()
-    this.sessionPaths.clear()
-    this.missingSessionPaths.clear()
-    this.invalidSessionPaths.clear()
-    await this.indexHeaders(headers)
+    this.indexHeaders(headers)
   }
 
   /**
-   * Index headers in order. Each distinct cwd resolves once per call, so the
-   * index observes one filesystem state per directory; nothing is retained
-   * after the call.
+   * Index headers by Session id; a later header of one id replaces the earlier one.
+   * While a relocation of the session waits for its queued move, only that event's header stays indexed.
    */
-  private async indexHeaders(headers: readonly SessionHeader[]): Promise<void> {
-    const resolutions = new Map<string, Promise<SessionCwd>>()
-    const resolutionOf = (cwd: string): Promise<SessionCwd> => {
-      let resolution = resolutions.get(cwd)
-      if (resolution === undefined) {
-        resolution = this.indexLimit(() => resolveSessionCwd(cwd))
-        resolutions.set(cwd, resolution)
-      }
-      return resolution
+  private indexHeaders(headers: readonly SessionHeader[]): void {
+    for (const header of headers) {
+      const pending = this.relocations.get(header.id)
+      if (pending !== undefined && pending !== header) continue
+      this.headers.set(header.id, header)
     }
-    const indexed = await Promise.all(headers.map(async header =>
-      [header, header.cwd === undefined ? NO_CWD : await resolutionOf(header.cwd)] as const))
-    for (const [header, cwd] of indexed) this.indexHeader(header, cwd)
   }
 
   /**
-   * Index one header with its resolved cwd. While a relocation of the session
-   * waits for its queued move, only that event's header is indexed: any other
-   * header was listed before the event, because after startup every indexing
-   * call runs in a mutation-queue slot and the move runs after the slot the
-   * event landed in.
-   */
-  private indexHeader(header: SessionHeader, cwd: SessionCwd): void {
-    const pending = this.relocations.get(header.id)
-    if (pending !== undefined && pending !== header) return
-    this.headers.set(header.id, header)
-    this.sessionPaths.delete(header.id)
-    this.missingSessionPaths.delete(header.id)
-    if (cwd.status === 'directory') {
-      this.sessionPaths.set(header.id, cwd.path)
-      this.invalidSessionPaths.delete(header.id)
-      return
-    }
-    if (cwd.missing) this.missingSessionPaths.add(header.id)
-    this.invalidSessionPaths.set(header.id, cwd.reason)
-  }
-
-  /**
-   * Re-index one relocated session. The header swap and path invalidation
-   * happen before any await, so an `attachSession` issued right after
-   * `relocate` resolves validates against the new cwd and the old workspace
-   * stops listing the session at once; a listing read before the event does
-   * not restore the old header. The queued part resolves the new cwd,
-   * durably detaches the session from every workspace at another path, and
-   * attaches it to the workspace at the new path when one exists; a failure
-   * there is logged and leaves the registry usable. A later event for the
-   * same session supersedes a queued part that has not finished resolving.
+   * Re-index one relocated session immediately and queue updating workspace membership.
    */
   private relocated(id: SessionId, header: SessionHeader): void {
     this.headers.set(id, header)
-    this.sessionPaths.delete(id)
-    // A missing-directory exemption left from the old cwd would keep the old workspace listing the session.
-    this.missingSessionPaths.delete(id)
     this.relocations.set(id, header)
     void this.enqueueOperation(() => this.moveRelocatedSession(header)).catch((error: unknown) => {
-      // A slot rejected before the move ran leaves the entry, which would keep every later listing of the session unindexed.
       if (this.relocations.get(id) === header) this.relocations.delete(id)
       this.ctx.logger.warn(`workspace: re-indexing relocated session '${id}' failed: ${String(error)}`)
     })
   }
 
   private async moveRelocatedSession(header: SessionHeader): Promise<void> {
-    // The superseding event's own queued move runs after this one.
     if (this.relocations.get(header.id) !== header) return
-    const cwd = header.cwd === undefined ? NO_CWD : await this.indexLimit(() => resolveSessionCwd(header.cwd as string))
+    const path = header.cwd === undefined ? undefined : await this.indexLimit(() => resolveSessionCwd(header.cwd as string))
     if (this.relocations.get(header.id) !== header) return
-    this.indexHeader(header, cwd)
+    this.headers.set(header.id, header)
     this.relocations.delete(header.id)
-    const path = this.sessionPaths.get(header.id)
     if (path === undefined) {
-      // Until the detach below lands, a missing-directory exemption for the new cwd would keep the old workspace listing the session.
-      this.missingSessionPaths.delete(header.id)
       this.ctx.logger.warn(
-        `workspace: relocated session '${header.id}' joins no workspace: ${this.invalidSessionPaths.get(header.id) as string}`,
+        `workspace: relocated session '${header.id}' joins no workspace: `
+        + (header.cwd === undefined ? 'header has no cwd' : `cwd '${header.cwd}' does not resolve`),
       )
     }
-    const target = [...this.entities.values()].find(entity => entity.path === path)
+    const target = path === undefined ? undefined : this.startingIn(path).at(0)
     await this.detachElsewhere(header.id, target?.id)
-    await target?.attachQueued(header.id)
+    await target?.attachSession(header.id)
   }
 
-  /**
-   * Durably detach a session from every workspace record that lists it,
-   * except `keep`. Runs inside a mutation-queue slot: only queued operations
-   * add a session to a record, and the entity writes still pending on the
-   * domain write chain only remove or reorder ids, so the table at the slot
-   * names every record that can hold the session. Every record in the table
-   * has an entity at the slot, because the slot first settles a marked
-   * interrupted create or delete.
-   */
   private async detachElsewhere(sessionId: SessionId, keep?: WorkspaceId): Promise<void> {
-    for (const [id, record] of this.requireTable().entries()) {
+    for (const [id, stored] of this.requireTable().entries()) {
+      const record = currentWorkspaceRecord(id, stored)
       if (id === keep || !record.sessionIds.includes(sessionId)) continue
       await (this.entities.get(id) as WorkspaceEntity).detachSession(sessionId)
     }
@@ -1241,24 +1143,19 @@ export class WorkspaceRegistry extends Service {
     return snapshots.map(snapshot => snapshot.header)
   }
 
-  private async indexLiveSessions(): Promise<void> {
+  private indexLiveSessions(): void {
     const sessions = this.ctx.get('sessions')
     if (sessions === undefined) return
-    await this.indexHeaders(sessions.list().map(session => session.header))
+    this.indexHeaders(sessions.list().map(session => session.header))
   }
 
   private reportFilteredCandidates(): void {
     for (const entity of this.entities.values()) {
-      const record = this.requireTable().get(entity.id) as WorkspaceRecord
+      const record = currentWorkspaceRecord(entity.id, this.requireTable().get(entity.id) as StoredWorkspaceRecord)
       for (const sessionId of record.sessionIds) {
-        if (this.host.candidateMatches(sessionId, record.path)) continue
-        const path = this.sessionPaths.get(sessionId)
-        const reason = this.invalidSessionPaths.get(sessionId)
-          ?? (this.headers.has(sessionId)
-            ? `canonical cwd '${path}' differs from workspace path '${record.path}'`
-            : 'session header is missing')
+        if (this.headers.has(sessionId)) continue
         this.ctx.logger.warn(
-          `workspace '${entity.id}' filtered session '${sessionId}' from membership: ${reason}`,
+          `workspace '${entity.id}' filtered session '${sessionId}' from membership: session header is missing`,
         )
       }
     }
@@ -1273,8 +1170,7 @@ export class WorkspaceRegistry extends Service {
     const cached = this.headers.get(id)
     if (cached !== undefined) return cached
 
-    const headers = await this.listStoredHeaders()
-    await this.indexHeaders(headers)
+    this.indexHeaders(await this.listStoredHeaders())
     const header = this.headers.get(id)
     if (header === undefined) {
       throw new Error(`cannot validate session '${id}': session persistence holds no such session`)
@@ -1282,9 +1178,16 @@ export class WorkspaceRegistry extends Service {
     return header
   }
 
-  private requireTable(): KvTable<WorkspaceId, WorkspaceRecord> {
+  private requireTable(): KvTable<WorkspaceId, StoredWorkspaceRecord> {
     if (this.table === undefined) throw new Error('workspace registry is not started yet')
     return this.table
+  }
+
+  private requireEnvironmentTable(): KvTable<EnvironmentId, EnvironmentRecord> {
+    if (this.environmentTable === undefined) {
+      throw /* plain-error: a defect; the service is unavailable until its tables are open */ new Error('workspace registry is not started yet')
+    }
+    return this.environmentTable
   }
 
   private requireState(): WorkspaceDomainState {

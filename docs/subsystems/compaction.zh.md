@@ -13,7 +13,7 @@
 | 事件 | 载荷 | 作用 |
 |---|---|---|
 | `compaction/start` | `{ turn }` | 获取日志记录的锁；数字标识尚未结束的自动轮次，`null` 标识独立手动尝试 |
-| `compaction/summary` | `{ summary, rawOutput?, llmStreamCall?, shadowedRange, shadowedSeqs, shadowedTokenCount, provider, model, maxTokens?, usage? }` | 安全摘要投影、可选的完整提供方输出与 usage、生成结果时恰好通过此上下文的 `ctx.llm.stream()` 发起一次调用所带的 `llmStreamCall: true` 标记（此时必须提供完整的 `rawOutput`）、被遮蔽的 surface 边界对（`start`/`end` seq——位置跨度，而非数值区间）、按 surface 顺序排列的被遮蔽 seq、估算 token 数，以及摘要调用的 envelope（`provider`、`model`，若有生成上限则还包括该上限）——写入日志后，该一次性请求可由日志 + 代码重建（见可重建性 Agent Note）；未带标记的 `rawOutput` 并不能判定调用路径 |
+| `compaction/summary` | `{ summary, rawOutput?, llmStreamCall?, shadowedRange, shadowedSeqs, omittedSeqs?, toolResultLimits?, shadowedTokenCount, provider, model, maxTokens?, usage? }` | 安全摘要投影、可选的完整提供方输出与 usage、生成结果时恰好通过此上下文的 `ctx.llm.stream()` 发起一次调用所带的 `llmStreamCall: true` 标记（此时必须提供完整的 `rawOutput`）、被遮蔽的 surface 边界对（`start`/`end` seq——位置跨度，而非数值区间）、按 surface 顺序排列的被遮蔽 seq、摘要请求在其模型上放不下时从中去掉的那部分 seq（`omittedSeqs`）与长工具结果被截短时所用的字符预算（`toolResultLimits`）、估算 token 数，以及摘要调用的 envelope（`provider`、`model`，若有生成上限则还包括该上限）——写入日志后，该一次性请求可由日志 + 代码重建（见可重建性 Agent Note）；未带标记的 `rawOutput` 并不能判定调用路径 |
 | `compaction/end` | `{ turn, error? }` | 使用相同的数字或 `null` 归属值释放锁（`error` 记录失败尝试） |
 
 锁括住**整个**操作：先追加 `compaction/start`，然后执行摘要生成、写入 `compaction/summary` 记录与 `user/message` 替换，最后才追加 `compaction/end`。最后释放锁意味着操作中途崩溃会表现为可检测的遗留锁（有 `compaction/start` 而无匹配的 `compaction/end`），而非一个虚假声称压缩已完成的 `compaction/end`。
@@ -81,7 +81,7 @@ interface CompactionResult {
 type CompactionTrigger = 'pressure' | 'context-overflow'
 ```
 
-`CompactionEngine` 暴露 `compactIfNeeded(agent, trigger, signal)` 以执行自动 `pressure` 或 `context-overflow` 策略，暴露 `compactNow(agent, signal)` 以便即使未达到压力也对空闲会话进行一次有效缩减，还针对显式指定、两端均包含的平衡选区暴露 `compactRegion(...)`，不含开头的系统消息。`compactNow()` 作为轮次之间的 agent maintenance 运行；没有有效范围时返回 `null` 且不写入；在摘要前记录独立的 `turn: null` 标记对，并在后续排队提示词能够从新表层派生前 flush 已闭合尝试。可选参数 `whileBusy` 让针对运行中 agent 的请求等待：`next-step` 在该轮次的下一个 step 边界、于该轮次所有的标记对内压缩；没有后续边界的 `next-step` 与 `turn-end` 在轮次结束后压缩——若循环不经空闲直接接续下一轮次，则在该轮次的第一个 step 边界，否则按上面的 maintenance 任务执行；在 `turn/end` 或 `turn/start` 之后、该轮次第一个 `step/start` 之前提出的 `turn-end` 请求在下一个 step 边界压缩；中止的轮次会取消等待。手动消费方从可选的 host 平面服务 `ctx.manualCompactionTiming` 读取 `whileBusy`；Web 对话插件依据用户设置提供它。每个后端都使用 `compactCheckpointSource(compactionId, sourceCommandId?)` 创建替换用 `user/message` 的源；client 与 wire 消费方从无 Cordis 的 `@deepseek-ai/dsh-compaction/checkpoint` 子路径导入该构造函数、`CompactionCheckpointSource` 和 `isCompactCheckpointSource()`，包根则为 host 消费方重新导出它们。必填的事务身份会关联替换检查点，而该判定函数使检查点识别不依赖任一特定后端。实现必须把传入的 signal 转发给摘要流程。该 seam 不拥有计价 API：单例 [`ctx.tokenMeter`](token-meter.zh.md) 直接拥有估算与回放，而 `dsh-compaction-basic` 拥有保留策略、事件排序、按路由执行的摘要调用及其配置。
+`CompactionEngine` 暴露 `compactIfNeeded(agent, trigger, signal)` 以执行自动 `pressure` 或 `context-overflow` 策略，暴露 `compactNow(agent, signal)` 以便即使未达到压力也对空闲会话进行一次有效缩减，还针对显式指定、两端均包含的平衡选区暴露 `compactRegion(...)`，不含开头的系统消息。`compactNow()` 作为轮次之间的 agent maintenance 运行；没有有效范围时返回 `null` 且不写入；在摘要前记录独立的 `turn: null` 标记对，并在后续排队提示词能够从新表层派生前 flush 已闭合尝试。可选参数 `whileBusy` 让针对运行中 agent 的请求等待：`next-step` 在该轮次的下一个 step 边界、于该轮次所有的标记对内压缩；没有后续边界的 `next-step` 与 `turn-end` 在轮次结束后压缩——若循环不经空闲直接接续下一轮次，则在该轮次的第一个 step 边界，否则按上面的 maintenance 任务执行；在 `turn/end` 或 `turn/start` 之后、该轮次第一个 `step/start` 之前提出的 `turn-end` 请求在下一个 step 边界压缩；中止的轮次会取消等待。手动消费方从可选的 host 平面服务 `ctx.manualCompactionTiming` 读取 `whileBusy`；Web 对话插件依据用户设置提供它。每个后端都使用 `compactCheckpointSource(compactionId, sourceCommandId?)` 创建替换用 `user/message` 的源。Client 程序通过仅类型入口 `@deepseek-ai/dsh-compaction/types` 子路径引用 `CompactionCheckpointSource` 与压缩事件词汇；无 Cordis 的 `@deepseek-ai/dsh-compaction/checkpoint` 子路径为 wire 和 host 消费方导出构造函数、`CompactionCheckpointSource` 和 `isCompactCheckpointSource()`，包根则为 host 消费方重新导出它们。必填的事务身份会关联替换检查点，而该判定函数使检查点识别不依赖任一特定后端。实现必须把传入的 signal 转发给摘要流程。该 seam 不拥有计价 API：单例 [`ctx.tokenMeter`](token-meter.zh.md) 直接拥有估算与回放，而 `dsh-compaction-basic` 拥有保留策略、事件排序、按路由执行的摘要调用及其配置。
 
 预期的手动失败使用 `ManualCompactionErrorCode`：
 
@@ -98,7 +98,7 @@ type ManualCompactionErrorCode =
 
 `changed` 和 `summary` 闭合失败尝试并将其持久化到日志，不写入摘要替换；恢复过程中记录的图片省略仍然有效。`commit` 可能发生在部分变更之后；`persistence` 表示内存中的标记对已闭合，但 flush 失败。取消独立于这些失败，并在完成必要清理后抛出原始 abort 原因。
 
-压力压缩在 `agent/pre-step` waterfall（瀑布式事件）中运行，先于请求推导，依据的是上下文计量显示的占用量：在提供方用量锚定本次测量的场合，后端读取 [`contextPressure` 投影](token-meter.zh.md)自己已发布的 `projectedTokens`，因此自动触发与屏幕上的百分比是同一个值，而不是两次计算；任何其他基线都让触发停留在计量按路由定价的 `totalTokens` 上，那是唯一能看见未计费图片压力的读数。分母两种情况下都不受影响：后端除的是适配器 `resolveModelInfo` 给出的窗口，从不是投影记录的 `contextWindow`。compaction-basic 在每一个这样的步骤上读取可选的 `ctx.compactionPolicy`（从不缓存），取得实时开关与优先于其配置值的阈值比例；溢出恢复忽略该开关。模型切换也会在 `agent/request` 上、其 header 记入日志前，按已改变的目标执行压力压缩。除非配置了显式摘要目标，已有助手消息的会话中每次摘要都使用产生最新一条助手消息的路由，因此第一次请求就溢出的目标不会为自己的溢出生成摘要；切换失败会保留该 header 与已完成的缩减。一旦压力或规范化溢出满足条件，compaction-basic 会在选择范围前调用可选的 [`ctx.toolResultPruner`](../../packages/compaction/compaction-tool-result-pruner/README.zh.md)，再通过 `ctx.tokenMeter` 重新测量，并且可以在不生成摘要的情况下推进 surface。失败请求的恢复在失败的步骤关闭后通过 `agent/request-error` 运行；仅当 surface replacement generation 前进时才返回重试动作，即便后续摘要工作在剪枝后抛异常亦如此；取消仍然优先。区域边界保持工具调用/结果配对，但不保持整个轮次，因此一个过大轮次中较早关闭的步骤可以被压缩。`dsh-compaction-basic` 拥有阈值、保留尾部策略、溢出上限与失败处理。
+压力压缩在 `agent/pre-step` waterfall（瀑布式事件）中先于请求推导、按已提交请求 header 运行，依据的是上下文计量显示的占用量：在提供方用量锚定本次测量的场合，后端读取 [`contextPressure` 投影](token-meter.zh.md)自己已发布的 `projectedTokens`，因此自动触发与屏幕上的百分比是同一个值，而不是两次计算；任何其他基线都让触发停留在计量按路由定价的 `totalTokens` 上，那是唯一能看见未计费图片压力的读数。分母两种情况下都不受影响：后端除的是适配器 `resolveModelInfo` 给出的窗口，从不是投影记录的 `contextWindow`。compaction-basic 在每一个这样的步骤上读取可选的 `ctx.compactionPolicy`（从不缓存），取得实时开关与优先于其配置值的阈值比例；溢出恢复忽略该开关。模型切换也会在 `agent/request` 上、其 header 记入日志前，按已改变的目标执行压力压缩。除非配置了显式摘要目标，已有助手消息的会话中每次摘要都使用产生最新一条助手消息的路由，因此第一次请求就溢出的目标不会为自己的溢出生成摘要；该路由因请求输入和取消以外的原因失败时，compaction-basic 在当前选中的模型上重试一次；切换失败会保留该 header 与已完成的缩减。一旦压力或规范化溢出满足条件，compaction-basic 会在选择范围前调用可选的 [`ctx.toolResultPruner`](../../packages/compaction/compaction-tool-result-pruner/README.zh.md)，再通过 `ctx.tokenMeter` 重新测量，并且可以在不生成摘要的情况下推进 surface。失败请求的恢复在失败的步骤关闭后通过 `agent/request-finish` 运行；仅当 surface replacement generation 前进时才返回重试动作，即便后续摘要工作在剪枝后抛异常亦如此；取消仍然优先。`LlmRuntime` 把请求的输出上限临时调低到其输入留下的空间之内（[LLM 服务](../../packages/llm/llm/README.zh.md#failures-and-recovery)）。`auto` 开启时，回复以 `max-tokens` 结束且结束原因以 `maxTokens` 带有被调低后的上限时，compaction-basic 的 `agent/request-finish` 监听器用掉一次溢出重试，并返回在 `beforeResend` 里压缩的重试动作，压缩发生在 loop 把被丢弃的尝试写入日志之后，因此即使 generation 没有前进，请求也会重发（[行为说明](../../packages/compaction/compaction-basic/README.zh.md#use-this-package)）。区域边界保持工具调用/结果配对，但不保持整个轮次，因此一个过大轮次中较早关闭的步骤可以被压缩。`dsh-compaction-basic` 拥有阈值、保留形式及其预算、溢出上限与失败处理。
 
 压力路径在保留边界处保留一个完整用户轮次；当预算落在单个长用户轮次内部时，它保留该用户消息与最新的完整 assistant/tool 组，压缩更早的步骤，而不是放弃整个任务。只由先前压缩检查点组成的范围不会再次生成摘要。按 Session 与路由统计的连续失败熔断（配置 `maxConsecutiveFailures`，默认 `3`，`0` 禁用）在连续出现 `compaction/end` 错误后暂停压力压缩，重启后从尾部持久错误重建，并在成功后复位；每次尝试记录路由、占用、阈值、固定前缀、可回收量与所需 token，随后记录耗时、错误类别以及可取得的提供方 usage。
 
@@ -333,9 +333,11 @@ measureContent(blocks: readonly ContentBlock[]): number
  * Text slicing is by Unicode code point, not UTF-16 code unit, so a retained
  * boundary cannot split a surrogate pair. Grapheme clusters may still split.
  * @param blocks - original tool-result content.
+ * @param limits - the three budgets for this call in place of the configured ones; validated like the plugin configuration.
  * @returns pruned content, or `null` when the text is within budget.
+ * @throws when `limits` is not a valid configuration.
  */
-pruneContent(blocks: readonly ContentBlock[]): ContentBlock[] | null
+pruneContent( blocks: readonly ContentBlock[], limits?: { thresholdChars: number; headChars: number; tailChars: number }, ): ContentBlock[] | null
 
 /**
  * Prune every over-budget tool result from one stable current-surface snapshot.

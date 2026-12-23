@@ -141,6 +141,7 @@ function sessionAgent(session: Session, ctx: Context): Agent {
     send: () => {},
     followup: () => {},
     steer: () => {},
+    wake: () => {},
     inject: () => { throw new Error('rehydration appends from pre-step only') },
     cancel: () => {},
     runMaintenance: task => task(SIGNAL),

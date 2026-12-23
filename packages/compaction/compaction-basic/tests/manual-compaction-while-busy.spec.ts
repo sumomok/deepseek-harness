@@ -393,7 +393,7 @@ describe('compactNow for a running agent', () => {
       const rival = Promise.withResolvers<undefined>()
       b.ctx.on('agent/status', ({ agent, status }) => {
         if (status === 'idle') void agent.runMaintenance(() => rival.promise)
-      }, true)
+      }, { prepend: true })
       prompt(b.agent, LONG)
       await b.adapter.started(0)
       const request = outcome(requestFor(b, 'turn-end'))

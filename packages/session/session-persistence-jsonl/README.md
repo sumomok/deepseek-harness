@@ -48,7 +48,7 @@ Choose this backend when consumers benefit from one artifact per session — nav
 | `compression` | `'zstd'` | Physical encoding: `'zstd'` checksummed frames, or `'none'` newline-delimited UTF-8 text |
 | `listConcurrency` | `3` | Maximum directory, header, and stat reads in flight, shared by every concurrent listing of this backend |
 
-JSONL fork creation copies the supplied child history into the child's file before returning its writer; it does not read the parent artifact. Read opens wait for an in-progress local writer close to finish draining before reading that Session's history; a failed drain stops the open.
+JSONL fork creation waits for a local parent writer to store its accepted events, joining a close in progress or draining and flushing an open writer, then reads the parent's stored log and writes its first `endSeq` events followed by the continuation into the child's file before returning its writer. A drain failure, a missing parent, a parent whose log cannot be read, and a prefix beyond the parent's stored event count each reject creation and leave no child. Flushing an open parent that this process created and has not materialized stores its header. Read opens wait for an in-progress local writer close to finish draining before reading that Session's history; a failed drain stops the open.
 
 Live-event write batching is not configuration: the batching window is the seam's internal scheduling policy inside each write handle.
 
@@ -83,6 +83,10 @@ A session is materialized lazily: `create(header)` writes nothing and returns th
 The current-generation scanner applies the current codec owner’s structural admission checks before recoverable-tail handling. Retired required PTC tags and `request/header.header.system` refuse the file even after an earlier malformed row; recovery never truncates them as ordinary damaged tail data.
 
 Unloading the backend waits for the consumer unloads it triggers through `sessionPersistence` injection before removing live-event listeners and draining and closing remaining handles. Consumers must register cleanup in that injecting scope; unrelated scopes and explicit Session or handle closure have their own lifetimes. Programmatic mounting uses the plugin namespace (`import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'`) with `ctx.plugin`; access storage through `ctx.sessionPersistence`.
+
+### Deleting a session
+
+`capabilities()` reports `delete: true`. `reserveDeletion(id)` records an in-process write claim that refuses this process's write opens and creates of the id, then takes `session.lock`; a session without a directory takes only the claim. `reservation.delete()` renames the session directory within its project directory to `<encoded-id>~deleting-<token>`, which removes the session from every lookup in one step, releases the lock and claim, and removes the renamed directory with every generation and temporary file in it. Encoded ids never contain `~deleting-`, so listings skip such residue and remove it; a removal that fails is logged and retried by a later listing, including residue that a crash after the rename left behind. After taking the lock, `reserveDeletion` reads the selected log's header and refuses an id whose stored log names another session, which a case-insensitive filesystem can resolve into the same directory; an unreadable header still deletes, because removal is the repair path for damaged logs. Deletion reads no event, so deleting a historical-format parent never migrates its children, and forks keep their copied history.
 
 ### Reading the logs
 
@@ -139,6 +143,7 @@ The default artifact is a standard concatenation of independent Zstandard frames
 | [`src/zstd.ts`](src/zstd.ts) | Zstandard frame compression, decoding, and frame scanning |
 | [`src/relocation.ts`](src/relocation.ts) | Relocation steps, intent records, and crash recovery |
 | [`src/win32.ts`](src/win32.ts) | Windows write-through publish, in-place replacement, and directory creation |
+| [`src/deletion.ts`](src/deletion.ts) | Deletion reservations: rename to residue, release, and residue removal |
 
 </details>
 
@@ -182,7 +187,7 @@ These limits define when this backend is a poor fit or needs special operational
 - **Format migration preserves the configured encoding and supports only the catalogued chain** — this build migrates supported historical generations to the current format; changing compression requires a separate root, and retained predecessors do not provide automatic fallback or downgrade support.
 - **The flat-file storage layout does not load** — use a separate root or move pre-release artifacts into the project/session directory layout before loading.
 - **Compressed files are not directly line-readable** — use the backend to load them, or select `compression: 'none'` before writing a fresh root when external line readers are required.
-- **Nothing deletes session files except relocation's removal of the source copy after the target is durable** — logs accumulate under `root` until removed externally; the seam has no deletion API. A move into another project directory leaves the source project directory in place, empty when it held nothing else.
+- **Only explicit deletion or relocation removes session files** — logs accumulate under `root` until a caller deletes a session through `reserveDeletion` or `relocate` removes the source copy after the target is durable; nothing prunes by age or size. A move into another project directory leaves the source project directory in place, empty when it held nothing else.
 - **Relocated prior generations keep their old header cwd** — they stay unread while the current generation exists; deleting the current generation by hand selects a prior one whose header names another directory, and listing the root then fails. A relocation briefly needs twice the session's space.
 - **Relocation moves only current-format sessions** — a session whose highest generation is historical is opened once first, which publishes its current successor; a host that opened it keeps it open for writing until the host stops, so the host restarts before the move.
 - **Recovery cannot tell a moved session without events from a same-id session with the same `createdAt`** — when a move stops with its source hidden and its staged copy gone, recovery accepts a target current generation whose header record matches the hidden source's in every field but cwd and whose bytes after it begin with the source's committed bytes. A session without events has no bytes to compare, so a same-id session stored at the target whose header differs only in cwd, `createdAt` millisecond included, counts as the moved session: recovery completes the move onto it and removes the hidden source.

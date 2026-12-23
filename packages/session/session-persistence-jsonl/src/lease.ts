@@ -1,45 +1,8 @@
 /**
- * Cross-process write-ownership lock for one session's artifact directory,
- * held for the whole life of a write handle. The arbiter is the kernel:
- * POSIX takes a non-blocking `flock(2)` via native system support on `session.lock`
- * beside the log, and Windows holds a named kernel semaphore derived from
- * that path — never a file lock or handle, so readers, searches, and
- * directory removal proceed freely while the lock is held. Contention maps
- * to `SessionAlreadyOwnedError`; the kernel releases the lock when the
- * holder's descriptor or last object handle closes, including on any process
- * death, so a crashed holder never blocks a successor. A live but wedged
- * holder keeps the lock until its process exits: there is deliberately no
- * expiry that could expropriate a stalled writer whose resumed appends would
- * tear the log.
- * A POSIX lock names an inode, not a path, so after locking the holder
- * verifies the locked inode is still the file at the lock path and retries
- * otherwise: an unlinked-and-recreated lock file carries a fresh inode, and
- * a lock on the orphaned one proves nothing. Removing a live session's lock
- * file therefore forfeits exclusion on POSIX; Windows has no lock file at
- * all. Readers never touch the lock.
- * The lock is acquired at write-open of an existing artifact and, for a
- * created session, only right before its first materializing write — an
- * unmaterialized session has no filesystem footprint. Release never removes
- * the POSIX lock file: every acquired lock belongs to a materialized or
- * materializing session, and the surviving file keeps the stable inode later
- * lockers verify against. Only a holder of the lock removes one, and only to
- * remove the session directory with it: a relocation retiring its source
- * directory after publishing the session at its target, and the relocation,
- * recovery, startup cleanup, and write-open paths that discard a directory
- * holding nothing but the lock file (a target that a failed or rolled-back
- * relocation created, a directory that a relocation which died before
- * recording its intent left, or a directory the remover's own locking
- * recreated). A writer that resolved a directory before its removal may then
- * recreate it and lock a fresh file there, so a write open resolves the
- * session again after locking; when the session no longer lives in the
- * locked directory it discards the directory it recreated while still
- * holding its lock, releases, and retries once. Precondition:
- * every process that writes the root runs a build with this re-resolution. A
- * write open in a build without it locks the recreated directory, then
- * appends to the session at its new location while a writer there holds that
- * location's lock. The browser worker stubs the native flock entry to
- * immediate success: it is single-process, so the in-process write claim
- * already excludes every writer.
+ * Excludes competing Session writers without blocking readers. The kernel releases the lock on close or
+ * process death. Never expire a stalled writer or unlink a live POSIX lock file. A new Session takes the
+ * lock only when it first writes.
+ * @see [Cross-process Session write lease](../../../../.agents/notes/implemented/feature/2026-08-31-cross-process-session-write-lease.md)
  * @module @deepseek-ai/dsh-session-persistence-jsonl/lease
  */
 

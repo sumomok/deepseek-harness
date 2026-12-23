@@ -242,10 +242,13 @@ class ScriptedAdapter extends LlmAdapter {
 
 class ExposedCompactionEngine extends BasicCompactionEngine {
   runSummarize(owner: Agent): Promise<unknown> {
-    return this.summarize({ messages: [createUserMessage({
-      content: [{ type: 'text', text: 'transcript' }],
-      source: { kind: 'user' },
-    })] }, owner, SIGNAL)
+    return this.summarize({
+      messages: [createUserMessage({
+        content: [{ type: 'text', text: 'transcript' }],
+        source: { kind: 'user' },
+      })],
+      inputTokens: 0,
+    }, owner, SIGNAL)
   }
 }
 

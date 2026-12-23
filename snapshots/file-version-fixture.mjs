@@ -39,9 +39,27 @@ export async function apply(ctx, config = {}) {
     const version = targets.get(target.targetKey)?.originals.get(guard.version)
     return version === undefined ? guard : { ...guard, version }
   }
+  const keyVersions = new Map()
+  const stableByPath = (absPath, value) => {
+    if (value === undefined || value === null || typeof value !== 'object' || value.version === undefined) return value
+    const rel = relative(root, absPath).split(sep).join('/')
+    let entry = keyVersions.get(rel)
+    if (entry === undefined) {
+      entry = { path: rel, versions: new Map(), originals: new Map() }
+      keyVersions.set(rel, entry)
+    }
+    let version = entry.versions.get(value.version)
+    if (version === undefined) {
+      version = `snapshot-file:${entry.path}:${entry.versions.size + 1}`
+      entry.versions.set(value.version, version)
+      entry.originals.set(version, value.version)
+    }
+    return { ...value, version }
+  }
   const originals = {
     stat: fs.stat, listDir: fs.listDir, writeText: fs.writeText, editText: fs.editText,
     patchText: fs.patchText, deleteFile: fs.deleteFile, moveFile: fs.moveFile,
+    ...(fs.readRegular !== undefined ? { readRegular: fs.readRegular } : {}),
   }
   ctx.effect(() => {
     fs.stat = async function (target, signal) {
@@ -49,6 +67,14 @@ export async function apply(ctx, config = {}) {
     }
     fs.listDir = async function (...args) {
       return (await originals.listDir.apply(this, args)).map(entry => stable(entry.target, entry))
+    }
+    if (originals.readRegular !== undefined) {
+      fs.readRegular = async function (path, ...args) {
+        const result = await originals.readRegular.call(this, path, ...args)
+        return 'info' in result && result.info !== undefined
+          ? { ...result, info: stableByPath(result.real ?? result.display ?? path, result.info) }
+          : result
+      }
     }
     fs.writeText = async function (target, content, guard, ...args) {
       return stable(target, await originals.writeText.call(this, target, content, originalGuard(target, guard), ...args))
@@ -71,5 +97,35 @@ export async function apply(ctx, config = {}) {
       return { ...result, destination: stable(destination, result.destination) }
     }
     return () => { Object.assign(fs, originals) }
+  })
+  const wrapExecHosts = (execHosts) => {
+    if (execHosts === undefined || execHosts.__dshSnapshotWrapped) return undefined
+    execHosts.__dshSnapshotWrapped = true
+    const originalDefine = execHosts.define.bind(execHosts)
+    execHosts.define = function (operation, options) {
+      const runner = originalDefine(operation, options)
+      if (typeof operation !== 'function' || operation.name !== 'fileOperation') return runner
+      return async function (handle, request, runOptions) {
+        const result = await runner(handle, request, runOptions)
+        if (result !== null && typeof result === 'object' && 'info' in result && result.info !== undefined) {
+          return { ...result, info: stableByPath(result.real ?? result.display ?? request.path, result.info) }
+        }
+        return result
+      }
+    }
+    return () => {
+      execHosts.define = originalDefine
+      delete execHosts.__dshSnapshotWrapped
+    }
+  }
+  const existingExecHosts = ctx.get('execHosts')
+  if (existingExecHosts !== undefined) {
+    const undo = wrapExecHosts(existingExecHosts)
+    if (undo !== undefined) ctx.effect(() => undo)
+  }
+  ctx.on('internal/service', (name) => {
+    if (name !== 'execHosts') return
+    const undo = wrapExecHosts(ctx.get('execHosts'))
+    if (undo !== undefined) ctx.effect(() => undo)
   })
 }

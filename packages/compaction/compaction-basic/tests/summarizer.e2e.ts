@@ -51,6 +51,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('default summarizer with real Dee
       summarizationProvider: provider,
       summarizationModel: model,
       maxTokens: 2_000,
+      minSummaryTokens: 256,
     }, {
       messages: [
         createSystemMessage('你是一个编程助手。'),
@@ -75,6 +76,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('default summarizer with real Dee
           source,
         }),
       ],
+      inputTokens: 0,
     }, owner)
 
     const text = result.summary

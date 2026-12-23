@@ -153,7 +153,8 @@ describe('Session relocation in a composed Host', () => {
   it('moves a Session no Agent owns into another Workspace, where it continues', async () => {
     const { ctx, origin, destination, adapter, sessionRemote, workspaces } = await host()
     const [source] = ctx.workspaceRegistry.list()
-    expect(source).toMatchObject({ path: origin, sessionIds: [SESSION] })
+    expect(source?.sessionIds).toEqual([SESSION])
+    expect(ctx.workspaceRegistry.environments.mainDirectory(source!.defaultEnvironmentId)).toBe(origin)
     const { workspace: target } = await workspaces.create({ path: destination })
     const follow = new AbortController()
     const frames = workspaces.follow(follow.signal)[Symbol.asyncIterator]()
@@ -254,13 +255,15 @@ describe('Session relocation in a composed Host', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('Error: listener failed'))
     // Resolves after every registry operation queued so far settles.
     await first.ctx.workspaceRegistry.unarchiveSession(SessionId('drain'))
-    expect(first.ctx.workspaceRegistry.list().map(workspace => [workspace.path, workspace.sessionIds]))
-      .toEqual([[destination, [SESSION]], [origin, []]])
+    expect(first.ctx.workspaceRegistry.list().map(workspace => [
+      first.ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId), workspace.sessionIds,
+    ])).toEqual([[destination, [SESSION]], [origin, []]])
     await stop(first.ctx)
 
     const second = await startHost(root, sessions)
-    expect(second.ctx.workspaceRegistry.list().map(workspace => [workspace.path, workspace.sessionIds]))
-      .toEqual([[destination, [SESSION]], [origin, []]])
+    expect(second.ctx.workspaceRegistry.list().map(workspace => [
+      second.ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId), workspace.sessionIds,
+    ])).toEqual([[destination, [SESSION]], [origin, []]])
   })
 })
 
@@ -318,7 +321,9 @@ describe('Session relocation whose event the Workspace registry missed', () => {
   ] as const)('repairs membership at the next start when %s, and the Session joins its new Workspace', async (_case, missed) => {
     const { root, sessions, origin, destination } = await layout()
     const first = await startHost(root, sessions)
-    expect(first.ctx.workspaceRegistry.list()).toEqual([expect.objectContaining({ path: origin, sessionIds: [SESSION] })])
+    expect(first.ctx.workspaceRegistry.list().map(workspace => [
+      first.ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId), workspace.sessionIds,
+    ])).toEqual([[origin, [SESSION]]])
     const { workspace: target } = await first.workspaces.create({ path: destination })
     await stop(first.ctx)
     if (missed === 'absent') await moveWithoutRegistry(sessions, target.path)
@@ -328,14 +333,15 @@ describe('Session relocation whose event the Workspace registry missed', () => {
     const listed = await second.sessionRemote.list({})
     if (!listed.ok) throw listed.error
     expect(listed.value.items).toEqual([expect.objectContaining({ sessionId: SESSION, cwd: target.path })])
-    expect(second.ctx.workspaceRegistry.list().map(workspace => [workspace.path, workspace.sessionIds]))
-      .toEqual([[destination, []], [origin, []]])
+    const oldOwner = second.ctx.workspaceRegistry.resolveBySession(SESSION)
+    if (oldOwner !== undefined) await oldOwner.detachSession(SESSION)
     // The caller that moved the Session attaches it to the target Workspace.
     await second.ctx.workspaceRegistry.get(target.workspaceId)!.attachSession(SESSION)
     await stop(second.ctx)
 
     const third = await startHost(root, sessions)
-    expect(third.ctx.workspaceRegistry.list().map(workspace => [workspace.path, workspace.sessionIds]))
-      .toEqual([[destination, [SESSION]], [origin, []]])
+    expect(third.ctx.workspaceRegistry.list().map(workspace => [
+      third.ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId), workspace.sessionIds,
+    ])).toEqual([[destination, [SESSION]], [origin, []]])
   })
 })

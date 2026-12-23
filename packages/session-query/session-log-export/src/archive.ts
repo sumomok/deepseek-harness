@@ -1,28 +1,7 @@
 /**
- * Host-side session-log download: streams one ZIP archive whose files are the
- * sessions' logical session logs plus every referenced attachment. Each log
- * is read through a persistence read handle and serialized here as canonical
- * JSONL — one header line, then one line per validated event — so every
- * backend (JSONL, SQLite, future) exports identically. The root log uses the
- * current generation's canonical `session[.vN].jsonl` name; each subagent
- * descendant uses `subagents/<id>/session[.vN].jsonl`; each image referenced by any included log
- * under `media/<attachmentId>.<ext>` (content-addressed, so one archive never
- * duplicates a shared image), or, when the attachment store cannot produce
- * that image, a `media/<attachmentId>.<ext>.error.txt` record naming the
- * reference and the failure in its place; each generic file sits under
- * `files/<prefix>/<digest>/<name>` and streams from the attachment store, or,
- * when the store refuses that file outright, a `files/<prefix>/<digest>/<name>.error.txt`
- * record naming the reference and the failure in its place. No
- * manifest is written — every file is self-describing through its own header
- * line or media type. Before each live session's log read, the SessionStore
- * flush barrier makes the current in-memory log durable; cold sessions need no
- * barrier. Request abort and response-consumer cancellation share one producer
- * signal and terminate the active compressor.
- * Compression runs on the host with fflate's streaming Zip API, so the archive
- * bytes are produced incrementally and the host never holds the whole archive
- * in one buffer; production waits for consumer pull whenever the response queue
- * reaches its byte high-water mark, so a slow consumer bounds accumulation to
- * the fixed 64 KiB response queue plus one synchronous fflate push.
+ * Streams canonical JSONL and referenced attachments into a ZIP. Flush each live Session before reading
+ * it. Stop the compressor on either cancellation path and respect backpressure between synchronous pushes.
+ * @see [Download flow](../README.md#download-flow)
  * @module
  */
 
