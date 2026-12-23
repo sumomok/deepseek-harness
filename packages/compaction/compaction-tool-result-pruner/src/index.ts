@@ -107,10 +107,16 @@ export class ToolResultPruner extends Service {
    * Text slicing is by Unicode code point, not UTF-16 code unit, so a retained
    * boundary cannot split a surrogate pair. Grapheme clusters may still split.
    * @param blocks - original tool-result content.
+   * @param limits - the three budgets for this call in place of the configured ones; validated like the plugin configuration.
    * @returns pruned content, or `null` when the text is within budget.
+   * @throws when `limits` is not a valid configuration.
    */
-  pruneContent(blocks: readonly ContentBlock[]): ContentBlock[] | null {
-    return this.pruneContentWithin(blocks, this.config.thresholdChars, this.config.headChars, this.config.tailChars)
+  pruneContent(
+    blocks: readonly ContentBlock[],
+    limits?: { thresholdChars: number; headChars: number; tailChars: number },
+  ): ContentBlock[] | null {
+    const config = limits === undefined ? this.config : resolveConfig(limits)
+    return this.pruneContentWithin(blocks, config.thresholdChars, config.headChars, config.tailChars)
   }
 
   /** Prune against explicit budgets, so a recovery notice can reserve its own room. */

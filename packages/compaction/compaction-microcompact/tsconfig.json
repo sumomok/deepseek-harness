@@ -17,7 +17,7 @@
     { "path": "../../llm/token-meter" },
     { "path": "../../jobs/jobs" },
     { "path": "../../subagent/subagent" },
-    { "path": "../compaction" },
+    { "path": "../compaction/tsconfig.host.json" },
     { "path": "../../util/values" }
   ]
 }

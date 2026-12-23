@@ -21,7 +21,7 @@
       "path": "../../api/workspace-controller/tsconfig.client.json"
     },
     {
-      "path": "../../context/file-reference"
+      "path": "../../context/file-reference/tsconfig.client.json"
     },
     {
       "path": "../../context/session-reference"

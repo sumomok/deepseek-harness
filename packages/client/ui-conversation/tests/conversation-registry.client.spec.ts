@@ -55,6 +55,8 @@ function fakeSession(): SessionFace {
   return {
     sessionId: SESSION_ID,
     projections: { faceOf: () => createSnapshotStore<unknown>(undefined) },
+    workingDirectory: () => snapshot.getSnapshot().cwd,
+    executionWorkingDirectory: () => snapshot.getSnapshot().cwd,
     getSnapshot: () => snapshot.getSnapshot(),
     subscribe: listener => snapshot.subscribe(listener),
     beginSubmission: () => ({ requestId: 'test-req' as never, abandon: () => {} }),
@@ -64,6 +66,7 @@ function fakeSession(): SessionFace {
     loadNewer: () => Promise.resolve(false),
     readAttachment: () => Promise.reject(new Error('unused fake Session operation')),
     updateQueue: () => Promise.reject(new Error('unused fake Session operation')),
+    resumeQueue: () => Promise.reject(new Error('unused fake Session operation')),
     cancel: () => Promise.reject(new Error('unused fake Session operation')),
     rename: () => Promise.reject(new Error('unused fake Session operation')),
     loadOlder: () => Promise.reject(new Error('unused fake Session operation')),

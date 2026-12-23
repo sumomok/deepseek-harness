@@ -88,7 +88,7 @@ describe('dispatchReferentOpen', () => {
     ctx.on('referent/open', (_r, next) => {
       order.push('prepended')
       return next()
-    }, true)
+    }, { prepend: true })
     await dispatchReferentOpen(ctx, ref(), () => {
       order.push('default')
     })

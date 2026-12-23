@@ -6,9 +6,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {
-  ISessions, ReferentRef, SessionBinding,
+  ReferentRef, SessionBinding, SessionFace,
 } from '@deepseek-ai/dsh-api-session-controller/client'
-import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import type { GroupKey } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
@@ -90,19 +89,19 @@ export const CHAT_NODE_INJECT: ChatNodeInjected = {
 /** Services required by the Chat target and its presentation registrations. */
 export const inject = [
   'slots', 'sessions', 'referent', 'uiWorkspace', 'uiSession', 'uiConversation', 'conversation', 'locale',
-  'configForms', 'connection', 'remote', 'remote.session', 'sidebarRight', 'fileDrag',
+  'configForms', 'connection', 'remote', 'remote:session', 'sidebarRight', 'fileDrag',
 ]
 
 /**
  * Build the render-facing prose-referent scanner/opener for one session, or
  * undefined when no {@link ProseReferents} provider is composed in.
  * `scan` and `resolveLink` read the session's current directory
- * (`sessionDirectory`) and Host account home fresh on every call (the
+ * (`session.workingDirectory()`) and Host account home fresh on every call (the
  * same lazy-read technique `openFile` below uses), so composing the provider
  * in or out, a workspace change, or a working-directory change takes effect on
  * the very next render with no re-registration.
  * @param ctx - client root context.
- * @param sessions - resolved once by the caller, mirroring the other apply-time service reads below.
+ * @param session - resolved once by the caller, mirroring `openFile` below.
  * @param connection - resolved once by the caller; its `generation` snapshot names the Host account home.
  * @param sessionId - the session this scanner/opener is bound to.
  * @param notifyNotFound - surface the session's own composer notice for a
@@ -118,7 +117,7 @@ export const inject = [
  * @returns the scanner/opener MarkdownText consumes, or undefined.
  */
 function buildProseReferents(
-  ctx: Context, sessions: ISessions, connection: ConnectionHandle, sessionId: SessionId,
+  ctx: Context, session: SessionFace, connection: ConnectionHandle, sessionId: SessionId,
   notifyNotFound: (sessionId: SessionId, text: string) => void, notFoundText: string,
   openExternalLink: (url: string) => void,
 ): MarkdownProseReferents | undefined {
@@ -132,7 +131,7 @@ function buildProseReferents(
   const providerSubscribe = provider.subscribe?.bind(provider)
   return {
     scan: (text, inlineCode) => provider.scan(text, {
-      cwd: sessionDirectory(sessions, sessionId),
+      cwd: session.workingDirectory(),
       home: connection.generation.getSnapshot()?.host.home,
       inlineCode,
     }),
@@ -141,7 +140,7 @@ function buildProseReferents(
     // conditional spreads below are what that distinction requires.
     ...(providerResolveLink === undefined ? {} : {
       resolveLink: (destination: string, displayText: string) => providerResolveLink(destination, displayText, {
-        cwd: sessionDirectory(sessions, sessionId),
+        cwd: session.workingDirectory(),
         home: connection.generation.getSnapshot()?.host.home,
       }),
     }),
@@ -442,7 +441,7 @@ export function apply(ctx: Context): void {
           },
           fileMentions: (owner, getFileTriggerProps) => ctx.get('chatFileMentions')?.forClosing(owner, sessionId, getFileTriggerProps),
           referents: buildProseReferents(
-            ctx, ctx.sessions, connection, sessionId,
+            ctx, session, connection, sessionId,
             (id, text) => {
               const actx = ctx.sessions.scope(id)
               // .get(), not the direct-property accessor: actx is a session
@@ -457,26 +456,12 @@ export function apply(ctx: Context): void {
           // referent/open first: wraps the pre-existing open action as the
           // waterfall's terminus, so every consumer this one closure already
           // reaches (tool rows, produced-file chips, and mentions) becomes
-          // interceptable without a per-consumer change. Zero listeners exist
-          // yet: with none registered the waterfall reaches its terminus
-          // immediately and this call is byte-identical to the un-wrapped open
-          // it replaces.
-          //
-          // Files open in the right Sidebar, not in a desktop application: the
-          // content stays in the product, beside the conversation that produced
-          // it. An absolute path names its file wherever the Session works. A
-          // relative path resolves from the Session's directory at click time,
-          // so one written before a directory move follows the move. The
-          // address, `dsh-resource://file/session/<id>/<absolute path>`,
-          // carries the resolved path: the opened tab keeps its file across
-          // later moves. Which tab type claims the address is the Sidebar's
-          // decision, not this call site's.
-          // A line travels as a navigation parameter, not as part of the
-          // address: the file is one piece of content whether it is opened at
-          // its top or at line 400, so the same tab is revealed and told where
-          // to land.
+          // interceptable without a per-consumer change.
+          // Resolve relative paths against the Session directory at click time. The absolute address
+          // keeps the tab stable after directory changes. Pass line numbers separately so navigation
+          // reuses the tab.
           openFile: async (path, options) => {
-            const directory = sessionDirectory(ctx.sessions, sessionId)
+            const directory = session.workingDirectory()
             const target = resolveWorkspacePath(directory, path)
             const ref: ReferentRef = {
               // '.' names the current directory itself; every other path
@@ -490,7 +475,7 @@ export function apply(ctx: Context): void {
               enteredAs: 'structured',
             }
             await ctx.referent.open(ref, async () => {
-              const liveDirectory = sessionDirectory(ctx.sessions, sessionId)
+              const liveDirectory = session.workingDirectory()
               const url = fileAddressFor(sessionId, liveDirectory, path)
               if (options?.line === undefined) ctx.sidebarRight.openResource(url)
               else ctx.sidebarRight.openResource(url, { params: { line: options.line } })

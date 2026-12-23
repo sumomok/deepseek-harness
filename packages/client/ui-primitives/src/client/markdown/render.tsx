@@ -1,37 +1,7 @@
 /**
- * Direct mdast→React markdown renderer. Replaces the react-markdown /
- * remark-rehype pipeline with one switch over parsed nodes so streaming can
- * cache frozen blocks as React elements; the rendered DOM is pinned
- * byte-for-byte by `tests/fixtures/markdown-dom` and must not drift.
- *
- * External links reject executable and embedded-document protocols; settled
- * local file links use an explicit owner callback. Images additionally require
- * absolute HTTP(S), raw HTML renders as literal text (no HTML enters the
- * DOM), and KaTeX runs without trusted commands. Fragment-only URLs are not
- * absolute, so footnote references and back-references render as plain
- * text rather than in-page links.
-A link whose destination fails the
- * allowlist keeps its link text and shows the destination as trailing inert
- * text (`text (destination)`) rather than discarding it — a policy change
- * from the replaced pipeline, which rendered the link text alone.
- *
- * A link destination shaped like a local filesystem path (a leading `/`,
- * `~/`, a drive letter, or a UNC `\\` share) and not an http(s)/mailto URL
- * skips that `text (destination)` text while a referents provider declaring
- * `resolveLink` is composed in: it is decoded (`decodeURIComponent`,
- * best-effort — an undecodable destination keeps its raw text) and offered to
- * `MarkdownProseReferents.resolveLink`. A verified destination renders
- * clickable, in the same style `referents.scan` hits use; an unverified one
- * renders its display text in plain inline-code style with the destination
- * on `title` — never as trailing inert text, which would put a long path
- * back in the visible prose. No provider, or no `resolveLink`: the
- * destination falls through to the anchor path, where `parseFileLink` claims
- * it for the file delegate; with no `openFile` delegate that path writes the
- * same `text (destination)` prose the allowlist branch writes.
- *
- * Merge-extensible node unions fall through the documented default (render
- * nothing) rather than ending in assertNever: grammars registered elsewhere
- * may add node types this renderer has no mapping for.
+ * Renders parsed Markdown directly so streaming can reuse settled blocks. Keep raw HTML literal, disable
+ * trusted KaTeX commands and require absolute HTTP(S) images. Unknown extension nodes render nothing.
+ * @see [Rendering agent output](../../../README.md#rendering-agent-output)
  */
 
 import type { HTMLAttributes } from 'react'

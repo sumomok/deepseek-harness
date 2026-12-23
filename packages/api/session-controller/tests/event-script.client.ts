@@ -1,4 +1,5 @@
 import { brandString } from '@deepseek-ai/dsh-brand'
+import type { CompactionCheckpointSource, CompactionId } from '@deepseek-ai/dsh-compaction/types'
 import {
   type ToolCallId, createMessage, createToolResultMessage, createUserMessage,
 } from '@deepseek-ai/dsh-llm'
@@ -13,17 +14,9 @@ import type {
   SessionWireEvent,
 } from '../src/types.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
-  interface MessageSourceMap {
-    'compact-checkpoint': { kind: 'compact-checkpoint'; compactionId: string }
-  }
-}
-
-type CheckpointSource = { kind: 'compact-checkpoint'; compactionId: string }
-
 /** Build a typed checkpoint source for the history event script. */
-function checkpointSource(): CheckpointSource {
-  return { kind: 'compact-checkpoint', compactionId: 'event-script-compaction' }
+function checkpointSource(): CompactionCheckpointSource {
+  return { kind: 'compact-checkpoint', compactionId: brandString<CompactionId>('event-script-compaction') }
 }
 
 /** One text content block (local helper). */

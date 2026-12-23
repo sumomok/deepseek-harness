@@ -30,8 +30,8 @@
   en: 280b5fda4c9b9c8b
   zh: 764ca79fccf98279
 /deepseek-ai-dsh-compaction/use-this-package/recognizing-condensed-history:
-  en: 35502487f2850f05
-  zh: 333d2b86cc1d6eb0
+  en: 36ef3a9d8db13e23
+  zh: 492545e15db246b4
 /deepseek-ai-dsh-compaction/understand-the-implementation:
   en: 321c3dc665ea03ff
   zh: f0fa408cde7b0454
@@ -39,29 +39,26 @@
   en: 226e05fde1f7ad54
   zh: 4b0f671d68aee872
 /deepseek-ai-dsh-compaction/understand-the-implementation/service-api:
-  en: 558cb7279881f68b
-  zh: 5c4ffe2a909d0c2a
+  en: 9b333ed7df47d133
+  zh: b519bd0291a14fd8
 /deepseek-ai-dsh-compaction/understand-the-implementation/manual-failure-taxonomy:
-  en: 4d55a001cc3974a1
-  zh: ee1ae24169e6e886
+  en: 81449c88ba52f445
+  zh: 2cdcce236bfbf284
 /deepseek-ai-dsh-compaction/understand-the-implementation/tool-pairing-boundaries:
   en: 15dad68a04d6c86b
-  zh: 3704160eaff3f883
-/deepseek-ai-dsh-compaction/understand-the-implementation/surface-recovery-addresses:
-  en: 8ad6f7d13cd875d3
-  zh: 06529fc3bc58c19d
+  zh: 3b95acf1b7e503bf
 /deepseek-ai-dsh-compaction/understand-the-implementation/the-surface-contract:
-  en: 4b1288a7549e98e1
-  zh: 43501922aaec68fe
+  en: 57d6d0e134e96456
+  zh: b84595815b845ae2
 /deepseek-ai-dsh-compaction/understand-the-implementation/source-map:
-  en: 8a0ab495324cc576
-  zh: 7c6dbafdbd9ed013
+  en: ce5fc60e413b7bb2
+  zh: ce2cc7bc35be8a54
 /deepseek-ai-dsh-compaction/understand-the-implementation/locking-and-serialization:
   en: 68caa51bed28bada
   zh: 3f8261f9dcba95ed
 /deepseek-ai-dsh-compaction/understand-the-implementation/events:
-  en: ec67c74e3d134a9e
-  zh: c758ab5300e24af0
+  en: dc5faf71b27cc340
+  zh: 065f8339009c1a3a
 /deepseek-ai-dsh-compaction/further-exploration:
   en: b12341c6424d7960
   zh: 09fe5b30a599146f
@@ -75,8 +72,8 @@
   en: a9b01787258ddeed
   zh: ffab47444b0c0e6a
 /deepseek-ai-dsh-compaction/model-experience/conversation-history-when-a-backend-is-invoked/token-effect:
-  en: be91f4a4bbb9338b
-  zh: 2b5de31d4d7caff1
+  en: 2ecff025cf01c7c2
+  zh: f85a48c7ce828714
 /deepseek-ai-dsh-compaction/model-experience/conversation-history-when-a-backend-is-invoked/kv-cache-effect:
   en: 40ba838a2309c44a
   zh: c609fc1587a0d666

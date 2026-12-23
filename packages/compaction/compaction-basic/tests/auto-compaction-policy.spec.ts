@@ -10,12 +10,13 @@ import LlmRuntime, {
   CONTEXT_WINDOW_EXCEEDED_CODE,
   LlmAdapter,
 } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, LlmFailure, LlmResolvedModelInfo, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, LlmAttemptId, LlmFailure, LlmResolvedModelInfo, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { SessionId, type Session, type SessionEventMap } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
-import { agentEvents, type Agent, type RequestErrorAction } from '@deepseek-ai/dsh-agent'
+import { agentEvents, type Agent, type RequestFinishAction } from '@deepseek-ai/dsh-agent'
 
 const SIGNAL = new AbortController().signal
 const MODEL = 'policy-model'
@@ -189,9 +190,19 @@ function recover(ctx: Context, owner: Agent): Promise<boolean> {
   const failure: LlmFailure = { message: 'overflow', code: CONTEXT_WINDOW_EXCEEDED_CODE }
   const turn = owner.session.snapshotEvents().findLast(event => event.type === 'turn/start')?.data.turn ?? 1
   return agentEvents(ctx, owner).waterfall(
-    'agent/request-error',
-    { turn, step: 1, provider: MODEL, failure, retryPolicy: undefined, signal: SIGNAL },
-    (): Promise<RequestErrorAction> => Promise.resolve(undefined),
+    'agent/request-finish',
+    {
+      turn,
+      step: 1,
+      attemptId: brandString<LlmAttemptId>('test:1'),
+      config: { provider: MODEL, model: MODEL },
+      reason: { kind: 'error', failure },
+      startTime: 0,
+      endTime: 0,
+      retryPolicy: undefined,
+      signal: SIGNAL,
+    },
+    (): Promise<RequestFinishAction> => Promise.resolve(undefined),
   ).then(action => action?.kind === 'retry')
 }
 
