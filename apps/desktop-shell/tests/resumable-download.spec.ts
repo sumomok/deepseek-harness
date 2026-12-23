@@ -10,12 +10,44 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   RESUME_RETRY_DELAYS_MS, classifyDownloadError, describeDownloadError, withRetry,
 } from '../src/download-retry.ts'
 import { discardPart, resumeDownload } from '../src/resumable-download.ts'
 import type { TransferSample } from '../src/update-state.ts'
+
+/** Optional filesystem write failures injected by disk-space tests. */
+const fsFaults = vi.hoisted(() => ({
+  originWriteError: undefined as Error | undefined,
+  streamWriteError: undefined as Error | undefined,
+}))
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...actual,
+    writeFileSync: (...args: Parameters<typeof actual.writeFileSync>): void => {
+      const target = args[0]
+      if (fsFaults.originWriteError !== undefined && typeof target === 'string' && target.endsWith('.origin.json')) {
+        throw fsFaults.originWriteError
+      }
+      actual.writeFileSync(...args)
+    },
+    createWriteStream: (...args: Parameters<typeof actual.createWriteStream>) => {
+      const stream = actual.createWriteStream(...args)
+      if (fsFaults.streamWriteError !== undefined) {
+        const failure = fsFaults.streamWriteError
+        return Object.assign(stream, {
+          _write(_chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void): void {
+            callback(failure)
+          },
+        })
+      }
+      return stream
+    },
+  }
+})
 
 /** The artifact every case transfers: large enough to be cut in the middle. */
 const ARTIFACT = randomBytes(64 * 1024)
@@ -65,6 +97,8 @@ let server: Server | undefined
 const directories: string[] = []
 
 afterEach(async () => {
+  fsFaults.originWriteError = undefined
+  fsFaults.streamWriteError = undefined
   const running = server
   server = undefined
   if (running !== undefined) {
@@ -384,6 +418,58 @@ describe('a part file that cannot be written', () => {
       process.off('uncaughtException', sentinel)
     }
     expect(escaped).toEqual([])
+  })
+
+  it('discards the partial file immediately when writing .origin.json fails with ENOSPC', async () => {
+    // `ignoreRange: true` forces a 200 restart (`append = false`), which writes `.origin.json`.
+    const { url } = await serve({ ignoreRange: true })
+    const file = partFile()
+    writeFileSync(file, 'existing-partial-bytes')
+    fsFaults.originWriteError = Object.assign(new Error('No space left on device'), { code: 'ENOSPC' })
+
+    await expect(resumeDownload({ url, partFile: file, sha512: SHA512 })).rejects.toThrow(/No space left on device/)
+    expect(existsSync(file)).toBe(false)
+    expect(existsSync(`${file}.origin.json`)).toBe(false)
+  })
+
+  it('discards the partial file and validator when the write stream hits ENOSPC', async () => {
+    const { url } = await serve()
+    const file = partFile()
+    writeFileSync(file, 'existing-partial-bytes')
+    fsFaults.streamWriteError = Object.assign(new Error('No space left on device'), { code: 'ENOSPC' })
+
+    await expect(resumeDownload({ url, partFile: file, sha512: SHA512 }, { idleTimeoutMs: 500 }))
+      .rejects.toThrow(/No space left on device/)
+    expect(existsSync(file)).toBe(false)
+    expect(existsSync(`${file}.origin.json`)).toBe(false)
+  })
+
+  it('aborts with DSH_DISK_SPACE_LOW and discards .part and .origin.json when checkSpace trips mid-stream', async () => {
+    const { url } = await serve()
+    const file = partFile()
+    let checks = 0
+    const failure = await resumeDownload(
+      { url, partFile: file, sha512: SHA512 },
+      {
+        checkSpace: (_transferred, total) => {
+          checks += 1
+          if (checks >= 2) {
+            return {
+              location: '/cache',
+              freeBytes: 512 * 1024 * 1024,
+              requiredBytes: (total ?? 0) + 1024 * 1024 * 1024,
+              labels: ['更新下载缓存'],
+            }
+          }
+          return undefined
+        },
+      },
+    ).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(Error)
+    expect(Reflect.get(failure as object, 'code')).toBe('DSH_DISK_SPACE_LOW')
+    expect(existsSync(file)).toBe(false)
+    expect(existsSync(`${file}.origin.json`)).toBe(false)
   })
 })
 

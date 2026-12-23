@@ -386,9 +386,31 @@ describe('saving a baseline', () => {
       },
     })
 
-    expect(saved).toMatchObject({ kind: 'failed', detail: 'file locked' })
+    expect(saved).toMatchObject({ kind: 'failed', detail: 'file locked', code: 'EBUSY' })
     expect(sleeps).toEqual([10, 20])
     expect(readdirSync(differentialCacheDir(directory))).toEqual([])
+  })
+
+  it('preserves ENOSPC and EDQUOT codes when saving a baseline fails', async () => {
+    const directory = cacheDir()
+    const source = join(directory, 'downloaded.zip')
+    writeFileSync(source, OLD_BYTES)
+
+    const enospc = await saveDifferentialBaseline({
+      ...saveInput(directory, source),
+      retry: {
+        copyFile: () => { throw Object.assign(new Error('No space left on device'), { code: 'ENOSPC' }) },
+      },
+    })
+    expect(enospc).toMatchObject({ kind: 'failed', code: 'ENOSPC', detail: 'No space left on device' })
+
+    const noCode = await saveDifferentialBaseline({
+      ...saveInput(directory, source),
+      retry: {
+        copyFile: () => { throw new Error('plain failure') },
+      },
+    })
+    expect(noCode).toEqual({ kind: 'failed', detail: 'plain failure' })
   })
 
   it('keeps the committed baseline even when removing a stale entry fails', async () => {
@@ -481,9 +503,20 @@ describe('keeping an installed artifact before pending sweep', () => {
       },
     })
 
-    expect(exhausted).toMatchObject({ kind: 'failed', detail: 'locked forever' })
+    expect(exhausted).toMatchObject({ kind: 'failed', detail: 'locked forever', code: 'EACCES' })
     const entries = readdirSync(differentialCacheDir(directory))
     expect(entries.some(entry => entry.includes('.tmp-'))).toBe(false)
+
+    const source3 = join(directory, 'staged3.zip')
+    writeFileSync(source3, OLD_BYTES)
+    const quota = keepInstalledArtifact({
+      ...saveInput(directory, source3),
+      identity: build(RUNNING_BUILD + 2),
+      retry: {
+        rename: () => { throw Object.assign(new Error('disk quota exceeded'), { code: 'EDQUOT' }) },
+      },
+    })
+    expect(quota).toMatchObject({ kind: 'failed', code: 'EDQUOT', detail: 'disk quota exceeded' })
   })
 })
 

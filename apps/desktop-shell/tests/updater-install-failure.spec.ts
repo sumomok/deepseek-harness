@@ -66,6 +66,27 @@ const fixture = vi.hoisted(() => ({
   launchGate: undefined as Promise<WindowsInstallResult> | undefined,
   /** Every failure/mandatory dialog message, in order. */
   dialogs: [] as string[],
+  /** Full message and detail of every non-confirmation dialog, in order. */
+  dialogDetails: [] as { message: string; detail?: string }[],
+  /** Optional `fs.statfsSync` override for disk-space gate tests. */
+  statfsOverride: undefined as ((dir: string) => { bavail: number; bsize: number }) | undefined,
+  /** Optional `fs.realpathSync` override for macOS location checks. */
+  realpathOverride: undefined as ((targetPath: string) => string) | undefined,
+  /** Optional `fs.accessSync` override for macOS location checks. */
+  accessOverride: undefined as ((targetPath: string, mode: number) => void) | undefined,
+  /** Optional `fs.copyFileSync` override for baseline retention failure tests. */
+  copyFileOverride: undefined as ((src: string, dest: string) => void) | undefined,
+  /** Optional `fs.linkSync` override for baseline retention failure tests. */
+  linkOverride: undefined as ((src: string, dest: string) => void) | undefined,
+  /** Optional error thrown by `downloadUpdate()` to simulate mid-transfer failures. */
+  downloadError: undefined as Error | undefined,
+  /** Total calls made to `FakeUpdater.downloadUpdate()`. */
+  downloadCalls: 0,
+  /** Optional handler overriding `FakeUpdater.downloadUpdate()` with access to its `CancellationToken`. */
+  downloadHandler: undefined as ((
+    updater: { emit: (event: string, payload: unknown) => void },
+    token?: { cancelled: boolean },
+  ) => Promise<void>) | undefined,
   /** The manifest the check reports. */
   info: null as Record<string, unknown> | null,
   /** Whether a download raises `update-downloaded`; a case can raise it itself. */
@@ -86,6 +107,49 @@ const fixture = vi.hoisted(() => ({
 
 /** These install checks run from a certificate-backed installation. */
 vi.mock('../src/mac-signature.ts', () => ({ macAppHasCertificateSignature: (): boolean => true }))
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...actual,
+    statfsSync: (dir: string) => {
+      if (fixture.statfsOverride !== undefined) {
+        const { bavail, bsize } = fixture.statfsOverride(dir)
+        return { type: 0, bsize, blocks: bavail, bfree: bavail, bavail, files: 0, ffree: 0 }
+      }
+      return actual.statfsSync(dir)
+    },
+    realpathSync: Object.assign(
+      (targetPath: string) => (
+        fixture.realpathOverride !== undefined
+          ? fixture.realpathOverride(targetPath)
+          : actual.realpathSync(targetPath)
+      ),
+      { native: actual.realpathSync.native },
+    ),
+    accessSync: (targetPath: string, mode?: number) => {
+      if (fixture.accessOverride !== undefined) {
+        fixture.accessOverride(targetPath, mode ?? 0)
+        return
+      }
+      actual.accessSync(targetPath, mode)
+    },
+    copyFileSync: (src: string, dest: string, mode?: number) => {
+      if (fixture.copyFileOverride !== undefined) {
+        fixture.copyFileOverride(src, dest)
+        return
+      }
+      actual.copyFileSync(src, dest, mode)
+    },
+    linkSync: (src: string, dest: string) => {
+      if (fixture.linkOverride !== undefined) {
+        fixture.linkOverride(src, dest)
+        return
+      }
+      actual.linkSync(src, dest)
+    },
+  }
+})
 
 vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:os')>()
@@ -121,6 +185,10 @@ vi.mock('electron', () => ({
       }
       fixture.onDialog?.(options.message)
       fixture.dialogs.push(options.message)
+      fixture.dialogDetails.push({
+        message: options.message,
+        ...options.detail === undefined ? {} : { detail: options.detail },
+      })
       return { response: fixture.answers.shift() ?? 0 }
     },
   },
@@ -155,7 +223,13 @@ vi.mock('electron-updater', () => {
       return { isUpdateAvailable: available, updateInfo: info }
     }
 
-    async downloadUpdate(): Promise<void> {
+    async downloadUpdate(token?: { cancelled: boolean }): Promise<void> {
+      fixture.downloadCalls += 1
+      if (fixture.downloadHandler !== undefined) {
+        await fixture.downloadHandler(this, token)
+        return
+      }
+      if (fixture.downloadError !== undefined) throw fixture.downloadError
       if (!fixture.emitOnDownload) return
       const queued = fixture.downloadPayloads.shift()
       // What the library raises once its transfer is verified: the artifact is
@@ -243,6 +317,15 @@ beforeEach(() => {
   fixture.quits = 0
   fixture.answers = []
   fixture.dialogs = []
+  fixture.dialogDetails = []
+  fixture.statfsOverride = undefined
+  fixture.realpathOverride = undefined
+  fixture.accessOverride = undefined
+  fixture.copyFileOverride = undefined
+  fixture.linkOverride = undefined
+  fixture.downloadError = undefined
+  fixture.downloadCalls = 0
+  fixture.downloadHandler = undefined
   fixture.instances.length = 0
   fixture.emitOnDownload = true
   fixture.downloadPayload = null
@@ -896,5 +979,261 @@ describe('ordinary install consent and Windows OS decisions', () => {
     expect(steps).toEqual([])
     expect(fixture.installerStarts).toBe(0)
     expect(receipt()).toBeUndefined()
+  })
+})
+
+describe('disk space guards and ENOSPC recovery', () => {
+  const MIB = 1024 * 1024
+  const FORBIDDEN_JARGON = new RegExp(
+    'ENOSPC|EDQUOT|statfs|CancellationToken|Squirrel|ShipIt|7za|NSError|AppTranslocation|EROFS|EACCES|MAX_PATH|MiB|GiB',
+    'i',
+  )
+
+  it('reclaims disposable cache entries while preserving pending and blocks download on persistent shortage', async () => {
+    onPlatform('darwin')
+    const cacheDir = join(fixture.home, 'Library', 'Caches', 'DSH Desktop')
+    const pending = join(cacheDir, 'pending')
+    mkdirSync(pending, { recursive: true })
+    writeFileSync(join(pending, 'keep.zip'), 'staged')
+    writeFileSync(join(cacheDir, 'dsh-resume-stale.part'), 'stale')
+    mkdirSync(join(cacheDir, 'dsh-differential'), { recursive: true })
+    writeFileSync(join(cacheDir, 'dsh-differential', 'old.artifact'), 'old')
+    writeFileSync(join(cacheDir, 'update.zip'), 'legacy')
+    fixture.statfsOverride = () => ({ bavail: 10, bsize: MIB })
+
+    const { host, lines } = recordingHost()
+    const { setupUpdates, updateActions } = await import('../src/updater.ts')
+    setupUpdates(host)
+    const actions = updateActions(host)
+    actions.check()
+
+    await vi.waitFor(() => { expect(actions.state().phase).toBe('failed') })
+    const reason = actions.state().reason ?? ''
+    expect(reason).toContain('磁盘空间不足')
+    expect(reason).not.toMatch(FORBIDDEN_JARGON)
+    expect(lines.join('')).toContain('download blocked by insufficient disk space')
+    expect(lines.join('')).not.toContain('in-place update unavailable')
+    expect(existsSync(join(pending, 'keep.zip'))).toBe(true)
+    expect(existsSync(join(cacheDir, 'dsh-resume-stale.part'))).toBe(false)
+    expect(existsSync(join(cacheDir, 'dsh-differential'))).toBe(false)
+    expect(existsSync(join(cacheDir, 'update.zip'))).toBe(false)
+  })
+
+  it('handles mid-transfer ENOSPC without demoting macOS or showing raw codes', async () => {
+    onPlatform('darwin')
+    fixture.downloadError = Object.assign(new Error('No space left on device'), { code: 'ENOSPC' })
+    const { host, lines } = recordingHost()
+    const { setupUpdates, updateActions } = await import('../src/updater.ts')
+    setupUpdates(host)
+    const actions = updateActions(host)
+    actions.check()
+
+    await vi.waitFor(() => { expect(actions.state().phase).toBe('failed') })
+    expect(actions.state().reason).toBe('磁盘空间不足，已停止下载更新并清理临时文件。请清理空间后重试。')
+    expect(lines.join('')).toContain('download stopped due to insufficient disk space')
+    expect(lines.join('')).not.toContain('in-place update unavailable')
+
+    // Because macOS was not demoted, a later download can succeed in place.
+    fixture.downloadError = undefined
+    actions.download()
+    await vi.waitFor(() => { expect(actions.state().phase).toBe('ready') })
+  })
+
+  it('blocks download before invoking downloadUpdate when free space is below full-pipeline headroom', async () => {
+    onPlatform('darwin')
+    // 1200 MiB easily fits the tiny artifact alone, yet falls below macOS full-pipeline headroom (~2 GiB).
+    fixture.statfsOverride = () => ({ bavail: 1_200, bsize: MIB })
+    const { host, lines } = recordingHost()
+    const { setupUpdates, updateActions } = await import('../src/updater.ts')
+    setupUpdates(host)
+    const actions = updateActions(host)
+    actions.check()
+
+    await vi.waitFor(() => { expect(actions.state().phase).toBe('failed') })
+    expect(fixture.downloadCalls).toBe(0)
+    const reason = actions.state().reason ?? ''
+    expect(reason).toContain('已包含下载、安装及安全预留空间，未开始下载')
+    expect(reason).not.toMatch(FORBIDDEN_JARGON)
+    expect(lines.join('')).toContain('download blocked by insufficient disk space')
+  })
+
+  it('cancels an active download via CancellationToken when free space drops below the safety watermark', async () => {
+    onPlatform('darwin')
+    const cacheDir = join(fixture.home, 'Library', 'Caches', 'DSH Desktop')
+    const pending = join(cacheDir, 'pending')
+    mkdirSync(pending, { recursive: true })
+    writeFileSync(join(pending, 'temp-partial.zip'), 'partial-temp')
+    writeFileSync(join(pending, 'keep-me.bin'), 'keep')
+    let freeMiB = 10_000
+    fixture.statfsOverride = () => ({ bavail: freeMiB, bsize: MIB })
+    fixture.downloadHandler = async (updater, token) => {
+      updater.emit('download-progress', { percent: 10, transferred: 10 * MIB, total: 100 * MIB })
+      expect(token?.cancelled).toBe(false)
+      freeMiB = 500
+      updater.emit('download-progress', { percent: 25, transferred: 25 * MIB, total: 100 * MIB })
+      expect(token?.cancelled).toBe(true)
+      throw new Error('aborted by cancellation token')
+    }
+    const { host, lines } = recordingHost()
+    const { setupUpdates, updateActions } = await import('../src/updater.ts')
+    setupUpdates(host)
+    const actions = updateActions(host)
+    actions.check()
+
+    await vi.waitFor(() => { expect(actions.state().phase).toBe('failed') })
+    expect(fixture.downloadCalls).toBe(1)
+    expect(existsSync(join(pending, 'temp-partial.zip'))).toBe(false)
+    expect(existsSync(join(pending, 'keep-me.bin'))).toBe(true)
+    const reason = actions.state().reason ?? ''
+    expect(reason).toContain('已自动停止下载并清理临时文件')
+    expect(reason).not.toMatch(FORBIDDEN_JARGON)
+    expect(lines.join('')).toContain('aborting download mid-transfer due to low disk space')
+    expect(lines.join('')).not.toContain('resuming the artifact')
+    expect(lines.join('')).not.toContain('in-place update unavailable')
+
+    // Retrying once space is freed completes normally on the in-place tier.
+    freeMiB = 10_000
+    fixture.downloadHandler = undefined
+    actions.download()
+    await vi.waitFor(() => { expect(actions.state().phase).toBe('ready') })
+  })
+
+  it('shows disk-space guidance in mandatory download retry dialog', async () => {
+    onPlatform('win32')
+    fixture.info = { ...fixture.info, minimumBuildSequence: 35 }
+    fixture.statfsOverride = () => ({ bavail: 10, bsize: MIB })
+    fixture.answers = [1]
+    const { host } = recordingHost()
+    const { launchGate } = await import('../src/updater.ts')
+
+    expect(await launchGate(host, () => undefined)).toBe(true)
+    await vi.waitFor(() => { expect(fixture.quits).toBe(1) })
+    expect(fixture.dialogDetails[0]?.detail).toContain('请清理磁盘空间后重试')
+    expect(fixture.dialogDetails[0]?.detail).not.toContain('检查网络后重试')
+    expect(fixture.dialogDetails[0]?.detail).not.toMatch(FORBIDDEN_JARGON)
+  })
+
+  it('blocks macOS AppTranslocation and EROFS before confirmation, and permits EACCES', async () => {
+    onPlatform('darwin')
+    fixture.realpathOverride = target => target.endsWith('DSH Desktop.app')
+      ? '/private/var/folders/xx/T/AppTranslocation/abcd/d/DSH Desktop.app'
+      : target
+    const { host, steps } = recordingHost()
+    const { setupUpdates, updateActions } = await import('../src/updater.ts')
+    setupUpdates(host)
+    await reachReady(host, updateActions)
+
+    updateActions(host).install()
+    await vi.waitFor(() => { expect(fixture.dialogs).toHaveLength(1) })
+    expect(fixture.dialogDetails[0]?.message).toBe('当前位置无法直接更新')
+    expect(fixture.dialogDetails[0]?.detail).not.toMatch(FORBIDDEN_JARGON)
+    expect(fixture.confirmations).toHaveLength(0)
+    expect(steps).toEqual([])
+    expect(updateActions(host).state().phase).toBe('ready')
+
+    fixture.realpathOverride = undefined
+    fixture.accessOverride = () => { throw Object.assign(new Error('read-only'), { code: 'EROFS' }) }
+    updateActions(host).install()
+    await vi.waitFor(() => { expect(fixture.dialogs).toHaveLength(2) })
+    expect(fixture.dialogDetails[1]?.detail).toContain('只读磁盘映像')
+    expect(fixture.dialogDetails[1]?.detail).not.toMatch(FORBIDDEN_JARGON)
+    expect(fixture.confirmations).toHaveLength(0)
+
+    fixture.accessOverride = () => { throw Object.assign(new Error('permission denied'), { code: 'EACCES' }) }
+    fixture.confirmAnswer = 0
+    updateActions(host).install()
+    await vi.waitFor(() => { expect(fixture.confirmations).toHaveLength(1) })
+  })
+
+  it('blocks install before confirmation when space is low and supports blocking retry loop', async () => {
+    onPlatform('win32')
+    fixture.info = { ...fixture.info, minimumBuildSequence: 35 }
+    fixture.installFails = false
+    let freeMiB = 10_000
+    fixture.statfsOverride = () => ({ bavail: freeMiB, bsize: MIB })
+    fixture.onDialog = (message) => {
+      // Drop space right after download completes so the install pre-flight gate fires.
+      if (message.includes('已下载完毕')) freeMiB = 500
+      if (message === '磁盘空间不足，暂时无法安装更新') freeMiB = 10_000
+    }
+    // 停止任务并安装, then 重试 on space shortage dialog.
+    fixture.answers = [0, 0]
+    const { host, steps } = recordingHost()
+    const { launchGate } = await import('../src/updater.ts')
+
+    expect(await launchGate(host, () => undefined)).toBe(true)
+    await vi.waitFor(() => { expect(fixture.installerStarts).toBe(1) })
+    expect(fixture.dialogs).toContain('磁盘空间不足，暂时无法安装更新')
+    expect(steps).toEqual(['prepareQuit'])
+  })
+
+  it('recovers from macOS installFailed ENOSPC without demoting and clears receipt', async () => {
+    onPlatform('darwin')
+    fixture.installFails = false
+    const { host, lines, steps } = recordingHost()
+    const { setupUpdates, updateActions } = await import('../src/updater.ts')
+    setupUpdates(host)
+    await reachReady(host, updateActions)
+
+    updateActions(host).install()
+    await vi.waitFor(() => { expect(fixture.installerStarts).toBe(1) })
+    fixture.instances[0]?.emit('error', Object.assign(new Error('NSPOSIXErrorDomain Code=28'), { code: 'ENOSPC' }))
+
+    await vi.waitFor(() => { expect(fixture.dialogs).toHaveLength(1) })
+    expect(steps).toEqual(['prepareQuit', 'resume(false)'])
+    expect(receipt()).toBeUndefined()
+    expect(updateActions(host).state().phase).toBe('ready')
+    expect(fixture.dialogDetails[0]?.detail).not.toMatch(FORBIDDEN_JARGON)
+    expect(lines.join('')).not.toContain('in-place update unavailable')
+  })
+
+  it('skips baseline retention and sweeps pending immediately when baseline save hits ENOSPC', async () => {
+    onPlatform('darwin')
+    writeFileSync(join(fixture.appPath, 'package.json'), JSON.stringify({
+      name: 'DSH Desktop',
+      version: TO_VERSION,
+      dshRelease: {
+        schemaVersion: 2,
+        runtimeVersion: TO_VERSION,
+        buildSequence: 35,
+        revision: 'b'.repeat(40),
+        kind: 'standard',
+      },
+    }))
+    const cacheDir = join(fixture.home, 'Library', 'Caches', 'DSH Desktop')
+    const pending = join(cacheDir, 'pending')
+    mkdirSync(pending, { recursive: true })
+    writeFileSync(join(pending, ARTIFACT), ARTIFACT_BYTES)
+    writeFileSync(join(pending, 'update-info.json'), JSON.stringify({
+      fileName: ARTIFACT,
+      sha512: SHA512,
+      isAdminRightsRequired: false,
+    }))
+    writeFileSync(join(fixture.userData, 'desktop-state.json'), JSON.stringify({
+      installedUpdateV2: {
+        schemaVersion: 2,
+        from: {
+          version: FROM_VERSION,
+          dshRelease: { schemaVersion: 2, runtimeVersion: FROM_VERSION, buildSequence: 34, revision: 'a'.repeat(40), kind: 'standard' },
+        },
+        target: {
+          version: TO_VERSION,
+          dshRelease: { schemaVersion: 2, runtimeVersion: TO_VERSION, buildSequence: 35, revision: 'b'.repeat(40), kind: 'standard' },
+        },
+        fileName: ARTIFACT,
+        sha512: SHA512,
+      },
+    }))
+    const enospc = Object.assign(new Error('No space left on device'), { code: 'ENOSPC' })
+    fixture.linkOverride = () => { throw enospc }
+    fixture.copyFileOverride = () => { throw enospc }
+
+    const { host, lines } = recordingHost()
+    const { setupUpdates } = await import('../src/updater.ts')
+    setupUpdates(host)
+
+    expect(existsSync(join(pending, ARTIFACT))).toBe(false)
+    expect(receipt()).toBeUndefined()
+    expect(lines.join('')).toContain('skipping differential baseline retention due to insufficient disk space')
   })
 })

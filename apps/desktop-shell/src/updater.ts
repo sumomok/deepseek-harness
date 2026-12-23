@@ -76,10 +76,12 @@
 
 import { onPermittedQuit, setInstallDecisionPending } from './quit-effects.ts'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { app, BrowserWindow, dialog, Menu, shell, type MenuItemConstructorOptions, type MessageBoxOptions } from 'electron'
 import { load } from 'js-yaml'
+import { CancellationToken } from 'builder-util-runtime'
 import { MacUpdater, NsisUpdater, type AppUpdater, type UpdateCheckResult } from 'electron-updater'
 import { mainWindow } from './main-window.ts'
 import { macAppHasCertificateSignature } from './mac-signature.ts'
@@ -101,6 +103,11 @@ import {
 } from './differential-cache.ts'
 import { discardPart, resumeDownload } from './resumable-download.ts'
 import type { UpdateServiceSpec } from './update-service.ts'
+import {
+  checkMacInstallLocation, checkVolumeSpace, createDiskSpaceLowError, createDownloadSpaceGuard,
+  downloadSpaceDemands, formatSpaceShortage, installSpaceDemands, isDiskSpaceError,
+  MID_DOWNLOAD_CHECK_INTERVAL_MS, reclaimUpdaterCache, shortageOfDiskSpaceError, type VolumeShortage,
+} from './update-space.ts'
 import { launchWindowsInstaller, type WindowsInstallResult } from './windows-install.ts'
 import {
   decideUpdate, identityIfPresent, isBelowRedLine, isSameBuild, parseReleaseIdentity, parseUpdateOffer,
@@ -312,6 +319,12 @@ let sharedCheck: Promise<UpdateOffer | undefined> | undefined
  * else in the updater.
  */
 let downloading = false
+
+/** Detailed plain-Chinese space shortage message from the latest download failure, if any. */
+let lastDownloadSpaceDetail: string | undefined
+
+/** Progress hook bound to the active download's live free-space guard, if any. */
+let activeDownloadGuard: { onProgress: (transferred: number, total?: number) => void } | undefined
 
 /**
  * Whether a check is in flight, which stays true across a retry's wait. The
@@ -786,7 +799,12 @@ async function restartDownload(host: UpdateHost): Promise<void> {
   const started = ensureUpdater(host)
   updateState(host).downloadStarted(offer.identity.version, offer.releaseNotes, offer.identity.dshRelease.buildSequence)
   host.log(`[updater] downloading ${buildLabel(offer.identity)} on request\n`)
-  await download(host, offer, async () => { await started.downloadUpdate() })
+  try {
+    await download(host, offer, async (token) => { await started.downloadUpdate(token) })
+  } catch (error) {
+    // [[download]] already logged and reported the failure; catch keeps this fire-and-forget call from rejecting unhandled.
+    host.log(`[updater] requested download aborted: ${describeDownloadError(error)}\n`)
+  }
 }
 
 /**
@@ -1033,13 +1051,140 @@ function takeAcceptedOffer(): UpdateOffer | undefined {
  * @param run - performs one whole download through electron-updater.
  * @returns true when the download finished.
  */
-async function download(host: UpdateHost, offer: UpdateOffer, run: () => Promise<void>): Promise<boolean> {
+/**
+ * Whether `pending` already holds the exact artifact accepted for `offer`.
+ * @param cacheDir - the updater cache directory.
+ * @param offer - the candidate being downloaded.
+ * @returns true when the staged record and file size both match `offer`.
+ */
+function isArtifactAlreadyStaged(cacheDir: string, offer: UpdateOffer): boolean {
+  const staged = readStagedArtifact(cacheDir)
+  if (staged === undefined) return false
+  if (staged.fileName !== offer.artifact.fileName || staged.sha512 !== offer.artifact.sha512) return false
+  try {
+    return statSync(join(pendingDir(cacheDir), basename(offer.artifact.fileName))).size === offer.artifact.size
+  } catch (_error) {
+    // Missing or unreadable staged file: treat it as unstaged so pre-flight space checks run.
+    return false
+  }
+}
+
+/**
+ * Append diagnostic warnings emitted by filesystem space probes to `host.log`.
+ * @param host - logging sink from the main process.
+ * @param warnings - warnings collected by [[checkVolumeSpace]].
+ */
+function logSpaceWarnings(host: UpdateHost, warnings: readonly string[]): void {
+  for (const warning of warnings) {
+    host.log(`[updater] space probe skipped: ${warning}\n`)
+  }
+}
+
+/**
+ * Format raw shortage numbers for `host.log` without exposing technical details in UI text.
+ * @param shortages - volumes lacking sufficient free space.
+ * @returns single-line diagnostic summary.
+ */
+function describeShortagesForLog(shortages: readonly VolumeShortage[]): string {
+  return shortages
+    .map(item => `${item.location} [${item.labels.join(',')}] free=${String(item.freeBytes)} required=${String(item.requiredBytes)}`)
+    .join('; ')
+}
+
+/**
+ * Resolve platform-specific directories checked for download and install space headroom.
+ * @returns directories for macOS or Windows, or undefined on unsupported platforms.
+ */
+function resolveSpacePaths(): {
+  platform: 'darwin' | 'win32'
+  cacheDir: string
+  tempDir?: string
+  installDir: string
+  userDataDir: string
+} | undefined {
+  const platform = process.platform
+  const cacheDir = updaterCacheDir()
+  if (platform === 'darwin') {
+    return {
+      platform: 'darwin',
+      cacheDir,
+      installDir: dirname(dirname(dirname(app.getPath('exe')))),
+      userDataDir: app.getPath('userData'),
+    }
+  }
+  if (platform === 'win32') {
+    return {
+      platform: 'win32',
+      cacheDir,
+      tempDir: process.env.TEMP || process.env.TMP || tmpdir(),
+      installDir: typeof process.resourcesPath === 'string' && process.resourcesPath !== ''
+        ? dirname(process.resourcesPath)
+        : dirname(app.getPath('exe')),
+      userDataDir: app.getPath('userData'),
+    }
+  }
+  return undefined
+}
+
+/**
+ * Remove leftover `temp-*` entries inside `pending/` after an aborted download.
+ * Never touches verified artifacts or `update-info.json`.
+ * @param cacheDir - the updater cache directory root.
+ */
+function bestEffortSweepTempPending(cacheDir: string): void {
+  const directory = pendingDir(cacheDir)
+  let entries: string[]
+  try {
+    entries = readdirSync(directory)
+  } catch (_error) {
+    // Missing or unreadable `pending/` contains no temporary download entries to remove.
+    return
+  }
+  for (const entry of entries) {
+    if (!entry.startsWith('temp-')) continue
+    try {
+      rmSync(join(directory, entry), { force: true, recursive: true })
+    } catch (_error) {
+      // Locked temporary entry: skip so cleanup never masks the download error.
+    }
+  }
+}
+
+async function download(
+  host: UpdateHost,
+  offer: UpdateOffer,
+  run: (token: CancellationToken) => Promise<void>,
+): Promise<boolean> {
   // One transfer owns the channel. A second caller can reach here with the same
   // candidate — the launch gate and a check share one library answer — and the
   // bytes already moving are for that same artifact.
   if (downloading) return true
   downloading = true
+  lastDownloadSpaceDetail = undefined
+  const cacheDir = updaterCacheDir()
   try {
+    const alreadyStaged = isArtifactAlreadyStaged(cacheDir, offer)
+    if (!alreadyStaged) {
+      const paths = resolveSpacePaths()
+      if (paths !== undefined) {
+        const demands = downloadSpaceDemands({ ...paths, artifactSize: offer.artifact.size, alreadyStaged: false })
+        let spaceCheck = checkVolumeSpace(demands, paths.platform)
+        logSpaceWarnings(host, spaceCheck.warnings)
+        if (!spaceCheck.ok) {
+          const reclaimed = reclaimUpdaterCache(cacheDir)
+          host.log(`[updater] low disk space before download (${describeShortagesForLog(spaceCheck.shortages)}); reclaimed ${String(reclaimed.reclaimedBytes)} bytes (${reclaimed.removed.join(', ') || 'nothing'})\n`)
+          spaceCheck = checkVolumeSpace(demands, paths.platform)
+          logSpaceWarnings(host, spaceCheck.warnings)
+        }
+        if (!spaceCheck.ok) {
+          host.log(`[updater] download blocked by insufficient disk space: ${describeShortagesForLog(spaceCheck.shortages)}\n`)
+          const formatted = formatSpaceShortage(spaceCheck.shortages, 'download')
+          lastDownloadSpaceDetail = formatted.detail
+          updateState(host).downloadFailed(formatted.summary)
+          return false
+        }
+      }
+    }
     // Decided once per transfer, before the first attempt: the pair describes the
     // build that is running and the candidate is frozen, so neither a retry nor
     // the resumable half may look for a different one.
@@ -1049,8 +1194,60 @@ async function download(host: UpdateHost, offer: UpdateOffer, run: () => Promise
     // returns, and a plan that spends minutes resuming would read as a hang
     // where the retry plan's half-minute does not.
     const resume = blocking ? undefined : async (): Promise<boolean> => resumeArtifact(host, offer)
+    const runAttempt = async (): Promise<void> => {
+      const token = new CancellationToken()
+      if (isArtifactAlreadyStaged(cacheDir, offer)) {
+        try {
+          await run(token)
+        } finally {
+          token.dispose()
+        }
+        return
+      }
+      const guard = createDownloadSpaceGuard({
+        dir: cacheDir,
+        platform: process.platform,
+        totalBytes: offer.artifact.size,
+      })
+      let spaceShortage: VolumeShortage | undefined
+      let latestTransferred = 0
+      let latestTotal: number | undefined = offer.artifact.size
+      const inspectSpace = (transferred: number, total: number | undefined, force = false): void => {
+        if (spaceShortage !== undefined) return
+        latestTransferred = transferred
+        if (total !== undefined && total > 0) latestTotal = total
+        const shortage = guard.check(transferred, latestTotal, force)
+        if (shortage !== undefined) {
+          spaceShortage = shortage
+          host.log(`[updater] aborting download mid-transfer due to low disk space: ${describeShortagesForLog([shortage])}\n`)
+          token.cancel()
+        }
+      }
+      activeDownloadGuard = {
+        onProgress: (transferred, total) => { inspectSpace(transferred, total) },
+      }
+      const timer = setInterval(() => { inspectSpace(latestTransferred, latestTotal, true) }, MID_DOWNLOAD_CHECK_INTERVAL_MS)
+      timer.unref?.()
+      try {
+        await run(token)
+        if (token.cancelled && spaceShortage !== undefined) {
+          bestEffortSweepTempPending(cacheDir)
+          throw createDiskSpaceLowError(spaceShortage)
+        }
+      } catch (attemptError) {
+        if (spaceShortage !== undefined) {
+          bestEffortSweepTempPending(cacheDir)
+          throw createDiskSpaceLowError(spaceShortage)
+        }
+        throw attemptError
+      } finally {
+        clearInterval(timer)
+        activeDownloadGuard = undefined
+        token.dispose()
+      }
+    }
     const outcome = await transferWithFallback({
-      run: async (): Promise<void> => { await runWithDifferentialBase(instance, base, run) },
+      run: async (): Promise<void> => { await runWithDifferentialBase(instance, base, runAttempt) },
       resume,
       delays: RETRY_DELAYS_MS,
       hooks: {
@@ -1064,10 +1261,24 @@ async function download(host: UpdateHost, offer: UpdateOffer, run: () => Promise
       },
     })
     if (outcome !== 'exhausted') return true
-    updateState(host).downloadFailed('the transfer could not be completed')
+    updateState(host).downloadFailed(lastDownloadSpaceDetail ?? 'the transfer could not be completed')
     return false
   } catch (error) {
     const detail = describeDownloadError(error)
+    if (isDiskSpaceError(error)) {
+      bestEffortSweepTempPending(cacheDir)
+      host.log(`[updater] download stopped due to insufficient disk space (${detail})\n`)
+      const shortage = shortageOfDiskSpaceError(error)
+      if (shortage !== undefined) {
+        const formatted = formatSpaceShortage([shortage], 'downloading')
+        lastDownloadSpaceDetail = formatted.detail
+        updateState(host).downloadFailed(formatted.summary)
+      } else {
+        lastDownloadSpaceDetail = '下载更新时磁盘空间不足，已停止下载并清理临时文件。当前版本未受影响，请清理磁盘空间后重试。'
+        updateState(host).downloadFailed('磁盘空间不足，已停止下载更新并清理临时文件。请清理空间后重试。')
+      }
+      return false
+    }
     updateState(host).downloadFailed(detail)
     if (classifyDownloadError(error) === 'fatal') {
       host.log(`[updater] download failed: ${detail}\n`)
@@ -1189,6 +1400,10 @@ function keepInstalledBaseline(host: UpdateHost, receipt: InstallReceipt): 'kept
       sourceFile,
     })
     if (saved.kind === 'failed') {
+      if (saved.code === 'ENOSPC' || saved.code === 'EDQUOT' || isDiskSpaceError(/* plain-error: inspect failure detail text for disk-full condition */ new Error(saved.detail))) {
+        host.log(`[updater] skipping differential baseline retention due to insufficient disk space (${saved.detail}); sweeping pending now\n`)
+        return 'nothing-to-keep'
+      }
       host.log(`[updater] the installed artifact could not be kept for a differential download yet (${saved.detail}); leaving pending for the next launch\n`)
       return 'retry-later'
     }
@@ -1250,9 +1465,15 @@ async function resumeArtifact(host: UpdateHost, offer: UpdateOffer): Promise<boo
     const url = feedFileUrl(base, fileName)
     const partFile = partFileFor(cacheDir, offer.identity, fileName)
     discardStaleParts(cacheDir, partFile)
+    const guard = createDownloadSpaceGuard({
+      dir: cacheDir,
+      platform: process.platform,
+      totalBytes: size,
+    })
     host.log(`[updater] resuming ${buildLabel(offer.identity)} (${fileName}) from ${url}\n`)
     const received = await withRetry(async () => resumeDownload({ url, partFile, sha512 }, {
       onProgress: (sample) => { updateState(host).downloadProgress(sample) },
+      checkSpace: (transferred, total) => guard.check(transferred, total),
     }), RESUME_RETRY_DELAYS_MS, {
       sleep: async (ms) => { await new Promise<void>((resolvePromise) => { setTimeout(resolvePromise, ms) }) },
       onRetry: (attempt, total, delayMs, error) => {
@@ -1272,6 +1493,15 @@ async function resumeArtifact(host: UpdateHost, offer: UpdateOffer): Promise<boo
     host.log(`[updater] staged ${fileName} in ${cacheDir}; handing it back to electron-updater\n`)
     return true
   } catch (error) {
+    if (isDiskSpaceError(error)) {
+      try {
+        discardPart(partFileFor(updaterCacheDir(), offer.identity, fileName))
+      } catch (_cleanupError) {
+        // Best-effort cleanup so a disk-full failure releases partial bytes immediately.
+      }
+      host.log(`[updater] resume stopped due to insufficient disk space: ${describeDownloadError(error)}\n`)
+      throw error
+    }
     host.log(`[updater] resume did not finish: ${describeDownloadError(error)}\n`)
     return false
   }
@@ -1291,13 +1521,14 @@ async function blockWithInstaller(host: UpdateHost, offer: UpdateOffer): Promise
   const blocked = ensureUpdater(host)
   try {
     updateState(host).downloadStarted(offer.identity.version, offer.releaseNotes, offer.identity.dshRelease.buildSequence)
-    if (await download(host, offer, async () => { await blocked.downloadUpdate() })) return
+    if (await download(host, offer, async (token) => { await blocked.downloadUpdate(token) })) return
   } catch (error) {
     // [[download]] logged the failure and cleaned up after it; what the
     // blocking path adds is that this one has no tier to fall back to.
     host.log(`[updater] mandatory download cannot proceed: ${describeDownloadError(error)}\n`)
   }
-  await retryMandatoryDownload(host, offer, '下载没有完成。')
+  const spaceDetail = lastDownloadSpaceDetail
+  await retryMandatoryDownload(host, offer, spaceDetail ?? '下载没有完成。', spaceDetail !== undefined)
 }
 
 /**
@@ -1312,13 +1543,20 @@ async function blockWithInstaller(host: UpdateHost, offer: UpdateOffer): Promise
  * @param host - logging and quit coordination from the main process.
  * @param offer - the candidate the launch is blocked on.
  * @param detail - what went wrong, in one line.
+ * @param isSpace - whether the failure was caused by insufficient disk space.
  */
-async function retryMandatoryDownload(host: UpdateHost, offer: UpdateOffer, detail: string): Promise<void> {
+async function retryMandatoryDownload(
+  host: UpdateHost,
+  offer: UpdateOffer,
+  detail: string,
+  isSpace = false,
+): Promise<void> {
+  const hint = isSpace ? '请清理磁盘空间后重试，或退出应用稍后再启动。' : '检查网络后重试,或退出应用稍后再启动。'
   const answer = await ask({
     type: 'error',
     title: '更新下载失败',
     message: '必须安装的更新没有下载成功',
-    detail: `${detail}\n检查网络后重试,或退出应用稍后再启动。`,
+    detail: `${detail}\n${hint}`,
     buttons: ['重试', '退出应用'],
     defaultId: 0,
     cancelId: 1,
@@ -1504,14 +1742,14 @@ async function checkInPlace(host: UpdateHost, reason: CheckReason): Promise<void
       buttons: ['好'],
     })
     state.downloadStarted(version, notes, build)
-    await download(host, offer, async () => { await checking.downloadUpdate() })
+    await download(host, offer, async (token) => { await checking.downloadUpdate(token) })
     return
   }
   // Nothing is asked and nothing is shown: the transfer starts here and the
   // Settings entry is where it becomes visible, once it is installable.
   host.log(`[updater] downloading ${buildLabel(offer.identity)} in the background\n`)
   state.downloadStarted(version, notes, build)
-  await download(host, offer, async () => { await checking.downloadUpdate() })
+  await download(host, offer, async (token) => { await checking.downloadUpdate(token) })
 }
 
 /**
@@ -1706,6 +1944,7 @@ function ensureUpdater(host: UpdateHost): AppUpdater {
   built.logger = { info: write('info'), warn: write('warn'), error: write('error'), debug: write('debug') }
   built.on('download-progress', (progress) => {
     updateState(host).downloadProgress(progress)
+    activeDownloadGuard?.onProgress(progress.transferred, progress.total)
     // The only surface a transfer writes to, and only while the launch gate
     // holds the app shut: the boot page's own line, rewritten in place. No
     // window, no taskbar or Dock progress, nothing on the ordinary path.
@@ -1936,8 +2175,15 @@ function forgetInstall(host: UpdateHost): void {
  * @param why - what stopped the hand-off, in one line.
  * @param stopped - whether [[UpdateHost.prepareQuit]] had already run.
  * @param detail - a known OS rejection, when launch rather than teardown failed.
+ * @returns true when a blocking install should retry in the caller's loop.
  */
-async function installNotStarted(host: UpdateHost, offer: UpdateOffer, why: string, stopped: boolean, detail?: string): Promise<void> {
+async function installNotStarted(
+  host: UpdateHost,
+  offer: UpdateOffer,
+  why: string,
+  stopped: boolean,
+  detail?: string,
+): Promise<boolean> {
   const version = offer.identity.version
   host.log(`[updater] not handing ${version} to the installer: ${why}; the downloaded update is kept for a retry\n`)
   if (stopped) {
@@ -1966,12 +2212,50 @@ async function installNotStarted(host: UpdateHost, offer: UpdateOffer, why: stri
     defaultId: 0,
     cancelId: blocking ? 1 : 0,
   })
-  if (!blocking) return
-  if (answer === 0) {
-    await installStaged(host, offer)
-    return
-  }
+  if (!blocking) return false
+  if (answer === 0) return true
   app.quit()
+  return false
+}
+
+/**
+ * Check macOS bundle location and multi-volume free space before stopping the
+ * server, writing an install receipt, or prompting for confirmation.
+ * @param host - logging sink from the main process.
+ * @param offer - the downloaded candidate to install.
+ * @returns plain-Chinese message and detail when blocked, or undefined to proceed.
+ */
+function preFlightInstallCheck(
+  host: UpdateHost,
+  offer: UpdateOffer,
+): { message: string; detail: string } | undefined {
+  const paths = resolveSpacePaths()
+  if (paths === undefined) return undefined
+  if (paths.platform === 'darwin') {
+    const location = checkMacInstallLocation(paths.installDir)
+    if (!location.ok) {
+      host.log(`[updater] install blocked by macOS bundle location (${paths.installDir}): ${location.reason}\n`)
+      return {
+        message: '当前位置无法直接更新',
+        detail: `${location.reason}\n当前版本未受影响，应用会继续运行。`,
+      }
+    }
+  }
+  const demands = installSpaceDemands({ ...paths, artifactSize: offer.artifact.size })
+  let spaceCheck = checkVolumeSpace(demands, paths.platform)
+  logSpaceWarnings(host, spaceCheck.warnings)
+  if (!spaceCheck.ok && !downloading && verifyingOffer === undefined) {
+    const reclaimed = reclaimUpdaterCache(paths.cacheDir)
+    host.log(`[updater] low disk space before install (${describeShortagesForLog(spaceCheck.shortages)}); reclaimed ${String(reclaimed.reclaimedBytes)} bytes (${reclaimed.removed.join(', ') || 'nothing'})\n`)
+    spaceCheck = checkVolumeSpace(demands, paths.platform)
+    logSpaceWarnings(host, spaceCheck.warnings)
+  }
+  if (!spaceCheck.ok) {
+    host.log(`[updater] install blocked by insufficient disk space: ${describeShortagesForLog(spaceCheck.shortages)}\n`)
+    const formatted = formatSpaceShortage(spaceCheck.shortages, 'install')
+    return { message: '磁盘空间不足，暂时无法安装更新', detail: formatted.detail }
+  }
+  return undefined
 }
 
 /**
@@ -1989,123 +2273,150 @@ async function installNotStarted(host: UpdateHost, offer: UpdateOffer, why: stri
  * @param offer - the downloaded candidate.
  */
 async function installStaged(host: UpdateHost, offer: UpdateOffer): Promise<void> {
-  if (installing !== undefined) {
-    // The settings entry and a boot-page dialog can both reach the click, and a
-    // second receipt or teardown would tear down what the first is doing.
-    host.log(`[updater] an install of ${buildLabel(installing.identity)} is already under way; leaving it to finish\n`)
-    return
-  }
-  installing = offer
-  const version = offer.identity.version
-  // Consent covers the complete shutdown, including queued or newly arriving
-  // work. An advisory inventory cannot promise an atomic idle→stop boundary.
-  // The mandatory launch dialog already carries the same all-work warning.
-  if (!blocking) {
-    let answer: number
-    try {
-      answer = await ask({
+  for (;;) {
+    if (installing !== undefined) {
+      // The settings entry and a boot-page dialog can both reach the click, and a
+      // second receipt or teardown would tear down what the first is doing.
+      host.log(`[updater] an install of ${buildLabel(installing.identity)} is already under way; leaving it to finish\n`)
+      return
+    }
+    installing = offer
+    const version = offer.identity.version
+    const preFlight = preFlightInstallCheck(host, offer)
+    if (preFlight !== undefined) {
+      installing = undefined
+      updateState(host).downloadReady(version, offer.releaseNotes, offer.identity.dshRelease.buildSequence)
+      const answer = await ask({
         type: 'warning',
-        title: '重启安装更新',
-        message: '安装更新会停止应用中的全部任务',
-        detail: INSTALL_WORK_WARNING,
-        buttons: ['取消', '停止任务并安装'],
+        title: blocking ? '更新暂时无法安装' : '无法安装更新',
+        message: preFlight.message,
+        detail: preFlight.detail,
+        buttons: blocking ? ['重试', '退出应用'] : ['好'],
         defaultId: 0,
-        cancelId: 0,
+        cancelId: blocking ? 1 : 0,
       })
+      if (!blocking) return
+      if (answer === 0) continue
+      app.quit()
+      return
+    }
+    // Consent covers the complete shutdown, including queued or newly arriving
+    // work. An advisory inventory cannot promise an atomic idle→stop boundary.
+    // The mandatory launch dialog already carries the same all-work warning.
+    if (!blocking) {
+      let answer: number
+      try {
+        answer = await ask({
+          type: 'warning',
+          title: '重启安装更新',
+          message: '安装更新会停止应用中的全部任务',
+          detail: INSTALL_WORK_WARNING,
+          buttons: ['取消', '停止任务并安装'],
+          defaultId: 0,
+          cancelId: 0,
+        })
+      } catch (error) {
+        host.log(`[updater] install confirmation unavailable (${messageOf(error)}); leaving the application running\n`)
+        installing = undefined
+        return
+      }
+      if (answer !== 1) {
+        host.log('[updater] install cancelled before teardown; the application and its work keep running\n')
+        installing = undefined
+        return
+      }
+    }
+    if (process.platform === 'win32') {
+      const problem = await downloadedArtifactProblem(offer, downloadedInstallerFile)
+      if (problem !== undefined) {
+        downloadedOffer = undefined
+        downloadedInstallerFile = undefined
+        installing = undefined
+        updateState(host).downloadInvalidated(problem)
+        host.log(`[updater] installer changed before launch: ${problem}; download it again\n`)
+        if (blocking) await retryMandatoryDownload(host, offer, problem)
+        else await ask({ type: 'error', title: '更新文件无法验证', message: '已下载的更新无法验证，请重新下载。', buttons: ['好'] })
+        return
+      }
+    }
+    if (!rememberInstall(host, offer)) {
+      if (await installNotStarted(host, offer, 'the install receipt could not be recorded', false)) continue
+      return
+    }
+    if (process.platform === 'darwin') {
+      // Put the notice up before the teardown, so nothing about the next fifteen
+      // seconds is left to be guessed at. The main window goes with the server it
+      // is showing: leaving it up would leave a dead page on screen for the whole
+      // install. Windows gets neither, because the installer's own window is up
+      // within a second of the same click.
+      mainWindow()?.hide()
+      showInstalling(version)
+    }
+    host.log(`[updater] stopping the server before installing ${version}\n`)
+    setInstallDecisionPending(process.platform === 'win32')
+    try {
+      await host.prepareQuit()
     } catch (error) {
-      host.log(`[updater] install confirmation unavailable (${messageOf(error)}); leaving the application running\n`)
-      installing = undefined
+      setInstallDecisionPending(false)
+      // The teardown did not confirm that the server tree is gone, so an installer
+      // that replaces the app directory must not start: the refusal from the main
+      // process is the whole answer, and the install-failure path restores what
+      // the stop closed.
+      if (await installNotStarted(host, offer, `teardown not confirmed, the installer was not started (${describeDownloadError(error)})`, true)) continue
       return
     }
-    if (answer !== 1) {
-      host.log('[updater] install cancelled before teardown; the application and its work keep running\n')
-      installing = undefined
+    if (process.platform === 'darwin') {
+      // MacUpdater.quitAndInstall takes no arguments — it declares the two the
+      // base class has and ignores both. It returns immediately, and what follows
+      // is Squirrel's: fetch the staged zip from the local proxy electron-updater
+      // is still serving, unpack it, check it against this app's designated
+      // requirement, then run ShipIt, which waits for this process to exit before
+      // it swaps the bundles. The relaunch is Squirrel's `open`, so the new
+      // process inherits neither this one's argv nor its environment.
+      host.log(`[updater] handing ${version} to Squirrel\n`)
+      handedOff = offer
+      updater?.quitAndInstall()
       return
     }
-  }
-  if (process.platform === 'win32') {
-    const problem = await downloadedArtifactProblem(offer, downloadedInstallerFile)
-    if (problem !== undefined) {
-      downloadedOffer = undefined
-      downloadedInstallerFile = undefined
-      installing = undefined
-      updateState(host).downloadInvalidated(problem)
-      host.log(`[updater] installer changed before launch: ${problem}; download it again\n`)
-      if (blocking) await retryMandatoryDownload(host, offer, problem)
-      else await ask({ type: 'error', title: '更新文件无法验证', message: '已下载的更新无法验证，请重新下载。', buttons: ['好'] })
-      return
+    // BaseUpdater.quitAndInstall schedules app.quit when it has only spawned an
+    // elevation helper. The OS result must arrive before this process may quit.
+    // NSIS stays visible and customFinishPage relaunches through ExecShellAsUser.
+    let result: WindowsInstallResult
+    try {
+      result = await launchWindowsInstaller({ file: downloadedInstallerFile ?? '', ownerPid: process.pid, env: process.env })
+    } catch (error) {
+      result = { kind: 'unconfirmed', detail: messageOf(error) }
     }
-  }
-  if (!rememberInstall(host, offer)) {
-    await installNotStarted(host, offer, 'the install receipt could not be recorded', false)
-    return
-  }
-  if (process.platform === 'darwin') {
-    // Put the notice up before the teardown, so nothing about the next fifteen
-    // seconds is left to be guessed at. The main window goes with the server it
-    // is showing: leaving it up would leave a dead page on screen for the whole
-    // install. Windows gets neither, because the installer's own window is up
-    // within a second of the same click.
-    mainWindow()?.hide()
-    showInstalling(version)
-  }
-  host.log(`[updater] stopping the server before installing ${version}\n`)
-  setInstallDecisionPending(process.platform === 'win32')
-  try {
-    await host.prepareQuit()
-  } catch (error) {
     setInstallDecisionPending(false)
-    // The teardown did not confirm that the server tree is gone, so an installer
-    // that replaces the app directory must not start: the refusal from the main
-    // process is the whole answer, and the install-failure path restores what
-    // the stop closed.
-    await installNotStarted(host, offer, `teardown not confirmed, the installer was not started (${describeDownloadError(error)})`, true)
-    return
-  }
-  if (process.platform === 'darwin') {
-    // MacUpdater.quitAndInstall takes no arguments — it declares the two the
-    // base class has and ignores both. It returns immediately, and what follows
-    // is Squirrel's: fetch the staged zip from the local proxy electron-updater
-    // is still serving, unpack it, check it against this app's designated
-    // requirement, then run ShipIt, which waits for this process to exit before
-    // it swaps the bundles. The relaunch is Squirrel's `open`, so the new
-    // process inherits neither this one's argv nor its environment.
-    host.log(`[updater] handing ${version} to Squirrel\n`)
+    if (result.kind === 'not-started') {
+      const retry = await installNotStarted(
+        host,
+        offer,
+        `Windows installer did not start: ${result.detail}`,
+        true,
+        result.code === 1223
+          ? '已取消系统授权，更新没有开始安装。应用已恢复，已下载的更新仍可重试。被停止的任务不会自动恢复。'
+          : '安装器未能启动，应用已恢复。已下载的更新仍可重试。被停止的任务不会自动恢复。',
+      )
+      if (retry) continue
+      return
+    }
+    if (result.kind === 'unconfirmed') {
+      // Lost acknowledgement is not rejection. Keep the receipt and ownership so
+      // another click cannot start a second installer or race an uncertain launch.
+      host.log(`[updater] Windows install hand-off unconfirmed: ${result.detail}; retaining install ownership\n`)
+      await ask({
+        type: 'error', title: '更新安装状态无法确认', message: '无法确认系统安装器是否已经启动',
+        detail: '请检查系统授权或安装器窗口。为避免同时启动两个安装器，本次不自动重试。可关闭应用后重新打开并检查版本。',
+        buttons: ['好'],
+      })
+      return
+    }
+    host.log(`[updater] Windows accepted the installer for ${buildLabel(offer.identity)}; quitting for replacement\n`)
     handedOff = offer
-    updater?.quitAndInstall()
+    app.quit()
     return
   }
-  // BaseUpdater.quitAndInstall schedules app.quit when it has only spawned an
-  // elevation helper. The OS result must arrive before this process may quit.
-  // NSIS stays visible and customFinishPage relaunches through ExecShellAsUser.
-  let result: WindowsInstallResult
-  try {
-    result = await launchWindowsInstaller({ file: downloadedInstallerFile ?? '', ownerPid: process.pid, env: process.env })
-  } catch (error) {
-    result = { kind: 'unconfirmed', detail: messageOf(error) }
-  }
-  setInstallDecisionPending(false)
-  if (result.kind === 'not-started') {
-    await installNotStarted(host, offer, `Windows installer did not start: ${result.detail}`, true,
-      result.code === 1223
-        ? '已取消系统授权，更新没有开始安装。应用已恢复，已下载的更新仍可重试。被停止的任务不会自动恢复。'
-        : '安装器未能启动，应用已恢复。已下载的更新仍可重试。被停止的任务不会自动恢复。')
-    return
-  }
-  if (result.kind === 'unconfirmed') {
-    // Lost acknowledgement is not rejection. Keep the receipt and ownership so
-    // another click cannot start a second installer or race an uncertain launch.
-    host.log(`[updater] Windows install hand-off unconfirmed: ${result.detail}; retaining install ownership\n`)
-    await ask({
-      type: 'error', title: '更新安装状态无法确认', message: '无法确认系统安装器是否已经启动',
-      detail: '请检查系统授权或安装器窗口。为避免同时启动两个安装器，本次不自动重试。可关闭应用后重新打开并检查版本。',
-      buttons: ['好'],
-    })
-    return
-  }
-  host.log(`[updater] Windows accepted the installer for ${buildLabel(offer.identity)}; quitting for replacement\n`)
-  handedOff = offer
-  app.quit()
 }
 
 /**
@@ -2131,6 +2442,32 @@ let handedOff: UpdateOffer | undefined
 async function installFailed(host: UpdateHost, offer: UpdateOffer, error: unknown): Promise<void> {
   handedOff = undefined
   const version = offer.identity.version
+  if (isDiskSpaceError(error)) {
+    host.log(`[updater] installing ${version} failed due to insufficient disk space (${messageOf(error)}); bringing the app back\n`)
+    closeInstalling()
+    if (!setInstalledUpdateV2(undefined)) {
+      host.log('[updater] could not clear the install receipt after insufficient disk space\n')
+    }
+    await host.resumeAfterFailedInstall(blocking)
+    updateState(host).downloadReady(version, offer.releaseNotes, offer.identity.dshRelease.buildSequence)
+    installing = undefined
+    const answer = await ask({
+      type: 'error',
+      title: '更新安装未完成',
+      message: `v${version} 未能完成安装`,
+      detail: '磁盘空间不足，更新未能安装。原版本未受影响，应用已恢复运行，请清理空间后重试。',
+      buttons: blocking ? ['重试', '退出应用'] : ['好'],
+      defaultId: 0,
+      cancelId: blocking ? 1 : 0,
+    })
+    if (!blocking) return
+    if (answer === 0) {
+      await installStaged(host, offer)
+      return
+    }
+    app.quit()
+    return
+  }
   host.log(`[updater] installing ${version} failed (${messageOf(error)}); bringing the app back\n`)
   closeInstalling()
   if (process.platform === 'darwin') demoteMac(host, error)

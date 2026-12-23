@@ -130,7 +130,7 @@ export type BaselineSave =
   /** The artifact and its record are committed. */
   | { readonly kind: 'saved'; readonly artifactPath: string }
   /** Nothing was kept; a later transfer starts from a full download. */
-  | { readonly kind: 'failed'; readonly detail: string }
+  | { readonly kind: 'failed'; readonly detail: string; readonly code?: string }
 
 /** One finished download worth keeping as the next transfer's baseline. */
 export interface SaveBaselineInput {
@@ -543,6 +543,24 @@ function removeUnreferenced(cacheDir: string, keep: string, options?: Filesystem
 }
 
 /**
+ * Extract the string error code from a failure object or its `cause` chain.
+ * @param value - the thrown value.
+ * @returns the string `code`, or undefined when absent.
+ */
+function errorCodeOf(value: unknown): string | undefined {
+  let current: unknown = value
+  const seen = new Set<unknown>()
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (typeof current !== 'object' || current === null || seen.has(current)) break
+    seen.add(current)
+    const code = Reflect.get(current, 'code')
+    if (typeof code === 'string' && code !== '') return code
+    current = Reflect.get(current, 'cause')
+  }
+  return undefined
+}
+
+/**
  * Keep one finished download as the next transfer's differential baseline.
  *
  * The file is copied rather than moved: the library still needs the artifact it
@@ -597,7 +615,12 @@ export async function saveDifferentialBaseline(input: SaveBaselineInput): Promis
     return { kind: 'saved', artifactPath }
   } catch (error) {
     if (temporary !== undefined) removeTemporary(temporary)
-    return { kind: 'failed', detail: error instanceof Error ? error.message : String(error) }
+    const code = errorCodeOf(error)
+    return {
+      kind: 'failed',
+      detail: error instanceof Error ? error.message : String(error),
+      ...code === undefined ? {} : { code },
+    }
   }
 }
 
@@ -651,7 +674,12 @@ export function keepInstalledArtifact(input: SaveBaselineInput): BaselineSave {
     return { kind: 'saved', artifactPath }
   } catch (error) {
     if (temporary !== undefined) removeTemporary(temporary)
-    return { kind: 'failed', detail: error instanceof Error ? error.message : String(error) }
+    const code = errorCodeOf(error)
+    return {
+      kind: 'failed',
+      detail: error instanceof Error ? error.message : String(error),
+      ...code === undefined ? {} : { code },
+    }
   }
 }
 

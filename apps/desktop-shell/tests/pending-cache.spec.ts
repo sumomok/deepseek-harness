@@ -148,6 +148,23 @@ describe('a staged artifact', () => {
     writeFileSync(staged, randomBytes(4_096))
     expect(await validate(cacheDir)).toBeNull()
   })
+
+  it('removes the staged artifact when writing update-info.json fails', () => {
+    const cacheDir = cacheDirectory()
+    const directory = pendingDir(cacheDir)
+    mkdirSync(join(directory, 'update-info.json'), { recursive: true })
+    const part = partFileFor(cacheDir, build(101), FILE_NAME)
+    writeFileSync(part, ARTIFACT)
+
+    expect(() => placeInPendingCache({
+      cacheDir,
+      sourceFile: part,
+      fileName: FILE_NAME,
+      sha512: SHA512,
+      isAdminRightsRequired: false,
+    })).toThrow()
+    expect(existsSync(join(directory, FILE_NAME))).toBe(false)
+  })
 })
 
 describe('partial files', () => {

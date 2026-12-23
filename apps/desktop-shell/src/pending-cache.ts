@@ -184,7 +184,21 @@ export function placeInPendingCache(placement: PendingPlacement): string {
   }
   const infoPath = join(directory, UPDATE_INFO)
   ensurePathContainment(placement.cacheDir, infoPath)
-  writeFileSync(infoPath, JSON.stringify(record))
+  try {
+    writeFileSync(infoPath, JSON.stringify(record))
+  } catch (error) {
+    try {
+      rmSync(staged, { force: true })
+    } catch (_cleanupError) {
+      // Best-effort removal so a failed metadata write does not leave an orphaned artifact.
+    }
+    try {
+      rmSync(infoPath, { force: true })
+    } catch (_cleanupError) {
+      // Best-effort removal of a partially written metadata file.
+    }
+    throw error
+  }
   return staged
 }
 

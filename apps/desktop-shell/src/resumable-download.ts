@@ -43,6 +43,7 @@ import {
 import { finished } from 'node:stream/promises'
 import { TRANSFER_CUT_CODE, httpErrorCode } from './download-retry.ts'
 import type { TransferSample } from './update-state.ts'
+import { createDiskSpaceLowError, isDiskSpaceError, type VolumeShortage } from './update-space.ts'
 
 /**
  * How long a transfer may deliver nothing before it is abandoned.
@@ -83,6 +84,8 @@ export interface ResumeOptions {
   fetch?: typeof globalThis.fetch
   /** How long the transfer may deliver nothing before it is abandoned. */
   idleTimeoutMs?: number
+  /** Optional free-space probe invoked around each chunk; returning a shortage aborts and discards the part file. */
+  checkSpace?: (transferred: number, total: number | undefined) => VolumeShortage | undefined
 }
 
 /** What one `.part` file's bytes came from, so a later attempt can prove the artifact did not change. */
@@ -144,6 +147,18 @@ function readOrigin(file: string): PartOrigin | undefined {
 export function discardPart(file: string): void {
   rmSync(file, { force: true })
   rmSync(`${file}${VALIDATOR_SUFFIX}`, { force: true })
+}
+
+/**
+ * Drop a partial transfer without masking an in-flight disk-space error.
+ * @param file - the `.part` file.
+ */
+function bestEffortDiscardPart(file: string): void {
+  try {
+    discardPart(file)
+  } catch (_cleanupError) {
+    // Cleanup failure must not mask the original write error that triggered it.
+  }
 }
 
 /**
@@ -307,7 +322,12 @@ export async function resumeDownload(target: ResumableTarget, options: ResumeOpt
       if (!append) {
         discardPart(target.partFile)
         if (validator !== undefined) {
-          writeFileSync(`${target.partFile}${VALIDATOR_SUFFIX}`, `${JSON.stringify({ validator } satisfies PartOrigin)}\n`)
+          try {
+            writeFileSync(`${target.partFile}${VALIDATOR_SUFFIX}`, `${JSON.stringify({ validator } satisfies PartOrigin)}\n`)
+          } catch (error) {
+            if (isDiskSpaceError(error)) bestEffortDiscardPart(target.partFile)
+            throw error
+          }
         }
       }
       const body = response.body
@@ -324,6 +344,7 @@ export async function resumeDownload(target: ResumableTarget, options: ResumeOpt
       // have nowhere to go.
       out.on('error', () => { controller.abort() })
       let written = 0
+      let spaceAborted: Error | undefined
       try {
         const reader = body.getReader()
         for (;;) {
@@ -331,10 +352,22 @@ export async function resumeDownload(target: ResumableTarget, options: ResumeOpt
           if (done) break
           clearTimeout(idle)
           idle = abandonWhenIdle()
+          const preShortage = options.checkSpace?.(have + written, total)
+          if (preShortage !== undefined) {
+            spaceAborted = createDiskSpaceLowError(preShortage)
+            controller.abort()
+            break
+          }
           hash.update(value)
           if (!out.write(value)) await drainedOrFailed(out)
           if (out.errored !== null) break
           written += value.byteLength
+          const postShortage = options.checkSpace?.(have + written, total)
+          if (postShortage !== undefined) {
+            spaceAborted = createDiskSpaceLowError(postShortage)
+            controller.abort()
+            break
+          }
           options.onProgress?.({
             percent: total === undefined ? 0 : ((have + written) / total) * 100,
             transferred: have + written,
@@ -342,11 +375,13 @@ export async function resumeDownload(target: ResumableTarget, options: ResumeOpt
           })
         }
       } catch (error) {
-        // The body stopped before the artifact did: the peer reset or closed
-        // the connection under the transfer, or the idle bound abandoned one
-        // that went silent. The bytes that arrived are kept and this attempt is
-        // reported as the interruption it is.
-        throw cutTransfer(`下载被中断:已取得 ${String(have + written)} 字节(${target.url})`, error)
+        if (spaceAborted === undefined) {
+          // The body stopped before the artifact did: the peer reset or closed
+          // the connection under the transfer, or the idle bound abandoned one
+          // that went silent. The bytes that arrived are kept and this attempt is
+          // reported as the interruption it is.
+          throw cutTransfer(`下载被中断:已取得 ${String(have + written)} 字节(${target.url})`, error)
+        }
       } finally {
         out.end()
         try {
@@ -358,9 +393,16 @@ export async function resumeDownload(target: ResumableTarget, options: ResumeOpt
           // else settles this call, because every other way the attempt can
           // end throws out of the loop above instead.
         }
+        if (spaceAborted !== undefined) {
+          bestEffortDiscardPart(target.partFile)
+          throw spaceAborted
+        }
         // A write that failed names why this attempt ended; the read its abort
         // cut short only says that it did.
-        if (out.errored !== null) throw out.errored
+        if (out.errored !== null) {
+          if (isDiskSpaceError(out.errored)) bestEffortDiscardPart(target.partFile)
+          throw out.errored
+        }
       }
       const size = have + written
       if (total !== undefined && size !== total) {
