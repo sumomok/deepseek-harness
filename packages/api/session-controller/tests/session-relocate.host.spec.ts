@@ -153,7 +153,8 @@ describe('Session relocation in a composed Host', () => {
   it('moves a Session no Agent owns into another Workspace, where it continues', async () => {
     const { ctx, origin, destination, adapter, sessionRemote, workspaces } = await host()
     const [source] = ctx.workspaceRegistry.list()
-    expect(source).toMatchObject({ path: origin, sessionIds: [SESSION] })
+    expect(source?.sessionIds).toEqual([SESSION])
+    expect(ctx.workspaceRegistry.environments.mainDirectory(source!.defaultEnvironmentId)).toBe(origin)
     const { workspace: target } = await workspaces.create({ path: destination })
     const follow = new AbortController()
     const frames = workspaces.follow(follow.signal)[Symbol.asyncIterator]()
