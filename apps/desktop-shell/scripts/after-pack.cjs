@@ -23,12 +23,12 @@
  * `electronFuses` config, and there is none.
  *
  * On Windows the third-party half of the closure travels as one archive rather
- * than as loose files, and `customInit`'s sibling `customInstall` unpacks it
- * into place. An install's cost is its file count — 98% of the copy is
- * per-file overhead, measured — and the installer pays that count twice, once
- * decompressing into %TEMP% and once copying to the install directory. One
- * archive is one file in both of those passes, so the files are created once
- * instead of twice.
+ * than as loose files, and the atomic NSIS install section unpacks it directly
+ * into the sibling staging directory before promoting `$INSTDIR`. An install's
+ * cost is its file count — 98% of the copy is per-file overhead, measured — and
+ * the installer pays that count twice, once decompressing into %TEMP% and once
+ * copying to the install directory. One archive is one file in both of those
+ * passes, so the files are created once instead of twice.
  *
  * Only the third-party half travels this way. This repo's own packages change
  * every release and stay loose, because the update feed's differential
@@ -44,7 +44,8 @@
 
 const { execFileSync } = require('node:child_process')
 const { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } = require('node:fs')
-const { join } = require('node:path')
+const { dirname, join } = require('node:path')
+const { installWindowsAtomicInstaller, measureClusterAlignedKb } = require('./nsis-atomic-installer.cjs')
 const { signMacApp } = require('./sign-mac.cjs')
 
 /** The scope that stays loose: its packages are what a release changes. */
@@ -155,6 +156,7 @@ module.exports = async function afterPack(context) {
   const archive = join(resources, 'server-deps.7z')
   const names = thirdPartyIn(nodeModules)
   if (names.length === 0) return
+  const { unpackedKb, sentinel } = measureClusterAlignedKb(nodeModules, names)
   // The names go in a list file rather than on the command line. 7-Zip reads a
   // leading `@` as "the list of files is in this file" and a scoped package is
   // spelled `@scope/name`, so passing 270 of them as arguments is a parse error
@@ -165,5 +167,8 @@ module.exports = async function afterPack(context) {
   rmSync(listFile, { force: true })
   for (const name of names) rmSync(join(nodeModules, name), { recursive: true, force: true })
   if (!existsSync(archive)) throw new Error('after-pack: server-deps.7z was not written')
-  console.log(`after-pack: sealed ${names.length} third-party packages into ${archive}`)
+  const sevenZipPath = join(dirname(require.resolve('7zip-bin/package.json')), 'win', 'x64', '7za.exe')
+  if (!existsSync(sevenZipPath)) throw new Error(`after-pack: Windows 7za.exe is missing at ${sevenZipPath}`)
+  installWindowsAtomicInstaller({ sevenZipPath, serverDepsUnpackedKb: unpackedKb, serverDepsSentinel: sentinel })
+  console.log(`after-pack: sealed ${names.length} third-party packages (${unpackedKb} KiB cluster-aligned, sentinel ${sentinel}) into ${archive}`)
 }
