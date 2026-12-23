@@ -1410,21 +1410,21 @@ describe('PluginManagerPage', () => {
     const { actions, setLanguage } = renderTab({
       packages: [pkg({ name, installed: false, shipped: true, removable: false, readOnlyReason: 'deployment-required', rows: [required] })],
     })
+    fireEvent.click(screen.getByRole('button', { name }))
+    const detail = (): HTMLElement => document.querySelector('[data-plugin-detail]') as HTMLElement
     for (const dict of [en, zh]) {
       setLanguage(dict)
-      const locked = screen.getByRole('switch', { name: dict.enableToggle.replace('{name}', name) })
+      const locked = within(detail()).getByRole('switch', { name: dict.enableToggle.replace('{name}', name) })
       expect(locked).toHaveProperty('disabled', true)
       expect(locked.getAttribute('title')).toBe(dict.reasonDeploymentRequired)
     }
     expect(zh.reasonDeploymentRequired).toBe('应用必需，不能停用或卸载')
     expect(en.reasonDeploymentRequired).not.toBe(en.reasonManagementRequired)
-    fireEvent.click(screen.getByRole('switch', { name: zh.enableToggle.replace('{name}', name) }))
+    fireEvent.click(within(detail()).getByRole('switch', { name: zh.enableToggle.replace('{name}', name) }))
     expect(actions.setEnabled).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: zh.openDetail.replace('{name}', name) }))
-    const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
-    expect(within(detail).getByText(zh.reasonDeploymentRequired)).toBeTruthy()
-    expect(within(detail).queryByText(zh.reasonManagementRequired)).toBeNull()
-    const part = within(detail.querySelector<HTMLElement>('[data-plugin-row="include:crash-resume"]')!)
+    expect(within(detail()).getByText(zh.reasonDeploymentRequired)).toBeTruthy()
+    expect(within(detail()).queryByText(zh.reasonManagementRequired)).toBeNull()
+    const part = within(detail().querySelector<HTMLElement>('[data-plugin-row="include:crash-resume"]')!)
       .getByRole('switch', { name: zh.partToggle.replace('{name}', name) })
     expect(part).toHaveProperty('disabled', true)
     expect(part.getAttribute('title')).toBe(zh.reasonDeploymentRequired)
@@ -1466,22 +1466,28 @@ describe('PluginManagerPage', () => {
         pkg({ name: 'dsh-better-sidebar' }),
       ],
     })
-    const group = document.querySelector('[data-plugin-group="bundles"]') as HTMLElement
-    expect(within(group).getAllByRole('listitem').map(card => card.getAttribute('data-plugin-package'))).toEqual([
+    const installedGroup = document.querySelector('[data-mine-group="installed"]') as HTMLElement
+    const rows = [...installedGroup.querySelectorAll('[data-plugin-package]')]
+    expect(rows.map(row => row.getAttribute('data-plugin-package'))).toEqual([
       '@haoran/dsh-screenshot', '@sumomok/dsh-balance', 'dsh-better-sidebar',
     ])
-    expect(within(group).getAllByRole('listitem').map(card => card.getAttribute('data-plugin-status'))).toEqual(['running', 'disabled', 'running'])
-    expect(within(group).getAllByText(en.statusShipped)).toHaveLength(2)
-    fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', '@sumomok/dsh-balance') }))
+    expect(rows.map(row => row.getAttribute('data-enabled'))).toEqual(['true', 'false', 'true'])
+
+    fireEvent.click(screen.getByRole('button', { name: '@sumomok/dsh-balance' }))
+    const detail = (): HTMLElement => document.querySelector('[data-plugin-detail]') as HTMLElement
+    expect(within(detail()).getByText(en.statusShipped)).toBeTruthy()
+    const balanceSwitch = within(detail()).getByRole('switch', { name: en.enableToggle.replace('{name}', '@sumomok/dsh-balance') })
+    expect(balanceSwitch.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(balanceSwitch)
     expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith('@sumomok/dsh-balance', true)
+
     // Its page carries the tag, the version, and a built-in source, and offers no uninstall.
-    fireEvent.click(screen.getByRole('button', { name: en.openDetail.replace('{name}', '@haoran/dsh-screenshot') }))
-    const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
-    expect(within(detail).getByText(en.statusShipped)).toBeTruthy()
-    expect(within(detail).getByText(en.versionTag.replace('{version}', '0.6.0'))).toBeTruthy()
-    expect([...detail.querySelectorAll('[data-plugin-source] dt, [data-plugin-source] dd')].map(node => node.textContent))
-      .toEqual([en.sourceSpec, en.sourceBuiltIn, en.sourceVersion, '0.6.0'])
-    expect(within(detail).queryByRole('button', { name: en.uninstallLabel.replace('{name}', '@haoran/dsh-screenshot') })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '@haoran/dsh-screenshot' }))
+    expect(within(detail()).getByText(en.statusShipped)).toBeTruthy()
+    expect(within(detail()).getByText(en.versionTag.replace('{version}', '0.6.0'))).toBeTruthy()
+    expect([...detail().querySelectorAll('[data-plugin-source] dt, [data-plugin-source] dd')].map(node => node.textContent))
+      .toEqual([en.sourceVersion, '0.6.0', en.sourceSpec, en.sourceBuiltIn, en.sourcePackageName, '@haoran/dsh-screenshot'])
+    expect(within(detail()).queryByRole('button', { name: en.uninstallLabel.replace('{name}', '@haoran/dsh-screenshot') })).toBeNull()
   })
 
   it.each([false, true])('lists enabled Office preview and opens its details only in Desktop (desktop=%s)', (desktop) => {
