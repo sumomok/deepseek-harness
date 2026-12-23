@@ -6,6 +6,7 @@
  * @module
  */
 
+import type { ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync,
@@ -13,7 +14,7 @@ import {
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseDocument } from 'yaml'
 import {
   DESKTOP_SHELL_MIGRATION_MARKER, LEGACY_SHELL_PROFILE, migrateDesktopShellProfile,
@@ -24,6 +25,65 @@ import {
   PROFILE_WORKSPACE_FILENAME, readMigrationMarker, WEB_TEMPLATE_BUNDLES,
 } from '../src/profile-seed.ts'
 import { PATCH_PARSE_OPTIONS } from '../src/settings-migration.ts'
+
+const fsFaults = vi.hoisted(() => ({
+  writeFileSync: undefined as ((path: string, data: unknown, actualWrite: () => void) => void) | undefined,
+  rmSync: undefined as ((path: string, actualRm: () => void) => void) | undefined,
+  cpSync: undefined as ((src: string, dest: string, actualCopy: () => void) => void) | undefined,
+}))
+
+const spawnedChildren = vi.hoisted(() => [] as ChildProcess[])
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...actual,
+    writeFileSync: (
+      path: Parameters<typeof actual.writeFileSync>[0],
+      data: Parameters<typeof actual.writeFileSync>[1],
+      options?: Parameters<typeof actual.writeFileSync>[2],
+    ): void => {
+      const actualWrite = (): void => { actual.writeFileSync(path, data, options) }
+      if (fsFaults.writeFileSync !== undefined && typeof path === 'string') {
+        fsFaults.writeFileSync(path, data, actualWrite)
+        return
+      }
+      actualWrite()
+    },
+    rmSync: (path: Parameters<typeof actual.rmSync>[0], options?: Parameters<typeof actual.rmSync>[1]): void => {
+      const actualRm = (): void => { actual.rmSync(path, options) }
+      if (fsFaults.rmSync !== undefined && typeof path === 'string') {
+        fsFaults.rmSync(path, actualRm)
+        return
+      }
+      actualRm()
+    },
+    cpSync: (
+      src: Parameters<typeof actual.cpSync>[0],
+      dest: Parameters<typeof actual.cpSync>[1],
+      options?: Parameters<typeof actual.cpSync>[2],
+    ): void => {
+      const actualCopy = (): void => { actual.cpSync(src, dest, options) }
+      if (fsFaults.cpSync !== undefined && typeof src === 'string' && typeof dest === 'string') {
+        fsFaults.cpSync(src, dest, actualCopy)
+        return
+      }
+      actualCopy()
+    },
+  }
+})
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>()
+  return {
+    ...actual,
+    spawn: (...args: Parameters<typeof actual.spawn>): ReturnType<typeof actual.spawn> => {
+      const child = actual.spawn(...args)
+      spawnedChildren.push(child)
+      return child
+    },
+  }
+})
 
 let home: string
 let serverModules: string
@@ -66,6 +126,10 @@ function writePackage(baseDir: string, name: string, manifest: Record<string, un
 const failingPnpm = { command: process.execPath, prefixArgs: ['-e', 'process.exit(1)'] }
 
 beforeEach(async () => {
+  fsFaults.writeFileSync = undefined
+  fsFaults.rmSync = undefined
+  fsFaults.cpSync = undefined
+  spawnedChildren.length = 0
   home = realpathSync(await mkdtemp(join(tmpdir(), 'dsh-shell-migration-')))
   serverModules = join(home, 'server-modules')
   sourceDir = join(home, 'profiles', LEGACY_SHELL_PROFILE)
@@ -76,6 +140,20 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  fsFaults.writeFileSync = undefined
+  fsFaults.rmSync = undefined
+  fsFaults.cpSync = undefined
+  for (const child of spawnedChildren) {
+    if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
+      try {
+        process.kill(-child.pid, 'SIGKILL')
+      } catch (error) {
+        // Test cleanup ignores already-exited child process groups.
+        void error
+      }
+    }
+  }
+  spawnedChildren.length = 0
   await rm(home, { recursive: true, force: true })
 })
 
@@ -502,5 +580,317 @@ describe('migrateDesktopShellProfile', () => {
     expect(targetManifest.dependencies[forge]).toBeUndefined()
     expect(targetManifest.dependencies['broken-missing-plugin']).toBeUndefined()
     expect(existsSync(join(targetDir, 'node_modules', '@inspur/dsh-devloop', 'package.json'))).toBe(true)
+  })
+
+  it('returns failed without throwing when createBackup hits ENOSPC and leaves source and target untouched', async () => {
+    mkdirSync(sourceDir, { recursive: true })
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES] } },
+    }))
+    const originalTarget = JSON.stringify({ name: '@deepseek-ai/dsh-desktop-runtime', dsh: { profile: { bundles: [] } } })
+    writeFileSync(join(targetDir, 'package.json'), originalTarget)
+    const beforeSource = treeDigest(sourceDir)
+
+    fsFaults.writeFileSync = (path, _data, actualWrite) => {
+      if (path.includes('.desktop-shell-migration-backup')) {
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+      }
+      actualWrite()
+    }
+
+    const report = await migrateDesktopShellProfile({ home, serverModules, pnpm: failingPnpm })
+    expect(report.action).toBe('failed')
+    expect(report.error).toContain('ENOSPC')
+    expect(readFileSync(join(targetDir, 'package.json'), 'utf8')).toBe(originalTarget)
+    expect(treeDigest(sourceDir)).toEqual(beforeSource)
+  })
+
+  it('returns failed without throwing when writing in-progress status hits ENOSPC', async () => {
+    mkdirSync(sourceDir, { recursive: true })
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES] } },
+    }))
+    const originalTarget = JSON.stringify({ name: '@deepseek-ai/dsh-desktop-runtime', dsh: { profile: { bundles: [] } } })
+    writeFileSync(join(targetDir, 'package.json'), originalTarget)
+    const beforeSource = treeDigest(sourceDir)
+
+    fsFaults.writeFileSync = (path, _data, actualWrite) => {
+      if (path.startsWith(`${join(targetDir, DESKTOP_SHELL_MIGRATION_MARKER)}.`) && path.endsWith('.tmp')) {
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+      }
+      actualWrite()
+    }
+
+    const report = await migrateDesktopShellProfile({ home, serverModules, pnpm: failingPnpm })
+    expect(report.action).toBe('failed')
+    expect(report.error).toContain('ENOSPC')
+    expect(readFileSync(join(targetDir, 'package.json'), 'utf8')).toBe(originalTarget)
+    expect(treeDigest(sourceDir)).toEqual(beforeSource)
+  })
+
+  it('rolls back cleanly when Phase 1 hits ENOSPC while writing patch layer', async () => {
+    mkdirSync(sourceDir, { recursive: true })
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES] } },
+    }))
+    writeFileSync(join(sourceDir, PROFILE_PATCH_FILENAME), '- id: custom\n')
+    const originalTarget = JSON.stringify({ name: '@deepseek-ai/dsh-desktop-runtime', dsh: { profile: { bundles: [] } } })
+    writeFileSync(join(targetDir, 'package.json'), originalTarget)
+    const beforeSource = treeDigest(sourceDir)
+
+    fsFaults.writeFileSync = (path, _data, actualWrite) => {
+      if (path.startsWith(`${join(targetDir, PROFILE_PATCH_FILENAME)}.`) && path.endsWith('.tmp')) {
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+      }
+      actualWrite()
+    }
+
+    const report = await migrateDesktopShellProfile({ home, serverModules, pnpm: failingPnpm })
+    expect(report.action).toBe('failed')
+    expect(report.error).toContain('ENOSPC')
+    expect(existsSync(join(targetDir, '.desktop-shell-migration-backup'))).toBe(false)
+    expect(existsSync(join(targetDir, PROFILE_PATCH_FILENAME))).toBe(false)
+    expect(readFileSync(join(targetDir, 'package.json'), 'utf8')).toBe(originalTarget)
+    expect(treeDigest(sourceDir)).toEqual(beforeSource)
+  })
+
+  it('rolls back cleanly when Phase 2 package.json write hits ENOSPC and cleans up newly created files', async () => {
+    mkdirSync(sourceDir, { recursive: true })
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES] } },
+    }))
+    writeFileSync(join(sourceDir, '.npmrc'), 'registry=https://legacy.example/\n')
+    const originalTarget = JSON.stringify({ name: '@deepseek-ai/dsh-desktop-runtime', dsh: { profile: { bundles: [] } } })
+    writeFileSync(join(targetDir, 'package.json'), originalTarget)
+    const beforeSource = treeDigest(sourceDir)
+
+    let failedPhase2Write = false
+    fsFaults.writeFileSync = (path, _data, actualWrite) => {
+      if (!failedPhase2Write && path.startsWith(`${join(targetDir, 'package.json')}.`) && path.endsWith('.tmp')) {
+        failedPhase2Write = true
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+      }
+      actualWrite()
+    }
+
+    const report = await migrateDesktopShellProfile({ home, serverModules, pnpm: failingPnpm })
+    expect(report.action).toBe('failed')
+    expect(report.error).toContain('ENOSPC')
+    expect(existsSync(join(targetDir, '.desktop-shell-migration-backup'))).toBe(false)
+    expect(existsSync(join(targetDir, '.npmrc'))).toBe(false)
+    expect(readFileSync(join(targetDir, 'package.json'), 'utf8')).toBe(originalTarget)
+    expect(treeDigest(sourceDir)).toEqual(beforeSource)
+  })
+
+  it('rolls back Phase 2 tempDeps rewrite when restoring package.json after pnpm hits ENOSPC', async () => {
+    const webDir = join(home, 'profiles', 'web')
+    const webPluginDir = writePackage(join(webDir, 'node_modules'), 'web-linked-plugin', { dsh: { bundle: {} } })
+    mkdirSync(join(sourceDir, 'node_modules'), { recursive: true })
+    writePackage(join(sourceDir, 'node_modules'), 'offline-plugin', { dsh: { bundle: {} } })
+    symlinkSync(webPluginDir, join(sourceDir, 'node_modules', 'web-linked-plugin'), 'junction')
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      dependencies: { 'web-linked-plugin': '1.0.0', 'offline-plugin': '1.0.0' },
+      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES, 'web-linked-plugin', 'offline-plugin'] } },
+    }))
+    mkdirSync(targetDir, { recursive: true })
+    const originalTarget = JSON.stringify({ name: '@deepseek-ai/dsh-desktop-runtime', dependencies: {}, dsh: { profile: { bundles: [] } } })
+    writeFileSync(join(targetDir, 'package.json'), originalTarget)
+
+    let targetManifestWrites = 0
+    fsFaults.writeFileSync = (path, _data, actualWrite) => {
+      if (path.startsWith(`${join(targetDir, 'package.json')}.`) && path.endsWith('.tmp')) {
+        targetManifestWrites += 1
+        // Write 1: initial Phase 2 manifest; Write 2: tempDeps manifest; Write 3: restore manifest -> ENOSPC.
+        if (targetManifestWrites === 3) {
+          throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+        }
+      }
+      actualWrite()
+    }
+
+    const report = await migrateDesktopShellProfile({ home, serverModules, pnpm: failingPnpm })
+    expect(report.action).toBe('failed')
+    expect(report.error).toContain('ENOSPC')
+    expect(targetManifestWrites).toBeGreaterThanOrEqual(4)
+    expect(existsSync(join(targetDir, '.desktop-shell-migration-backup'))).toBe(false)
+    expect(readFileSync(join(targetDir, 'package.json'), 'utf8')).toBe(originalTarget)
+  })
+
+  it('kills the spawned pnpm child and falls back offline when recordMigrationPnpmRun hits ENOSPC', async () => {
+    mkdirSync(join(sourceDir, 'node_modules'), { recursive: true })
+    writePackage(join(sourceDir, 'node_modules'), 'offline-plugin', { dsh: { bundle: {} } })
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      dependencies: { 'offline-plugin': '1.0.0' },
+      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES, 'offline-plugin'] } },
+    }))
+
+    fsFaults.writeFileSync = (path, _data, actualWrite) => {
+      if (path.includes(join('.plugin-manager', 'run.json'))) {
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+      }
+      actualWrite()
+    }
+
+    const report = await migrateDesktopShellProfile({
+      home,
+      serverModules,
+      pnpm: { command: process.execPath, prefixArgs: ['-e', 'setTimeout(() => {}, 30000)'] },
+    })
+
+    expect(report.action).toBe('completed')
+    expect(report.migratedBundles).toEqual(['offline-plugin'])
+    expect(existsSync(join(targetDir, 'node_modules', 'offline-plugin', 'package.json'))).toBe(true)
+    expect(report.lines.some(line => line.includes('could not record pnpm run state'))).toBe(true)
+    expect(spawnedChildren).toHaveLength(1)
+    const child = spawnedChildren[0]
+    expect(child).toBeDefined()
+    if (child !== undefined && child.exitCode === null && child.signalCode === null) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 3_000)
+        child.once('exit', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
+    }
+    expect(child?.exitCode !== null || child?.signalCode !== null).toBe(true)
+  })
+
+  it('removes partial copied package and dependency directories when copyPackageOffline hits ENOSPC', async () => {
+    mkdirSync(join(sourceDir, 'node_modules'), { recursive: true })
+    writePackage(join(sourceDir, 'node_modules'), 'broken-copy-pkg', { dsh: { bundle: {} } })
+    writePackage(join(sourceDir, 'node_modules'), 'healthy-root-pkg', {
+      dsh: { bundle: {} },
+      dependencies: { 'broken-dep': '^1.0.0' },
+    })
+    writePackage(join(sourceDir, 'node_modules'), 'broken-dep')
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      dependencies: { 'broken-copy-pkg': '1.0.0', 'healthy-root-pkg': '1.0.0' },
+      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES, 'broken-copy-pkg', 'healthy-root-pkg'] } },
+    }))
+
+    fsFaults.cpSync = (_src, dest, actualCopy) => {
+      if (dest.endsWith('broken-copy-pkg') || dest.endsWith('broken-dep')) {
+        mkdirSync(dest, { recursive: true })
+        writeFileSync(join(dest, 'partial.js'), 'truncated')
+        throw Object.assign(new Error('ENOSPC: no space left on device, copyfile'), { code: 'ENOSPC' })
+      }
+      actualCopy()
+    }
+
+    const report = await migrateDesktopShellProfile({ home, serverModules, pnpm: failingPnpm })
+    expect(report.action).toBe('completed')
+    expect(report.migratedBundles).toEqual(['healthy-root-pkg'])
+    expect(report.skippedPlugins.map(entry => entry.name)).toEqual(['broken-copy-pkg'])
+    expect(existsSync(join(targetDir, 'node_modules', 'broken-copy-pkg'))).toBe(false)
+    expect(existsSync(join(targetDir, 'node_modules', 'broken-dep'))).toBe(false)
+    expect(existsSync(join(targetDir, 'node_modules', 'healthy-root-pkg', 'package.json'))).toBe(true)
+  })
+
+  it('deletes newly created target files before restoring backups and preserves backupDir when restoreBackup fails with ENOSPC', async () => {
+    mkdirSync(sourceDir, { recursive: true })
+    mkdirSync(targetDir, { recursive: true })
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES] } },
+    }))
+    writeFileSync(join(sourceDir, '.npmrc'), 'registry=https://legacy.example/\n')
+    const originalTarget = JSON.stringify({ name: '@deepseek-ai/dsh-desktop-runtime', dsh: { profile: { bundles: [] } } })
+    writeFileSync(join(targetDir, 'package.json'), originalTarget)
+    const beforeSource = treeDigest(sourceDir)
+    const backupDir = join(targetDir, '.desktop-shell-migration-backup')
+    const events: string[] = []
+    let failRestoreManifest = false
+
+    fsFaults.rmSync = (path, actualRm) => {
+      if (failRestoreManifest && path === join(targetDir, '.npmrc')) {
+        events.push('rm-npmrc')
+      }
+      actualRm()
+    }
+    fsFaults.writeFileSync = (path, data, actualWrite) => {
+      const targetManifestPrefix = `${join(targetDir, 'package.json')}.`
+      const markerPrefix = `${join(targetDir, DESKTOP_SHELL_MIGRATION_MARKER)}.`
+      if (typeof data === 'string' && path.startsWith(markerPrefix) && path.endsWith('.tmp') && data.includes('"status": "completed"')) {
+        failRestoreManifest = true
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+      }
+      if (failRestoreManifest && path.startsWith(targetManifestPrefix) && path.endsWith('.tmp')) {
+        events.push('restore-package-json')
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+      }
+      actualWrite()
+    }
+
+    const report = await migrateDesktopShellProfile({ home, serverModules, pnpm: failingPnpm })
+    expect(report.action).toBe('failed')
+    expect(report.error).toContain('ENOSPC')
+    expect(events).toEqual(['rm-npmrc', 'restore-package-json'])
+    expect(existsSync(join(targetDir, '.npmrc'))).toBe(false)
+    expect(existsSync(backupDir)).toBe(true)
+    expect(existsSync(join(backupDir, 'manifest.json'))).toBe(true)
+    expect(readFileSync(join(backupDir, 'package.json'), 'utf8')).toBe(originalTarget)
+    expect(treeDigest(sourceDir)).toEqual(beforeSource)
+  })
+
+  it('preserves backupDir and returns failed when recovering an interrupted backup hits ENOSPC', async () => {
+    mkdirSync(sourceDir, { recursive: true })
+    mkdirSync(targetDir, { recursive: true })
+    const backupDir = join(targetDir, '.desktop-shell-migration-backup')
+    mkdirSync(backupDir, { recursive: true })
+
+    writeFileSync(join(sourceDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-desktop-shell',
+      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES] } },
+    }))
+    const backedUpManifest = JSON.stringify({
+      name: '@deepseek-ai/dsh-desktop-runtime',
+      dsh: { profile: { bundles: [...WEB_TEMPLATE_BUNDLES] } },
+    })
+    writeFileSync(join(backupDir, 'package.json'), backedUpManifest)
+    writeFileSync(join(backupDir, 'manifest.json'), JSON.stringify({
+      targetExisted: true,
+      files: {
+        'package.json': { existed: true },
+        '.npmrc': { existed: false },
+      },
+    }))
+    writeFileSync(join(targetDir, 'package.json'), '{truncated')
+    writeFileSync(join(targetDir, '.npmrc'), 'partial=1\n')
+    writeFileSync(join(targetDir, DESKTOP_SHELL_MIGRATION_MARKER), JSON.stringify({
+      status: 'in-progress',
+      startedAt: new Date().toISOString(),
+      targetExisted: true,
+      migratedBundles: [],
+      skippedPlugins: [],
+      patchAction: 'none',
+      npmrcAction: 'none',
+    }))
+    const beforeSource = treeDigest(sourceDir)
+
+    fsFaults.writeFileSync = (path, _data, actualWrite) => {
+      if (path.startsWith(`${join(targetDir, 'package.json')}.`) && path.endsWith('.tmp')) {
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+      }
+      actualWrite()
+    }
+
+    const report = await migrateDesktopShellProfile({ home, serverModules, pnpm: failingPnpm })
+    expect(report.action).toBe('failed')
+    expect(existsSync(join(targetDir, '.npmrc'))).toBe(false)
+    expect(existsSync(backupDir)).toBe(true)
+    expect(readFileSync(join(backupDir, 'package.json'), 'utf8')).toBe(backedUpManifest)
+    expect(treeDigest(sourceDir)).toEqual(beforeSource)
   })
 })

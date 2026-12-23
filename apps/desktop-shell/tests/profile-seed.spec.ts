@@ -8,7 +8,7 @@
  */
 
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync,
+  existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -19,15 +19,47 @@ import {
 } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { writePluginEnabled } from '@deepseek-ai/dsh-plugin-manager/src/patch.ts'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sameLinkTarget } from '../src/link-target.ts'
 import {
   AUTO_REVIEW_GUARD_TEXT, BUILTIN_WEB_BUNDLES, bundleDefect, DESKTOP_COMPOSITION_BUNDLE, DESKTOP_PROFILE, describeSeed,
   ensureLink,
   MIGRATION_MARKER_FILENAME, type MigrationMarker, PLACEHOLDER_BUNDLES, quarantineLoadFailureFromOutput,
   readMigrationMarker, removeLink, REQUIRED_WEB_BUNDLES, resolveHarnessHome, seedBuiltinBundles, type SeedReport,
-  WEB_PROFILE, WITHDRAWN_WEB_BUNDLES, writeMigrationMarker,
+  WEB_PROFILE, WITHDRAWN_WEB_BUNDLES, writeAtomic, writeMigrationMarker,
 } from '../src/profile-seed.ts'
+
+const fsFaults = vi.hoisted(() => ({
+  writeFileSync: undefined as ((path: string, actualWrite: () => void) => void) | undefined,
+  rmSync: undefined as ((path: string, actualRm: () => void) => void) | undefined,
+}))
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...actual,
+    writeFileSync: (
+      path: Parameters<typeof actual.writeFileSync>[0],
+      data: Parameters<typeof actual.writeFileSync>[1],
+      options?: Parameters<typeof actual.writeFileSync>[2],
+    ): void => {
+      const actualWrite = (): void => { actual.writeFileSync(path, data, options) }
+      if (fsFaults.writeFileSync !== undefined && typeof path === 'string') {
+        fsFaults.writeFileSync(path, actualWrite)
+        return
+      }
+      actualWrite()
+    },
+    rmSync: (path: Parameters<typeof actual.rmSync>[0], options?: Parameters<typeof actual.rmSync>[1]): void => {
+      const actualRm = (): void => { actual.rmSync(path, options) }
+      if (fsFaults.rmSync !== undefined && typeof path === 'string') {
+        fsFaults.rmSync(path, actualRm)
+        return
+      }
+      actualRm()
+    },
+  }
+})
 
 /** A report of a run that changed nothing, for the cases that name one field at a time. */
 function nothingHappened(): SeedReport {
@@ -207,6 +239,8 @@ function unresolvableBundles(): string[] {
 }
 
 beforeEach(async () => {
+  fsFaults.writeFileSync = undefined
+  fsFaults.rmSync = undefined
   root = await mkdtemp(join(tmpdir(), 'dsh-seed-'))
   home = join(root, 'home')
   serverModules = join(root, 'server', 'node_modules')
@@ -214,6 +248,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  fsFaults.writeFileSync = undefined
+  fsFaults.rmSync = undefined
   await rm(root, { recursive: true, force: true })
 })
 
@@ -2126,6 +2162,60 @@ describe('quarantineLoadFailureFromOutput', () => {
     stage()
     const loose = `dsh server exited before its URL line (code 1).\nbridge-browser (${blamed}): apply: boom\nfailed to import loader entry x (${blamed}): gone\n`
     expect(quarantineLoadFailureFromOutput(home, loose)).toBeUndefined()
+  })
+
+  it('does not throw when writing the migration marker fails with ENOSPC', () => {
+    const { profileDir, markerPath } = stage()
+    fsFaults.writeFileSync = (path, actualWrite) => {
+      if (path.startsWith(`${markerPath}.`) && path.endsWith('.tmp')) {
+        actualWrite()
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+      }
+      actualWrite()
+    }
+    expect(quarantineLoadFailureFromOutput(home, auditBlock(blamed))).toBeUndefined()
+    expect(readdirSync(profileDir).filter(name => name.endsWith('.tmp'))).toEqual([])
+  })
+})
+
+describe('writeAtomic', () => {
+  it('cleans up the temporary file and preserves existing contents when writeFileSync fails with ENOSPC', () => {
+    const dir = join(root, 'atomic-enospc')
+    mkdirSync(dir, { recursive: true })
+    const target = join(dir, 'target.json')
+    writeFileSync(target, '{"ok":true}\n')
+    fsFaults.writeFileSync = (path, actualWrite) => {
+      if (path.startsWith(`${target}.`) && path.endsWith('.tmp')) {
+        actualWrite()
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+      }
+      actualWrite()
+    }
+    expect(() => { writeAtomic(target, '{"ok":false}\n') }).toThrow('ENOSPC')
+    expect(readFileSync(target, 'utf8')).toBe('{"ok":true}\n')
+    expect(readdirSync(dir)).toEqual(['target.json'])
+  })
+
+  it('rethrows the original write error when cleaning up the temporary file also fails', () => {
+    const dir = join(root, 'atomic-cleanup-fail')
+    mkdirSync(dir, { recursive: true })
+    const target = join(dir, 'target.json')
+    writeFileSync(target, '{"ok":true}\n')
+    fsFaults.writeFileSync = (path, actualWrite) => {
+      if (path.startsWith(`${target}.`) && path.endsWith('.tmp')) {
+        actualWrite()
+        throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' })
+      }
+      actualWrite()
+    }
+    fsFaults.rmSync = (path, actualRm) => {
+      if (path.startsWith(`${target}.`) && path.endsWith('.tmp')) {
+        throw Object.assign(new Error('EROFS: read-only file system, unlink'), { code: 'EROFS' })
+      }
+      actualRm()
+    }
+    expect(() => { writeAtomic(target, '{"ok":false}\n') }).toThrow('ENOSPC')
+    expect(readFileSync(target, 'utf8')).toBe('{"ok":true}\n')
   })
 })
 

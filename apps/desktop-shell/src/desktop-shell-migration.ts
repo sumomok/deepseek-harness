@@ -185,6 +185,17 @@ function writeStatusRecord(path: string, record: MigrationStatusRecord): void {
   writeAtomic(path, `${JSON.stringify(record, undefined, 2)}\n`, PRIVATE_FILE_MODE)
 }
 
+/** Persist the migration status marker without throwing, appending diagnostics on failure. */
+function tryWriteStatusRecord(path: string, record: MigrationStatusRecord, lines: string[]): boolean {
+  try {
+    writeStatusRecord(path, record)
+    return true
+  } catch (error) {
+    lines.push(`could not write desktop-shell migration status (${record.status}): ${error instanceof Error ? error.message : String(error)}`)
+    return false
+  }
+}
+
 /** Record existing target files into `backupDir` so crashes or Phase 1 errors roll back cleanly. */
 function createBackup(targetDir: string, backupDir: string, targetExisted: boolean): void {
   rmSync(backupDir, { recursive: true, force: true })
@@ -204,18 +215,17 @@ function createBackup(targetDir: string, backupDir: string, targetExisted: boole
 }
 
 /**
- * Restore tracked target files from `backupDir`, removing files that did not
- * exist before migration started. Returns the original `targetExisted` flag
- * when a valid backup manifest was found.
+ * Restore tracked target files from `backupDir`, deleting newly created files
+ * first to reclaim disk space before restoring backed-up files.
  */
-function restoreBackup(targetDir: string, backupDir: string): boolean | undefined {
+function restoreBackup(targetDir: string, backupDir: string): { ok: boolean; targetExisted?: boolean } {
   const manifestPath = join(backupDir, BACKUP_MANIFEST_NAME)
-  if (!existsSync(manifestPath)) return undefined
+  if (!existsSync(manifestPath)) return { ok: false }
   let targetExisted: boolean
   const files: BackupManifest['files'] = {}
   try {
     const parsed: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'))
-    if (!isRecord(parsed) || typeof parsed['targetExisted'] !== 'boolean' || !isRecord(parsed['files'])) return undefined
+    if (!isRecord(parsed) || typeof parsed['targetExisted'] !== 'boolean' || !isRecord(parsed['files'])) return { ok: false }
     targetExisted = parsed['targetExisted']
     for (const [filename, rawEntry] of Object.entries(parsed['files'])) {
       if (!isRecord(rawEntry) || typeof rawEntry['existed'] !== 'boolean') continue
@@ -223,23 +233,46 @@ function restoreBackup(targetDir: string, backupDir: string): boolean | undefine
       files[filename] = mode === undefined ? { existed: rawEntry['existed'] } : { existed: rawEntry['existed'], mode }
     }
   } catch {
-    return undefined
+    return { ok: false }
   }
+  let allOk = true
+  // First pass: remove newly created files to reclaim disk space before writing backups back.
   for (const [filename, entry] of Object.entries(files)) {
-    const targetPath = join(targetDir, filename)
-    if (entry.existed) {
-      const backupFile = join(backupDir, filename)
-      if (existsSync(backupFile)) writeAtomic(targetPath, readFileSync(backupFile), entry.mode)
-    } else {
-      rmSync(targetPath, { force: true })
+    if (entry.existed) continue
+    try {
+      rmSync(join(targetDir, filename), { force: true })
+    } catch (error) {
+      allOk = false
+      void error
     }
   }
-  return targetExisted
+  // Second pass: restore backed-up files.
+  for (const [filename, entry] of Object.entries(files)) {
+    if (!entry.existed) continue
+    const backupFile = join(backupDir, filename)
+    if (!existsSync(backupFile)) {
+      allOk = false
+      continue
+    }
+    try {
+      writeAtomic(join(targetDir, filename), readFileSync(backupFile), entry.mode)
+    } catch (error) {
+      allOk = false
+      void error
+    }
+  }
+  return { ok: allOk, targetExisted }
 }
 
-/** Remove the migration backup directory if present. */
-function removeBackup(backupDir: string): void {
-  rmSync(backupDir, { recursive: true, force: true })
+/** Remove the migration backup directory if present without throwing on cleanup failure. */
+function removeBackup(backupDir: string, lines?: string[]): boolean {
+  try {
+    rmSync(backupDir, { recursive: true, force: true })
+    return true
+  } catch (error) {
+    lines?.push(`could not remove desktop-shell migration backup: ${error instanceof Error ? error.message : String(error)}`)
+    return false
+  }
 }
 
 /** Read and strictly validate a profile manifest as a JSON object. */
@@ -617,7 +650,11 @@ async function runPnpmInstall(
       settled = true
       if (killTimer !== undefined) clearTimeout(killTimer)
       clearTimeout(timeoutTimer)
-      clearMigrationPnpmRun(targetDir)
+      try {
+        clearMigrationPnpmRun(targetDir)
+      } catch (error) {
+        lines.push(`could not clear pnpm run record: ${error instanceof Error ? error.message : String(error)}`)
+      }
       options.onChild?.(undefined)
       resolvePromise(ok)
     }
@@ -649,7 +686,26 @@ async function runPnpmInstall(
     }
 
     if (child.pid !== undefined) {
-      recordMigrationPnpmRun(targetDir, { pid: child.pid, grouped })
+      try {
+        recordMigrationPnpmRun(targetDir, { pid: child.pid, grouped })
+      } catch (error) {
+        const spawned = child
+        lines.push(`could not record pnpm run state (${error instanceof Error ? error.message : String(error)}); terminating pnpm and falling back to offline copy`)
+        killPnpmTree(spawned, grouped, 'SIGTERM')
+        const sigkillTimer = setTimeout(() => {
+          killPnpmTree(spawned, grouped, 'SIGKILL')
+        }, KILL_GRACE_MS)
+        sigkillTimer.unref()
+        spawned.once('close', () => { clearTimeout(sigkillTimer) })
+        spawned.once('error', (spawnError) => {
+          clearTimeout(sigkillTimer)
+          void spawnError
+        })
+        spawned.stdout?.resume()
+        spawned.stderr?.resume()
+        finish(false)
+        return
+      }
     }
     options.onChild?.(child)
 
@@ -692,10 +748,19 @@ function copyPackageOffline(
   const rootSrc = join(sourceDir, 'node_modules', rootPkg)
   if (!existsSync(join(rootSrc, 'package.json'))) return false
   const rootDst = join(targetDir, 'node_modules', rootPkg)
+  const rootExisted = lstatSync(rootDst, { throwIfNoEntry: false }) !== undefined
   try {
     mkdirSync(dirname(rootDst), { recursive: true })
     cpSync(rootSrc, rootDst, { recursive: true, dereference: true })
   } catch (error) {
+    if (!rootExisted) {
+      try {
+        rmSync(rootDst, { recursive: true, force: true })
+      } catch (cleanupError) {
+        // Cleanup failure must not mask or throw out of offline copy degradation.
+        void cleanupError
+      }
+    }
     lines.push(`offline copy failed for ${rootPkg}: ${String(error)}`)
     return false
   }
@@ -723,16 +788,28 @@ function copyPackageOffline(
 
       const nestedSrc = join(current.srcDir, 'node_modules', depName)
       const hoistedSrc = join(sourceDir, 'node_modules', depName)
-      const depSrc = existsSync(join(nestedSrc, 'package.json'))
-        ? nestedSrc
-        : (existsSync(join(hoistedSrc, 'package.json')) ? hoistedSrc : undefined)
+      let depSrc: string | undefined
+      if (existsSync(join(nestedSrc, 'package.json'))) {
+        depSrc = nestedSrc
+      } else if (existsSync(join(hoistedSrc, 'package.json'))) {
+        depSrc = hoistedSrc
+      }
       if (depSrc === undefined) continue
+      const dstExisted = lstatSync(dst, { throwIfNoEntry: false }) !== undefined
       try {
         mkdirSync(dirname(dst), { recursive: true })
         cpSync(depSrc, dst, { recursive: true, dereference: true })
         copiedCount += 1
         queue.push({ name: depName, srcDir: depSrc })
       } catch (error) {
+        if (!dstExisted) {
+          try {
+            rmSync(dst, { recursive: true, force: true })
+          } catch (cleanupError) {
+            // Cleanup failure must not mask or throw out of offline copy degradation.
+            void cleanupError
+          }
+        }
         lines.push(`offline copy failed for dependency ${depName} of ${rootPkg}: ${String(error)}`)
       }
     }
@@ -743,8 +820,8 @@ function copyPackageOffline(
 /**
  * Migrate `$DSH_HOME/profiles/desktop-shell` into `$DSH_HOME/profiles/desktop`
  * once, idempotently, while leaving the source directory byte-for-byte read-only.
- * Never throws: corrupt manifests, active orphan pnpm runs, or Phase 1 errors
- * return structured reports and roll back cleanly.
+ * Never throws: corrupt manifests, active orphan pnpm runs, or Phase 1/Phase 2/I/O
+ * errors return structured reports and preserve backups when rollback cannot complete.
  * @param options - Harness home, shipped closure path, and optional pnpm runner settings.
  * @returns structured migration report describing actions, skipped plugins, and warnings.
  */
@@ -757,61 +834,148 @@ export async function migrateDesktopShellProfile(
   const targetDir = profileDirectory(options.home, DESKTOP_PROFILE)
   const markerPath = join(targetDir, DESKTOP_SHELL_MIGRATION_MARKER)
   const backupDir = join(targetDir, BACKUP_DIR_NAME)
+  const startedAt = new Date().toISOString()
 
-  const initialTargetExisted = existsSync(join(targetDir, 'package.json'))
-  const existingStatus = readStatusRecord(markerPath)
-  if (!existsSync(sourceManifestPath) || existingStatus?.status === 'completed') {
+  const failWithoutRollback = (
+    error: unknown,
+    targetExisted: boolean,
+    recordStatus: boolean,
+  ): DesktopShellMigrationReport => {
+    const message = error instanceof Error ? error.message : String(error)
+    if (recordStatus) {
+      tryWriteStatusRecord(markerPath, {
+        status: 'failed',
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        targetExisted,
+        migratedBundles: [],
+        skippedPlugins: [],
+        patchAction: 'none',
+        npmrcAction: 'none',
+        error: message,
+      }, lines)
+    }
+    const line = `desktop-shell migration failed: ${message}`
+    lines.push(line)
+    options.logSink?.(`[desktop] ${line}\n`)
     return {
-      action: 'not-needed',
-      targetExisted: initialTargetExisted,
+      action: 'failed',
+      targetExisted,
       migratedBundles: [],
       skippedPlugins: [],
       patchAction: 'none',
       npmrcAction: 'none',
       lines,
+      error: message,
     }
   }
 
-  const orphan = await checkOrphanPnpmRun(targetDir)
-  if (orphan.active) {
-    const diagnostic = orphan.diagnostic ?? 'an earlier package operation is still running in profiles/desktop'
-    lines.push(diagnostic)
-    options.logSink?.(`[desktop] desktop-shell migration deferred: ${diagnostic}\n`)
+  const failWithRollback = (error: unknown, targetExisted: boolean): DesktopShellMigrationReport => {
+    const message = error instanceof Error ? error.message : String(error)
+    const restore = restoreBackup(targetDir, backupDir)
+    let line: string
+    if (restore.ok) {
+      removeBackup(backupDir, lines)
+      line = `desktop-shell migration failed and rolled back: ${message}`
+    } else {
+      line = `desktop-shell migration failed and rollback could not complete; backup preserved: ${message}`
+    }
+    tryWriteStatusRecord(markerPath, {
+      status: 'failed',
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      targetExisted,
+      migratedBundles: [],
+      skippedPlugins: [],
+      patchAction: 'none',
+      npmrcAction: 'none',
+      error: message,
+    }, lines)
+    lines.push(line)
+    options.logSink?.(`[desktop] ${line}\n`)
     return {
-      action: 'skipped-busy',
-      targetExisted: initialTargetExisted,
+      action: 'failed',
+      targetExisted,
       migratedBundles: [],
       skippedPlugins: [],
       patchAction: 'none',
       npmrcAction: 'none',
       lines,
+      error: message,
     }
   }
 
-  mkdirSync(targetDir, { recursive: true })
+  let initialTargetExisted = false
+  let existingStatus: MigrationStatusRecord | undefined
+  try {
+    initialTargetExisted = existsSync(join(targetDir, 'package.json'))
+    existingStatus = readStatusRecord(markerPath)
+    if (!existsSync(sourceManifestPath) || existingStatus?.status === 'completed') {
+      return {
+        action: 'not-needed',
+        targetExisted: initialTargetExisted,
+        migratedBundles: [],
+        skippedPlugins: [],
+        patchAction: 'none',
+        npmrcAction: 'none',
+        lines,
+      }
+    }
+
+    const orphan = await checkOrphanPnpmRun(targetDir)
+    if (orphan.active) {
+      const diagnostic = orphan.diagnostic ?? 'an earlier package operation is still running in profiles/desktop'
+      lines.push(diagnostic)
+      options.logSink?.(`[desktop] desktop-shell migration deferred: ${diagnostic}\n`)
+      return {
+        action: 'skipped-busy',
+        targetExisted: initialTargetExisted,
+        migratedBundles: [],
+        skippedPlugins: [],
+        patchAction: 'none',
+        npmrcAction: 'none',
+        lines,
+      }
+    }
+
+    mkdirSync(targetDir, { recursive: true })
+  } catch (error) {
+    return failWithoutRollback(error, initialTargetExisted, false)
+  }
+
   let targetExisted = initialTargetExisted
   if (existingStatus?.status === 'in-progress' && existsSync(backupDir)) {
-    const restoredExisted = restoreBackup(targetDir, backupDir)
-    removeBackup(backupDir)
-    if (restoredExisted !== undefined) {
-      targetExisted = restoredExisted
+    const restore = restoreBackup(targetDir, backupDir)
+    if (!restore.ok) {
+      return failWithoutRollback(
+        'could not recover profiles/desktop from interrupted desktop-shell migration backup; backup preserved',
+        restore.targetExisted ?? targetExisted,
+        true,
+      )
+    }
+    removeBackup(backupDir, lines)
+    if (restore.targetExisted !== undefined) {
+      targetExisted = restore.targetExisted
       lines.push('recovered profiles/desktop from an interrupted desktop-shell migration backup')
     } else {
       targetExisted = existsSync(join(targetDir, 'package.json'))
     }
   }
 
-  const startedAt = new Date().toISOString()
-  createBackup(targetDir, backupDir, targetExisted)
-  writeStatusRecord(markerPath, {
-    status: 'in-progress',
-    startedAt,
-    targetExisted,
-    migratedBundles: [],
-    skippedPlugins: [],
-    patchAction: 'none',
-    npmrcAction: 'none',
-  })
+  try {
+    createBackup(targetDir, backupDir, targetExisted)
+    writeStatusRecord(markerPath, {
+      status: 'in-progress',
+      startedAt,
+      targetExisted,
+      migratedBundles: [],
+      skippedPlugins: [],
+      patchAction: 'none',
+      npmrcAction: 'none',
+    })
+  } catch (error) {
+    return failWithoutRollback(error, targetExisted, true)
+  }
 
   let patchAction: 'none' | 'copied' | 'merged' = 'none'
   let npmrcAction: 'none' | 'copied' | 'preserved-target' = 'none'
@@ -924,167 +1088,148 @@ export async function migrateDesktopShellProfile(
       }
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    restoreBackup(targetDir, backupDir)
-    removeBackup(backupDir)
-    writeStatusRecord(markerPath, {
-      status: 'failed',
-      startedAt,
-      finishedAt: new Date().toISOString(),
-      targetExisted,
-      migratedBundles: [],
-      skippedPlugins: [],
-      patchAction: 'none',
-      npmrcAction: 'none',
-      error: message,
-    })
-    lines.push(`desktop-shell migration failed and rolled back: ${message}`)
-    options.logSink?.(`[desktop] ${lines[lines.length - 1]}\n`)
-    return {
-      action: 'failed',
-      targetExisted,
-      migratedBundles: [],
-      skippedPlugins: [],
-      patchAction: 'none',
-      npmrcAction: 'none',
-      lines,
-      error: message,
-    }
+    return failWithRollback(error, targetExisted)
   }
 
   // Phase 2: write manifest and materialize third-party packages with per-package degradation.
-  const targetManifestPath = join(targetDir, 'package.json')
-  writeAtomic(targetManifestPath, `${JSON.stringify(targetManifest, undefined, 2)}\n`)
-
-  const candidates = [...new Set([
-    ...deltaBundles.filter(name => !serverOptionalBundles.has(name)),
-    ...Object.keys(deltaDeps),
-  ])]
-  const webModulesDir = join(profileDirectory(options.home, WEB_PROFILE), 'node_modules')
-  const webLinked = new Map<string, string>()
-  const webLinkedSpecsToRestore = new Map<string, string>()
-  const needsPnpm: string[] = []
-
-  for (const pkg of candidates) {
-    if (existsSync(join(targetDir, 'node_modules', pkg, 'package.json'))) continue
-    const webTarget = webSymlinkTarget(join(sourceDir, 'node_modules', pkg), webModulesDir)
-    if (webTarget !== undefined) {
-      try {
-        ensureLink(join(targetDir, 'node_modules', pkg), webTarget)
-        webLinked.set(pkg, webTarget)
-        if (addedDeps.has(pkg) && typeof deltaDeps[pkg] === 'string') {
-          webLinkedSpecsToRestore.set(pkg, deltaDeps[pkg])
-        }
-        continue
-      } catch (error) {
-        lines.push(`could not recreate web symlink for ${pkg}: ${String(error)}`)
-      }
-    }
-    needsPnpm.push(pkg)
-  }
-
-  if (needsPnpm.length > 0) {
-    const sourceLock = join(sourceDir, 'pnpm-lock.yaml')
-    const targetLock = join(targetDir, 'pnpm-lock.yaml')
-    if (!targetExisted && !rewrittenAnySpec && !hasConflictingDeps && existsSync(sourceLock) && !existsSync(targetLock)) {
-      writeAtomic(targetLock, readFileSync(sourceLock))
-    }
-    if (webLinkedSpecsToRestore.size > 0 && isRecord(targetManifest.dependencies)) {
-      const tempDeps = Object.fromEntries(
-        Object.entries(targetManifest.dependencies).filter(([pkg]) => !webLinkedSpecsToRestore.has(pkg)),
-      )
-      writeAtomic(targetManifestPath, `${JSON.stringify({ ...targetManifest, dependencies: tempDeps }, undefined, 2)}\n`)
-    }
-    const hasAllowBuilds = targetHasAllowBuilds(targetDir)
-    await runPnpmInstall(targetDir, options, hasAllowBuilds, webLinkedSpecsToRestore.size > 0, lines)
-    if (webLinkedSpecsToRestore.size > 0) {
-      const restoredDeps: Record<string, unknown> = isRecord(targetManifest.dependencies)
-        ? { ...targetManifest.dependencies }
-        : {}
-      for (const [pkg, spec] of webLinkedSpecsToRestore) restoredDeps[pkg] = spec
-      targetManifest = { ...targetManifest, dependencies: restoredDeps }
-      writeAtomic(targetManifestPath, `${JSON.stringify(targetManifest, undefined, 2)}\n`)
-      for (const [pkg, target] of webLinked) {
-        try {
-          if (!existsSync(join(targetDir, 'node_modules', pkg, 'package.json'))) {
-            ensureLink(join(targetDir, 'node_modules', pkg), target)
-          }
-        } catch (error) {
-          lines.push(`could not restore web symlink for ${pkg}: ${String(error)}`)
-        }
-      }
-    }
-  }
-
-  const skippedPlugins: { name: string; reason: string }[] = []
-  let manifestDirty = false
-  const currentBundles = stringList(targetManifest.dsh?.profile?.bundles)
-  const currentDeps: Record<string, unknown> = isRecord(targetManifest.dependencies)
-    ? { ...targetManifest.dependencies }
-    : {}
-  const droppedFromBundles = new Set<string>()
-  const droppedFromDeps = new Set<string>()
-
-  for (const pkg of candidates) {
-    if (existsSync(join(targetDir, 'node_modules', pkg, 'package.json'))) continue
-    copyPackageOffline(sourceDir, targetDir, pkg, lines)
-    if (existsSync(join(targetDir, 'node_modules', pkg, 'package.json'))) continue
-    const reason = 'package could not be installed or copied from profiles/desktop-shell/node_modules'
-    skippedPlugins.push({ name: pkg, reason })
-    lines.push(`warning: dropped ${pkg} (${reason})`)
-    if (addedBundles.has(pkg)) {
-      droppedFromBundles.add(pkg)
-      manifestDirty = true
-    }
-    if (addedDeps.has(pkg) && pkg in currentDeps) {
-      droppedFromDeps.add(pkg)
-      manifestDirty = true
-    }
-  }
-
-  if (manifestDirty) {
-    const nextDeps = Object.fromEntries(
-      Object.entries(currentDeps).filter(([pkg]) => !droppedFromDeps.has(pkg)),
-    )
-    targetManifest = {
-      ...targetManifest,
-      dependencies: nextDeps,
-      dsh: {
-        ...targetManifest.dsh,
-        profile: {
-          ...targetManifest.dsh?.profile,
-          bundles: currentBundles.filter(name => !droppedFromBundles.has(name)),
-        },
-      },
-    }
+  let migratedBundles: string[]
+  let skippedPlugins: { name: string; reason: string }[]
+  try {
+    const targetManifestPath = join(targetDir, 'package.json')
     writeAtomic(targetManifestPath, `${JSON.stringify(targetManifest, undefined, 2)}\n`)
-  }
 
-  if (!targetExisted) {
-    const srcWebMarkerPath = join(sourceDir, MIGRATION_MARKER_FILENAME)
-    if (existsSync(srcWebMarkerPath)) {
-      const marker = readMigrationMarker(srcWebMarkerPath)
-      if (marker !== undefined) {
-        const filtered = marker.migrated.filter(name => existsSync(join(targetDir, 'node_modules', name, 'package.json')))
-        writeMigrationMarker(join(targetDir, MIGRATION_MARKER_FILENAME), { ...marker, migrated: filtered })
+    const candidates = [...new Set([
+      ...deltaBundles.filter(name => !serverOptionalBundles.has(name)),
+      ...Object.keys(deltaDeps),
+    ])]
+    const webModulesDir = join(profileDirectory(options.home, WEB_PROFILE), 'node_modules')
+    const webLinked = new Map<string, string>()
+    const webLinkedSpecsToRestore = new Map<string, string>()
+    const needsPnpm: string[] = []
+
+    for (const pkg of candidates) {
+      if (existsSync(join(targetDir, 'node_modules', pkg, 'package.json'))) continue
+      const webTarget = webSymlinkTarget(join(sourceDir, 'node_modules', pkg), webModulesDir)
+      if (webTarget !== undefined) {
+        try {
+          ensureLink(join(targetDir, 'node_modules', pkg), webTarget)
+          webLinked.set(pkg, webTarget)
+          if (addedDeps.has(pkg) && typeof deltaDeps[pkg] === 'string') {
+            webLinkedSpecsToRestore.set(pkg, deltaDeps[pkg])
+          }
+          continue
+        } catch (error) {
+          lines.push(`could not recreate web symlink for ${pkg}: ${String(error)}`)
+        }
+      }
+      needsPnpm.push(pkg)
+    }
+
+    if (needsPnpm.length > 0) {
+      const sourceLock = join(sourceDir, 'pnpm-lock.yaml')
+      const targetLock = join(targetDir, 'pnpm-lock.yaml')
+      if (!targetExisted && !rewrittenAnySpec && !hasConflictingDeps && existsSync(sourceLock) && !existsSync(targetLock)) {
+        writeAtomic(targetLock, readFileSync(sourceLock))
+      }
+      if (webLinkedSpecsToRestore.size > 0 && isRecord(targetManifest.dependencies)) {
+        const tempDeps = Object.fromEntries(
+          Object.entries(targetManifest.dependencies).filter(([pkg]) => !webLinkedSpecsToRestore.has(pkg)),
+        )
+        writeAtomic(targetManifestPath, `${JSON.stringify({ ...targetManifest, dependencies: tempDeps }, undefined, 2)}\n`)
+      }
+      const hasAllowBuilds = targetHasAllowBuilds(targetDir)
+      await runPnpmInstall(targetDir, options, hasAllowBuilds, webLinkedSpecsToRestore.size > 0, lines)
+      if (webLinkedSpecsToRestore.size > 0) {
+        const restoredDeps: Record<string, unknown> = isRecord(targetManifest.dependencies)
+          ? { ...targetManifest.dependencies }
+          : {}
+        for (const [pkg, spec] of webLinkedSpecsToRestore) restoredDeps[pkg] = spec
+        targetManifest = { ...targetManifest, dependencies: restoredDeps }
+        writeAtomic(targetManifestPath, `${JSON.stringify(targetManifest, undefined, 2)}\n`)
+        for (const [pkg, target] of webLinked) {
+          try {
+            if (!existsSync(join(targetDir, 'node_modules', pkg, 'package.json'))) {
+              ensureLink(join(targetDir, 'node_modules', pkg), target)
+            }
+          } catch (error) {
+            lines.push(`could not restore web symlink for ${pkg}: ${String(error)}`)
+          }
+        }
       }
     }
+
+    skippedPlugins = []
+    let manifestDirty = false
+    const currentBundles = stringList(targetManifest.dsh?.profile?.bundles)
+    const currentDeps: Record<string, unknown> = isRecord(targetManifest.dependencies)
+      ? { ...targetManifest.dependencies }
+      : {}
+    const droppedFromBundles = new Set<string>()
+    const droppedFromDeps = new Set<string>()
+
+    for (const pkg of candidates) {
+      if (existsSync(join(targetDir, 'node_modules', pkg, 'package.json'))) continue
+      copyPackageOffline(sourceDir, targetDir, pkg, lines)
+      if (existsSync(join(targetDir, 'node_modules', pkg, 'package.json'))) continue
+      const reason = 'package could not be installed or copied from profiles/desktop-shell/node_modules'
+      skippedPlugins.push({ name: pkg, reason })
+      lines.push(`warning: dropped ${pkg} (${reason})`)
+      if (addedBundles.has(pkg)) {
+        droppedFromBundles.add(pkg)
+        manifestDirty = true
+      }
+      if (addedDeps.has(pkg) && pkg in currentDeps) {
+        droppedFromDeps.add(pkg)
+        manifestDirty = true
+      }
+    }
+
+    if (manifestDirty) {
+      const nextDeps = Object.fromEntries(
+        Object.entries(currentDeps).filter(([pkg]) => !droppedFromDeps.has(pkg)),
+      )
+      targetManifest = {
+        ...targetManifest,
+        dependencies: nextDeps,
+        dsh: {
+          ...targetManifest.dsh,
+          profile: {
+            ...targetManifest.dsh?.profile,
+            bundles: currentBundles.filter(name => !droppedFromBundles.has(name)),
+          },
+        },
+      }
+      writeAtomic(targetManifestPath, `${JSON.stringify(targetManifest, undefined, 2)}\n`)
+    }
+
+    if (!targetExisted) {
+      const srcWebMarkerPath = join(sourceDir, MIGRATION_MARKER_FILENAME)
+      if (existsSync(srcWebMarkerPath)) {
+        const marker = readMigrationMarker(srcWebMarkerPath)
+        if (marker !== undefined) {
+          const filtered = marker.migrated.filter(name => existsSync(join(targetDir, 'node_modules', name, 'package.json')))
+          writeMigrationMarker(join(targetDir, MIGRATION_MARKER_FILENAME), { ...marker, migrated: filtered })
+        }
+      }
+    }
+
+    const skippedNames = new Set(skippedPlugins.map(entry => entry.name))
+    migratedBundles = deltaBundles.filter(name => !skippedNames.has(name))
+
+    writeStatusRecord(markerPath, {
+      status: 'completed',
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      targetExisted,
+      migratedBundles,
+      skippedPlugins,
+      patchAction,
+      npmrcAction,
+    })
+  } catch (error) {
+    return failWithRollback(error, targetExisted)
   }
-
-  const skippedNames = new Set(skippedPlugins.map(entry => entry.name))
-  const migratedBundles = deltaBundles.filter(name => !skippedNames.has(name))
-
-  writeStatusRecord(markerPath, {
-    status: 'completed',
-    startedAt,
-    finishedAt: new Date().toISOString(),
-    targetExisted,
-    migratedBundles,
-    skippedPlugins,
-    patchAction,
-    npmrcAction,
-  })
-  removeBackup(backupDir)
+  removeBackup(backupDir, lines)
 
   const summary = `migrated desktop-shell to desktop (bundles: ${String(migratedBundles.length)}, skipped: ${String(skippedPlugins.length)}, patch: ${patchAction}, npmrc: ${npmrcAction})`
   lines.push(summary)

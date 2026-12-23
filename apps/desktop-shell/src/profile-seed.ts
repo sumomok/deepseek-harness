@@ -556,8 +556,8 @@ const SLEEP_CELL = new Int32Array(new SharedArrayBuffer(4))
  */
 export function writeAtomic(path: string, content: string | Uint8Array, mode?: number): void {
   const temporary = `${path}.${String(process.pid)}.${randomBytes(6).toString('hex')}.tmp`
-  writeFileSync(temporary, content, mode === undefined ? { flag: 'wx' } : { mode, flag: 'wx' })
   try {
+    writeFileSync(temporary, content, mode === undefined ? { flag: 'wx' } : { mode, flag: 'wx' })
     for (let attempt = 1; ; attempt += 1) {
       try {
         renameSync(temporary, path)
@@ -571,7 +571,12 @@ export function writeAtomic(path: string, content: string | Uint8Array, mode?: n
       }
     }
   } catch (error) {
-    rmSync(temporary, { force: true })
+    try {
+      rmSync(temporary, { force: true })
+    } catch (cleanupError) {
+      // Cleanup failure on a full or read-only disk must not mask the original write error.
+      void cleanupError
+    }
     throw error
   }
 }
@@ -1979,8 +1984,8 @@ function blamedByLine(
  * @param home - the Harness home for this launch.
  * @param output - one line of server output, or several joined by newlines.
  * @returns the first name recorded and its detail; undefined when nothing in
- * the output names a plugin this shell migrated, or the profile manifest could
- * not be rewritten.
+ * the output names a plugin this shell migrated, or the profile manifest or
+ * migration marker could not be rewritten.
  */
 export function quarantineLoadFailureFromOutput(home: string, output: string): { name: string; detail: string } | undefined {
   const profileDir = profileDirectory(home, DESKTOP_PROFILE)
@@ -2000,11 +2005,17 @@ export function quarantineLoadFailureFromOutput(home: string, output: string): {
       // loader again; recording it as defective would claim otherwise.
       return first
     }
-    writeMigrationMarker(markerPath, {
-      ...marker,
-      migrated: marker.migrated.filter(existing => existing !== blamed.name),
-      defective: [...marker.defective, { name: blamed.name, kind: 'load-failed', detail: blamed.detail, at: Date.now() }],
-    })
+    try {
+      writeMigrationMarker(markerPath, {
+        ...marker,
+        migrated: marker.migrated.filter(existing => existing !== blamed.name),
+        defective: [...marker.defective, { name: blamed.name, kind: 'load-failed', detail: blamed.detail, at: Date.now() }],
+      })
+    } catch (error) {
+      // Do not throw out of the live server stdout/stderr listener on a full or unwritable disk.
+      void error
+      return first
+    }
     first ??= blamed
   }
   return first
