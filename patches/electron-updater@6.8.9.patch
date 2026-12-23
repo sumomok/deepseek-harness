@@ -95,7 +95,40 @@ index d6d5debc7943011135e97124b755a41268199313..e5228c17d2768c9f41afa755ed9195f5
          })
              .catch((e) => {
              throw errorHandler(e);
-@@ -646,8 +657,11 @@ class AppUpdater extends events_1.EventEmitter {
+@@ -606,15 +617,30 @@ class AppUpdater extends events_1.EventEmitter {
+             updateFile = cachedUpdateFile;
+             return await done(false);
+         }
++        const tempUpdateFile = await (0, DownloadedUpdateHelper_1.createTempUpdateFile)(`temp-${updateFileName}`, cacheDir, log);
+         const removeFileIfAny = async () => {
+-            await downloadedUpdateHelper.clear().catch(() => {
++            const isRetryableFsError = (error) => {
++                const code = error === null || error === void 0 ? void 0 : error.code;
++                return code === "EBUSY" || code === "EPERM" || code === "ENOTEMPTY";
++            };
++            await (0, builder_util_runtime_1.retry)(() => downloadedUpdateHelper.clear(), {
++                retries: 10,
++                interval: 100,
++                shouldRetry: isRetryableFsError,
++            }).catch(() => {
++                // ignore
++            });
++            await (0, builder_util_runtime_1.retry)(() => (0, fs_extra_1.unlink)(tempUpdateFile), {
++                retries: 10,
++                interval: 100,
++                shouldRetry: isRetryableFsError,
++            }).catch(() => {
+                 // ignore
+             });
+             return await (0, fs_extra_1.unlink)(updateFile).catch(() => {
+                 // ignore
+             });
+         };
+-        const tempUpdateFile = await (0, DownloadedUpdateHelper_1.createTempUpdateFile)(`temp-${updateFileName}`, cacheDir, log);
+         try {
+             await taskOptions.task(tempUpdateFile, downloadOptions, packageFile, removeFileIfAny);
+             await (0, builder_util_runtime_1.retry)(() => (0, fs_extra_1.rename)(tempUpdateFile, updateFile), {
+@@ -646,8 +672,11 @@ class AppUpdater extends events_1.EventEmitter {
                  return true;
              }
              const provider = downloadUpdateOptions.updateInfoAndProvider.provider;
@@ -108,7 +141,7 @@ index d6d5debc7943011135e97124b755a41268199313..e5228c17d2768c9f41afa755ed9195f5
              const downloadBlockMap = async (url) => {
                  const data = await this.httpExecutor.downloadToBuffer(url, {
                      headers: downloadUpdateOptions.requestHeaders,
-@@ -665,7 +679,9 @@ class AppUpdater extends events_1.EventEmitter {
+@@ -665,7 +694,9 @@ class AppUpdater extends events_1.EventEmitter {
              };
              const downloadOptions = {
                  newUrl: fileInfo.url,
@@ -119,7 +152,7 @@ index d6d5debc7943011135e97124b755a41268199313..e5228c17d2768c9f41afa755ed9195f5
                  logger: this._logger,
                  newFile: installerPath,
                  isUseMultipleRangeRequest: provider.isUseMultipleRangeRequest,
-@@ -693,10 +709,23 @@ class AppUpdater extends events_1.EventEmitter {
+@@ -693,10 +724,23 @@ class AppUpdater extends events_1.EventEmitter {
              };
              const newBlockMapData = await downloadBlockMap(blockmapFileUrls[1]);
              await saveBlockMapToCacheDir(newBlockMapData, this.downloadedUpdateHelper.cacheDirForPendingUpdate);
@@ -147,6 +180,15 @@ index d6d5debc7943011135e97124b755a41268199313..e5228c17d2768c9f41afa755ed9195f5
              }
              await new GenericDifferentialDownloader_1.GenericDifferentialDownloader(fileInfo.info, this.httpExecutor, downloadOptions).download(oldBlockMapData, newBlockMapData);
              return false;
+@@ -703,5 +747,8 @@ class AppUpdater extends events_1.EventEmitter {
+         }
+         catch (e) {
++            if (downloadUpdateOptions.cancellationToken.cancelled || e instanceof builder_util_runtime_1.CancellationError || (e != null && (e.code === "ENOSPC" || e.code === "EDQUOT"))) {
++                throw e;
++            }
+             this._logger.error(`Cannot download differentially, fallback to full download: ${e.stack || e}`);
+             if (this._testOnlyOptions != null) {
+                 // test mode
 diff --git a/out/MacUpdater.js b/out/MacUpdater.js
 index 78b89a7ac91d2158583f642f6c608cbef8d5e711..f18d449fb44731395cd83c881ba0b6b8762e5d56 100644
 --- a/out/MacUpdater.js
@@ -176,11 +218,322 @@ index 78b89a7ac91d2158583f642f6c608cbef8d5e711..f18d449fb44731395cd83c881ba0b6b8
                      try {
                          const cachedUpdateFilePath = path.join(this.downloadedUpdateHelper.cacheDir, CURRENT_MAC_APP_ZIP_FILE_NAME);
                          await (0, fs_extra_1.copyFile)(event.downloadedFile, cachedUpdateFilePath);
+@@ -243,8 +250,20 @@ class MacUpdater extends AppUpdater_1.AppUpdater {
+             this.handleUpdateDownloaded();
+         }
+         else {
++            if (!this.autoInstallOnAppQuit && (!this.server || !this.server.listening)) {
++                this.emit("error", new Error("Update proxy server is not listening"));
++                return;
++            }
+             // Quit and install as soon as Squirrel get the update
+-            this.nativeUpdater.on("update-downloaded", () => this.handleUpdateDownloaded());
++            const onDownloaded = () => {
++                this.nativeUpdater.removeListener("error", onError);
++                this.handleUpdateDownloaded();
++            };
++            const onError = () => {
++                this.nativeUpdater.removeListener("update-downloaded", onDownloaded);
++            };
++            this.nativeUpdater.once("update-downloaded", onDownloaded);
++            this.nativeUpdater.once("error", onError);
+             if (!this.autoInstallOnAppQuit) {
+                 /**
+                  * If this was not `true` previously then MacUpdater.doDownloadUpdate()
+diff --git a/out/differentialDownloader/DifferentialDownloader.js b/out/differentialDownloader/DifferentialDownloader.js
+--- a/out/differentialDownloader/DifferentialDownloader.js
++++ b/out/differentialDownloader/DifferentialDownloader.js
+@@ -99,6 +99,47 @@ class DifferentialDownloader {
+         fdList.push({ descriptor: newFileFd, path: this.options.newFile });
+         const fileOut = (0, fs_1.createWriteStream)(this.options.newFile, { fd: newFileFd });
+         await new Promise((resolve, reject) => {
++            const cancellationToken = this.options.cancellationToken;
++            let settled = false;
++            let activeRequest = null;
++            let pendingTimer = null;
++            const cleanup = () => {
++                if (pendingTimer != null) {
++                    clearTimeout(pendingTimer);
++                    pendingTimer = null;
++                }
++                activeRequest = null;
++                cancellationToken.removeListener("cancel", onCancel);
++            };
++            const settleResolve = (value) => {
++                if (settled) {
++                    return;
++                }
++                settled = true;
++                cleanup();
++                resolve(value);
++            };
++            const settleReject = (error) => {
++                if (settled) {
++                    return;
++                }
++                settled = true;
++                cleanup();
++                reject(error);
++            };
++            const onCancel = () => {
++                if (activeRequest != null) {
++                    activeRequest.abort();
++                    activeRequest = null;
++                }
++                fileOut.destroy(new builder_util_runtime_1.CancellationError());
++                settleReject(new builder_util_runtime_1.CancellationError());
++            };
++            if (cancellationToken.cancelled) {
++                fileOut.destroy();
++                settleReject(new builder_util_runtime_1.CancellationError());
++                return;
++            }
+             const streams = [];
+             // Create our download info transformer if we have one
+             let downloadInfoTransform = undefined;
+@@ -132,16 +173,16 @@ class DifferentialDownloader {
+                         digestTransform.validate();
+                     }
+                     catch (e) {
+-                        reject(e);
++                        settleReject(e);
+                         return;
+                     }
+-                    resolve(undefined);
++                    settleResolve(undefined);
+                 });
+             });
+             streams.push(fileOut);
+             let lastStream = null;
+             for (const stream of streams) {
+-                stream.on("error", reject);
++                stream.on("error", settleReject);
+                 if (lastStream == null) {
+                     lastStream = stream;
+                 }
+@@ -150,9 +191,10 @@ class DifferentialDownloader {
+                 }
+             }
+             const firstStream = streams[0];
++            cancellationToken.onCancel(onCancel);
+             let w;
+             if (this.options.isUseMultipleRangeRequest) {
+-                w = (0, multipleRangeDownloader_1.executeTasksUsingMultipleRangeRequests)(this, tasks, firstStream, oldFileFd, reject);
++                w = (0, multipleRangeDownloader_1.executeTasksUsingMultipleRangeRequests)(this, tasks, firstStream, oldFileFd, settleReject);
+                 w(0);
+                 return;
+             }
+@@ -163,6 +205,14 @@ class DifferentialDownloader {
+             requestOptions.redirect = "manual";
+             w = (index) => {
+                 var _a, _b;
++                if (settled) {
++                    return;
++                }
++                if (cancellationToken.cancelled) {
++                    fileOut.destroy(new builder_util_runtime_1.CancellationError());
++                    settleReject(new builder_util_runtime_1.CancellationError());
++                    return;
++                }
+                 if (index >= tasks.length) {
+                     if (this.fileMetadataBuffer != null) {
+                         firstStream.write(this.fileMetadataBuffer);
+@@ -176,7 +226,7 @@ class DifferentialDownloader {
+                     if (downloadInfoTransform) {
+                         downloadInfoTransform.beginFileCopy();
+                     }
+-                    (0, DataSplitter_1.copyData)(operation, firstStream, oldFileFd, reject, () => w(index));
++                    (0, DataSplitter_1.copyData)(operation, firstStream, oldFileFd, settleReject, () => w(index));
+                     return;
+                 }
+                 const range = `bytes=${operation.start}-${operation.end - 1}`;
+@@ -187,38 +237,68 @@ class DifferentialDownloader {
+                     downloadInfoTransform.beginRangeDownload();
+                 }
+                 const request = this.httpExecutor.createRequest(requestOptions, response => {
+-                    response.on("error", reject);
++                    const clearResponseRequest = () => {
++                        if (activeRequest === request) {
++                            activeRequest = null;
++                        }
++                    };
++                    response.once("error", clearResponseRequest);
++                    response.once("close", clearResponseRequest);
++                    response.on("error", settleReject);
+                     response.on("aborted", () => {
+-                        reject(new Error("response has been aborted by the server"));
++                        clearResponseRequest();
++                        settleReject(new Error("response has been aborted by the server"));
+                     });
+                     // Electron net handles redirects automatically, our NodeJS test server doesn't use redirects - so, we don't check 3xx codes.
+                     if (response.statusCode >= 400) {
+-                        reject((0, builder_util_runtime_1.createHttpError)(response));
++                        clearResponseRequest();
++                        settleReject((0, builder_util_runtime_1.createHttpError)(response));
+                     }
+                     response.pipe(firstStream, {
+                         end: false,
+                     });
+                     response.once("end", () => {
++                        clearResponseRequest();
++                        if (settled) {
++                            return;
++                        }
+                         // Pass on that we are downloading a segment
+                         if (downloadInfoTransform) {
+                             downloadInfoTransform.endRangeDownload();
+                         }
+                         if (++downloadOperationCount === 100) {
+                             downloadOperationCount = 0;
+-                            setTimeout(() => w(index), 1000);
++                            pendingTimer = setTimeout(() => {
++                                pendingTimer = null;
++                                w(index);
++                            }, 1000);
+                         }
+                         else {
+                             w(index);
+                         }
+                     });
+                 });
++                activeRequest = request;
++                const clearActiveRequest = () => {
++                    if (typeof request.removeListener === "function") {
++                        request.removeListener("error", clearActiveRequest);
++                        request.removeListener("close", clearActiveRequest);
++                    }
++                    if (activeRequest === request) {
++                        activeRequest = null;
++                    }
++                };
++                if (typeof request.once === "function") {
++                    request.once("error", clearActiveRequest);
++                    request.once("close", clearActiveRequest);
++                }
+                 request.on("redirect", (statusCode, method, redirectUrl) => {
+                     this.logger.info(`Redirect to ${removeQuery(redirectUrl)}`);
+                     actualUrl = redirectUrl;
+                     (0, builder_util_runtime_1.configureRequestUrl)(new url_1.URL(actualUrl), requestOptions);
+                     request.followRedirect();
+                 });
+-                this.httpExecutor.addErrorAndTimeoutHandlers(request, reject);
++                this.httpExecutor.addErrorAndTimeoutHandlers(request, settleReject);
+                 request.end();
+             };
+             w(0);
 diff --git a/out/differentialDownloader/multipleRangeDownloader.js b/out/differentialDownloader/multipleRangeDownloader.js
 index 56adc38fe831b39d8430ad8aabe8fd7a35c36b9f..79fd6e85b61a746029772b3a5acc3ce74822eeac 100644
 --- a/out/differentialDownloader/multipleRangeDownloader.js
 +++ b/out/differentialDownloader/multipleRangeDownloader.js
-@@ -74,6 +74,7 @@ function doExecuteTasks(differentialDownloader, options, out, resolve, reject) {
+@@ -7,6 +7,10 @@ const DataSplitter_1 = require("./DataSplitter");
+ const downloadPlanBuilder_1 = require("./downloadPlanBuilder");
+ function executeTasksUsingMultipleRangeRequests(differentialDownloader, tasks, out, oldFileFd, reject) {
+     const w = (taskOffset) => {
++        if (differentialDownloader.options.cancellationToken.cancelled) {
++            reject(new builder_util_runtime_1.CancellationError());
++            return;
++        }
+         if (taskOffset >= tasks.length) {
+             if (differentialDownloader.fileMetadataBuffer != null) {
+                 out.write(differentialDownloader.fileMetadataBuffer);
+@@ -25,6 +29,63 @@ function executeTasksUsingMultipleRangeRequests(differentialDownloader, tasks, o
+     return w;
+ }
+ function doExecuteTasks(differentialDownloader, options, out, resolve, reject) {
++    const cancellationToken = differentialDownloader.options.cancellationToken;
++    if (cancellationToken.cancelled) {
++        reject(new builder_util_runtime_1.CancellationError());
++        return;
++    }
++    const originalReject = reject;
++    let endTimer = null;
++    let cleanupCancel = null;
++    const clearEndTimer = () => {
++        if (endTimer != null) {
++            clearTimeout(endTimer);
++            endTimer = null;
++        }
++    };
++    const cleanupAll = () => {
++        clearEndTimer();
++        if (cleanupCancel != null) {
++            cleanupCancel();
++        }
++    };
++    reject = (error) => {
++        cleanupAll();
++        originalReject(error);
++    };
++    const finishResolve = () => {
++        cleanupAll();
++        resolve();
++    };
++    const wireRequestCancellation = (request) => {
++        let cleaned = false;
++        const onCancel = () => {
++            if (cleaned) {
++                return;
++            }
++            cleanup();
++            clearEndTimer();
++            request.abort();
++            originalReject(new builder_util_runtime_1.CancellationError());
++        };
++        const cleanup = () => {
++            if (cleaned) {
++                return;
++            }
++            cleaned = true;
++            if (typeof request.removeListener === "function") {
++                request.removeListener("error", cleanup);
++                request.removeListener("close", cleanup);
++            }
++            cancellationToken.removeListener("cancel", onCancel);
++        };
++        if (typeof request.once === "function") {
++            request.once("error", cleanup);
++            request.once("close", cleanup);
++        }
++        cancellationToken.onCancel(onCancel);
++        return cleanup;
++    };
+     let ranges = "bytes=";
+     let partCount = 0;
+     let grandTotalBytes = 0;
+@@ -43,8 +104,12 @@ function doExecuteTasks(differentialDownloader, options, out, resolve, reject) {
+     if (partCount <= 1) {
+         // the only remote range - copy
+         const w = (index) => {
++            if (cancellationToken.cancelled) {
++                reject(new builder_util_runtime_1.CancellationError());
++                return;
++            }
+             if (index >= options.end) {
+-                resolve();
++                finishResolve();
+                 return;
+             }
+             const task = options.tasks[index++];
+@@ -59,12 +124,17 @@ function doExecuteTasks(differentialDownloader, options, out, resolve, reject) {
+                     if (!checkIsRangesSupported(response, reject)) {
+                         return;
+                     }
++                    response.once("close", cleanupAll);
+                     response.pipe(out, {
+                         end: false,
+                     });
+-                    response.once("end", () => w(index));
++                    response.once("end", () => {
++                        cleanupAll();
++                        w(index);
++                    });
+                 });
+                 differentialDownloader.httpExecutor.addErrorAndTimeoutHandlers(request, reject);
++                cleanupCancel = wireRequestCancellation(request);
+                 request.end();
+             }
+         };
+@@ -74,6 +144,7 @@ function doExecuteTasks(differentialDownloader, options, out, resolve, reject) {
      const requestOptions = differentialDownloader.createRequestOptions();
      requestOptions.headers.Range = ranges.substring(0, ranges.length - 2);
      const request = differentialDownloader.httpExecutor.createRequest(requestOptions, response => {
@@ -188,3 +541,63 @@ index 56adc38fe831b39d8430ad8aabe8fd7a35c36b9f..79fd6e85b61a746029772b3a5acc3ce7
          if (!checkIsRangesSupported(response, reject)) {
              return;
          }
+@@ -83,15 +154,20 @@ function doExecuteTasks(differentialDownloader, options, out, resolve, reject) {
+             reject(new Error(`Content-Type "multipart/byteranges" is expected, but got "${contentType}"`));
+             return;
+         }
+-        const dicer = new DataSplitter_1.DataSplitter(out, options, partIndexToTaskIndex, m[1] || m[2], partIndexToLength, resolve, grandTotalBytes, differentialDownloader.options.onProgress);
++        const dicer = new DataSplitter_1.DataSplitter(out, options, partIndexToTaskIndex, m[1] || m[2], partIndexToLength, finishResolve, grandTotalBytes, differentialDownloader.options.onProgress);
+         dicer.on("error", reject);
+         response.pipe(dicer);
+         response.on("end", () => {
+-            setTimeout(() => {
++            if (dicer.isFinished) {
++                return;
++            }
++            endTimer = setTimeout(() => {
++                endTimer = null;
+                 request.abort();
+                 reject(new Error("Response ends without calling any handlers"));
+             }, 10000);
+         });
+     });
+     differentialDownloader.httpExecutor.addErrorAndTimeoutHandlers(request, reject);
++    cleanupCancel = wireRequestCancellation(request);
+     request.end();
+diff --git a/out/electronHttpExecutor.js b/out/electronHttpExecutor.js
+--- a/out/electronHttpExecutor.js
++++ b/out/electronHttpExecutor.js
+@@ -20,6 +20,7 @@ class ElectronHttpExecutor extends builder_util_runtime_1.HttpExecutor {
+             const requestOptions = {
+                 headers: options.headers || undefined,
+                 redirect: "manual",
++                __dshCancelToken: options.cancellationToken,
+             };
+             (0, builder_util_runtime_1.configureRequestUrl)(url, requestOptions);
+             (0, builder_util_runtime_1.configureRequestOptions)(requestOptions);
+@@ -51,10 +52,24 @@ class ElectronHttpExecutor extends builder_util_runtime_1.HttpExecutor {
+         if (this.cachedSession == null) {
+             this.cachedSession = getNetSession();
+         }
++        const { __dshCancelToken: cancelToken, ...netOptions } = options;
+         const request = require("electron").net.request({
+-            ...options,
++            ...netOptions,
+             session: this.cachedSession,
+         });
++        if (cancelToken != null) {
++            const onCancel = () => {
++                request.abort();
++            };
++            const cleanup = () => {
++                request.removeListener("close", cleanup);
++                request.removeListener("error", cleanup);
++                cancelToken.removeListener("cancel", onCancel);
++            };
++            request.once("close", cleanup);
++            request.once("error", cleanup);
++            cancelToken.onCancel(onCancel);
++        }
+         request.on("response", callback);
+         if (this.proxyLoginCallback != null) {
+             request.on("login", this.proxyLoginCallback);
