@@ -859,12 +859,12 @@
 
 ## session-query-fulltext-core — 全文搜索与索引预热进入核心层
 
-- **改了什么**：`packages/session-query/session-query`（服务定义与索引文档）、`packages/session-query/session-query-sqlite`（SQLite provider）、`packages/experimental/tool-session-query`（模型侧工具）、`packages/client/ui-search`（客户端搜索面板）整组进核心；`packages/bundle/web-app` 增加 `webserver/index-inject` → `session-query/warmup-requested` 的预热桥。
+- **改了什么**：`packages/session-query/session-query`（服务定义与索引文档）、`packages/session-query/session-query-sqlite`（SQLite provider）、`packages/experimental/tool-session-query`（模型侧工具）、`packages/client/ui-search`（客户端搜索面板）整组进核心；`packages/bundle/web-app` 增加 `webserver/index-inject` → `session-query/warmup-requested` 的预热桥；桌面端默认 `Mod+F` 与 `packages/client/ui-code-viewer` 按焦点分流（`.cm-editor` 内由代码预览器处理「在文件中查找」，其余区域由 `search.messages` 打开工作区全文消息搜索，且不以 `registerFixed` 阻断默认 `search.messages`）。
 - **为什么**：`product/server-console` 需要同一套全文搜索与预热。此前这套只挂在客户端产品线上，服务端要么复制一份索引实现，要么没有搜索。
 - **要达到的效果**：两条产品线读同一份索引 schema、同一条预热路径；预热能力不再只有测试会设 `warmupAfterReadyMs` 才启动，Web 服务端首次注入即触发。
 - **退役条件**：上游把全文搜索与预热收进核心（`session-query` 成为上游包，或上游在 `bundle/web-app` 自己派发预热事件）。
-- **状态**：在役（`feature/core-patches`）。核实依据：`dsh-v0.2.2-rc.1` 树里没有 `packages/session-query/`，`git grep -n warmup-requested` 零命中；本线 `session-query-sqlite/src/index.ts:346` 是唯一监听，`packages/bundle/web-app/src/index.ts` 的 `webApp.searchWarmup` 是唯一派发。
-- **路径**：`packages/session-query/**` `packages/client/ui-search/**` `packages/experimental/tool-session-query/**` `packages/team/agent-team/tests/test-session-query.ts` `packages/team/tool-agent-team/tests/tool-team.spec.ts` `docs/subsystems/session-query.*` `docs/upgrade-guide/v0.2.2-alpha.2/session-message-search/**`
+- **状态**：在役（`feature/core-patches`）。核实依据：`dsh-v0.2.2-rc.1` 树里没有 `packages/session-query/`，`git grep -n warmup-requested` 零命中；本线 `session-query-sqlite/src/index.ts:346` 是唯一监听，`packages/bundle/web-app/src/index.ts` 的 `webApp.searchWarmup` 是唯一派发；`dsh-v0.4.0-alpha.1` 一轮补充 `ui-code-viewer` 与 `ui-search` 的桌面端 `Mod+F` 焦点分流适配。
+- **路径**：`packages/session-query/**` `packages/client/ui-search/**` `packages/client/ui-code-viewer/src/client/index.ts` `packages/client/ui-code-viewer/tests/code-keyboard.client.spec.tsx` `packages/experimental/tool-session-query/**` `packages/team/agent-team/tests/test-session-query.ts` `packages/team/tool-agent-team/tests/tool-team.spec.ts` `docs/subsystems/session-query.*` `docs/upgrade-guide/v0.2.2-alpha.2/session-message-search/**`
 
 ## idle-compaction-core — 空闲压缩与上下文计量进入核心层
 
