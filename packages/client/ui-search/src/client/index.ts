@@ -212,8 +212,19 @@ export function apply(ctx: ClientContext): void {
     return Promise.allSettled([...inflight]).then(() => undefined)
   }, 'ui-search: pending reads')
 
+  const SEARCH_MESSAGES_ID = brandString<ShortcutCommandId>('search.messages')
+  const isDefaultModF = (): boolean => {
+    const entry = ctx.shortcuts.catalog.getSnapshot().find(row => row.id === SEARCH_MESSAGES_ID)
+    if (entry === undefined) return false
+    return !entry.modified && entry.issue === null && entry.binding !== null
+      && entry.binding.secondCode === undefined
+      && entry.binding.modifiers.length === 1
+      && (entry.binding.modifiers[0] === 'meta' || entry.binding.modifiers[0] === 'control')
+      && entry.binding.code === 'KeyF'
+  }
+
   ctx.effect(() => ctx.shortcuts.register({
-    id: brandString<ShortcutCommandId>('search.messages'),
+    id: SEARCH_MESSAGES_ID,
     label: () => t('panel.aria'),
     aliases: ['search messages', 'full text search'],
     defaults: {
@@ -225,7 +236,12 @@ export function apply(ctx: ClientContext): void {
     },
     regions: ['page', 'editable'],
     modals: [],
-    resolve: () => ({ status: 'handled', run: open }),
+    resolve: (context) => {
+      if (context.source !== 'menu' && context.target?.closest('.cm-editor') != null && isDefaultModF()) {
+        return { status: 'pass' }
+      }
+      return { status: 'handled', run: open }
+    },
   }), 'ui-search: shortcut')
 
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({

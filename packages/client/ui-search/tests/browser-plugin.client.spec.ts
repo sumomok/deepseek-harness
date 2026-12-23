@@ -21,7 +21,18 @@ const opened: string[] = []
 /** Message positions each open asked the Session's transcript to land on. */
 const revealed: (number | undefined)[] = []
 /** Shortcut definitions the stubbed registry admitted. */
-const registered: { id: string; defaults: Record<string, { code: string; modifiers: string[] }>; resolve: () => unknown }[] = []
+const registered: {
+  id: string
+  defaults: Record<string, { code: string; modifiers: string[] }>
+  resolve: (context: { source?: 'keyboard' | 'menu' | 'iframe' | 'webview'; region: 'page' | 'editable' | 'terminal'; modal: string | null; target: Element | null }) => unknown
+}[] = []
+/** Effective shortcut catalog snapshot exposed by the stubbed shortcuts service. */
+let shortcutCatalog: {
+  id: string
+  modified: boolean
+  issue: string | null
+  binding: { code: string; secondCode?: string; modifiers: readonly string[] } | null
+}[] = []
 
 /** Session ids the stubbed Workspace projection reports as archived. */
 let archived: string[] = []
@@ -39,6 +50,12 @@ async function bench(): Promise<{ ctx: Context; fiber: ReturnType<Context['plugi
   opened.length = 0
   revealed.length = 0
   registered.length = 0
+  shortcutCatalog = [{
+    id: 'search.messages',
+    modified: false,
+    issue: null,
+    binding: { code: 'KeyF', modifiers: ['control'] },
+  }]
   answer = 'page'
   release = undefined
   archived = []
@@ -68,7 +85,11 @@ async function bench(): Promise<{ ctx: Context; fiber: ReturnType<Context['plugi
     },
   } as never)
   ctx.provide('shortcuts', {
-    register: (definition: { id: string; defaults: Record<string, { code: string; modifiers: string[] }>; resolve: () => unknown }) => {
+    catalog: {
+      getSnapshot: () => shortcutCatalog,
+      subscribe: () => () => {},
+    },
+    register: (definition: (typeof registered)[number]) => {
       registered.push(definition)
       return () => {}
     },
@@ -133,10 +154,27 @@ describe('ui-search browser half', () => {
     expect(definition.defaults['web:macos']).toEqual({ code: 'KeyF', modifiers: ['primary', 'alt'] })
     const injected = face(ctx)
     expect(injected.hooks.search.getSnapshot().open).toBe(false)
-    const verdict = definition.resolve() as { status: string; run: () => void }
+    const verdict = definition.resolve({ region: 'page', modal: null, target: null }) as { status: string; run: () => void }
     expect(verdict.status).toBe('handled')
     verdict.run()
     expect(injected.hooks.search.getSnapshot().open).toBe(true)
+  })
+
+  it('passes default Mod+F inside a code viewer editor while still handling remapped or menu invocations', async () => {
+    const { ctx } = await bench()
+    const definition = registered.find(candidate => candidate.id === 'search.messages')
+    if (definition === undefined) throw new Error('ui-search registered no search shortcut')
+    const editorTarget = { closest: (selector: string) => (selector === '.cm-editor' ? {} : null) } as never
+    expect(definition.resolve({ region: 'editable', modal: null, target: editorTarget })).toEqual({ status: 'pass' })
+    expect(definition.resolve({ source: 'menu', region: 'editable', modal: null, target: editorTarget })).toMatchObject({ status: 'handled' })
+    shortcutCatalog = [{
+      id: 'search.messages',
+      modified: true,
+      issue: null,
+      binding: { code: 'KeyF', modifiers: ['control', 'shift'] },
+    }]
+    expect(definition.resolve({ region: 'editable', modal: null, target: editorTarget })).toMatchObject({ status: 'handled' })
+    expect(face(ctx).hooks.search.getSnapshot().open).toBe(false)
   })
 
   it('registers the dictionaries under its own namespace and withdraws them with the fiber', async () => {
