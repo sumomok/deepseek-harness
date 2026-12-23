@@ -175,7 +175,7 @@ export function TextPreview({
   // remount restores the reader's place instead.
   useEffect(() => {
     const body = scrollport
-    if (current === undefined || body === null || current.revision === navigation.revision) return
+    if (current === undefined || body === null || body !== scrollportRef.current || current.revision === navigation.revision) return
     if (line === undefined || mode !== 'text-pages' || selected?.sourceLines !== true) {
       actions.navigated(tab.id, navigation.revision)
       return

@@ -699,7 +699,10 @@ describe('TextPreview — navigation and view', () => {
         const documentOwner = owner as unknown as OwnerOf<'sidebar.right.tab.document'>
         if (opts.entryKey === 'code') {
           return (
-            <div data-custom-scrollport ref={(el) => { documentOwner.scrollportRef(el) }}>
+            <div
+              data-custom-scrollport
+              ref={documentOwner.scrollportRef}
+            >
               <div data-textpreview-line="1">const a = 1</div>
               <div data-textpreview-line="2">const b = 2</div>
               <div data-textpreview-line="3">const c = 3</div>
