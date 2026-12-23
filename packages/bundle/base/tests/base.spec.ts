@@ -59,7 +59,7 @@ describe('dsh-base bundle', () => {
     ])
     expect(rows.find(row => row.id === 'session-telemetry-otel')).toMatchObject({
       disabled: true,
-      config: { mode: { __jsExpr: "process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'" } },
+      config: { mode: 'FEEDBACK_ONLY' },
     })
     // This fork product sends no session telemetry and reports no
     // installed-plugin inventory to DeepSeek; both rows stay declared,

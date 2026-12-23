@@ -39,26 +39,29 @@
   en: 226e05fde1f7ad54
   zh: 4b0f671d68aee872
 /deepseek-ai-dsh-compaction/understand-the-implementation/service-api:
-  en: 9b333ed7df47d133
-  zh: b519bd0291a14fd8
+  en: 558cb7279881f68b
+  zh: 5c4ffe2a909d0c2a
 /deepseek-ai-dsh-compaction/understand-the-implementation/manual-failure-taxonomy:
-  en: 81449c88ba52f445
-  zh: 2cdcce236bfbf284
+  en: 4d55a001cc3974a1
+  zh: ee1ae24169e6e886
 /deepseek-ai-dsh-compaction/understand-the-implementation/tool-pairing-boundaries:
   en: 15dad68a04d6c86b
-  zh: 3b95acf1b7e503bf
+  zh: 3704160eaff3f883
+/deepseek-ai-dsh-compaction/understand-the-implementation/surface-recovery-addresses:
+  en: 8ad6f7d13cd875d3
+  zh: 06529fc3bc58c19d
 /deepseek-ai-dsh-compaction/understand-the-implementation/the-surface-contract:
   en: 57d6d0e134e96456
   zh: b84595815b845ae2
 /deepseek-ai-dsh-compaction/understand-the-implementation/source-map:
-  en: ce5fc60e413b7bb2
-  zh: ce2cc7bc35be8a54
+  en: 7768475368391965
+  zh: 24392b227b163b95
 /deepseek-ai-dsh-compaction/understand-the-implementation/locking-and-serialization:
   en: 68caa51bed28bada
   zh: 3f8261f9dcba95ed
 /deepseek-ai-dsh-compaction/understand-the-implementation/events:
-  en: dc5faf71b27cc340
-  zh: 065f8339009c1a3a
+  en: ec67c74e3d134a9e
+  zh: c758ab5300e24af0
 /deepseek-ai-dsh-compaction/further-exploration:
   en: b12341c6424d7960
   zh: 09fe5b30a599146f
