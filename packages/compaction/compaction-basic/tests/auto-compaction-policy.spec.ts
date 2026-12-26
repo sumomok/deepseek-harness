@@ -70,7 +70,7 @@ class TestEngine extends BasicCompactionEngine {
   // is the window fraction alone. The summary cap defaults to the headroom, so
   // it is named explicitly.
   constructor(ctx: Context, config: BasicCompactionConfig) {
-    super(ctx, { headroomTokens: 0, maxTokens: 8192, ...config })
+    super(ctx, { headroomTokens: 0, maxTokens: 8192, minSummaryTokens: 1, ...config })
   }
 
   override async summarize(input: SummarizationInput): Promise<{

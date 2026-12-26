@@ -1065,21 +1065,24 @@ export class BasicCompactionEngine extends CompactionEngine {
     reservedCompletionTokens: number,
     targetKey: string,
   ): ResolvedCompactSpec {
-    const spec = resolveCompactSpec(policy, contextWindow, reservedCompletionTokens)
     const live = this.ctx.get('compactionPolicy')
-    if (live === undefined) return spec
+    if (live === undefined) return resolveCompactSpec(policy, contextWindow, reservedCompletionTokens)
     const ratio = live.thresholdRatio()
-    // Retention and the headroom term are untouched by the override, so the
-    // configured spec's tail is exactly the tail the overridden trigger would
-    // have to clear, and the configured spec already proved the headroom term
-    // positive.
     const trigger = Math.floor(Math.min(
       contextWindow * ratio,
-      contextWindow - reservedCompletionTokens - policy.headroomTokens,
+      contextWindow - policy.headroomTokens,
     ))
-    if (ratio > 0 && ratio <= 1 && spec.retainTokens < trigger) {
-      return resolveCompactSpec({ ...policy, thresholdRatio: ratio }, contextWindow, reservedCompletionTokens)
+    const retain = policy.retainTail
+      ? (policy.retainTokens ?? Math.floor(Math.max(0, contextWindow - reservedCompletionTokens) * policy.retainRatio))
+      : 0
+    if (ratio > 0 && ratio <= 1 && retain < trigger) {
+      try {
+        return resolveCompactSpec({ ...policy, thresholdRatio: ratio }, contextWindow, reservedCompletionTokens)
+      } catch (error) {
+        if (!(error instanceof TargetPressureConfigError)) throw error
+      }
     }
+    const spec = resolveCompactSpec(policy, contextWindow, reservedCompletionTokens)
     if (!this.warnedPolicyThresholdTargets.has(targetKey)) {
       this.warnedPolicyThresholdTargets.add(targetKey)
       this.ctx.logger.warn(

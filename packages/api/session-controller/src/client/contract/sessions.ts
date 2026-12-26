@@ -10,9 +10,9 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { AgentContext } from '../scope.ts'
-import type { SessionSearchResultItem } from '../sessions/manager.ts'
 import type {
-  SessionMessageSearchRequest, SessionMessageSearchValue, SessionSearchIndexProgress,
+  SessionMessageSearchRequest, SessionMessageSearchValue, SessionSearchFrame, SessionSearchIndexProgress,
+  SessionSearchStreamRequest,
 } from '../../types.ts'
 import type { SessionBinding, SessionListState } from '../sessions/service.ts'
 import type { SessionFace } from './session.ts'
@@ -94,8 +94,8 @@ export interface ISessions {
    */
   retainInfo(id: SessionId): ObservableSnapshot<SessionRetainInfo>
   /**
-   * The `session.search` result bound the wire schema fixes, exposed to
-   * presentation as injected data. Not per-connection state: every transport
+   * The number of hits the first `session.searchStream` page requests, exposed
+   * to presentation as injected data. Not per-connection state: every transport
    * (fixture included) reports the same number.
    */
   readonly searchResultLimit: number
@@ -144,16 +144,13 @@ export interface ISessions {
    */
   refresh(): Promise<void>
   /**
-   * Search the Host's visible message-content index. Results stay
-   * request-local; the list snapshot remains the metadata authority.
-   * @param query - non-blank literal phrase.
-   * @param signal - cancellation for a superseded search.
-   * @returns bounded results, or a business/transport error.
+   * Stream ranked content search hits from the Host's index. Results stay request-local; the list
+   * snapshot remains the metadata authority.
+   * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
+   * @param signal - cancellation for a superseded search; it closes the Remote stream.
+   * @returns `matches` batches followed by one `done` frame; a transport or Host failure rejects iteration.
    */
-  search(
-    query: string,
-    signal: AbortSignal,
-  ): Promise<RemoteResult<{ items: SessionSearchResultItem[]; hasMore: boolean }>>
+  searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame>
   /**
    * Read one page of the Host's visible message-content index. Each hit names
    * the Session and the event it came from, so a caller can open the message

@@ -92,7 +92,7 @@ The composer chip and the sent-message file node resolve paths against the Sessi
 
 These pages cover the suggestion machinery, the reference seams, and the input pipeline.
 
-- [ui-input-trigger](../ui-input-trigger/README.md) — the inline suggestion machinery the source registers into.
+- [input-trigger](../input-trigger/README.md) — the inline suggestion machinery the source registers into.
 - [file-reference](../../context/file-reference/README.md) — the `@file` seam and its provider contract.
 - [session-reference](../../context/session-reference/README.md) — the `@session` seam and prepared snapshot semantics.
 - [Web input machine and slash pipeline](../../../.agents/notes/archived/architecture/2026-07-25-web-input-machine-and-slash-pipeline.md) — how references and commands share the input machine.
@@ -123,7 +123,7 @@ These limits define when the reference source cannot help; they are current pack
 - **Session search remains metadata-only** — discovery filters session id, cwd, and the latest log-backed title through `ctx.sessionReferenceResolver`; message bodies and full transcripts are not searched.
 - **Relative file references bind when clicked** — a relative path resolves against the Session's current working directory at the click, so after the agent changes directory again, an earlier relative reference in a sent message resolves against the new directory.
 - **Workspace rows are the registered projection** — a directory that is not a registered Workspace stays reachable only through `@` path completion, never as a Workspace row.
-- **Remote execution-host file access and preview** — settled `@` picks resolve against the Session's selected execution host (`session.executionWorkingDirectory()`), while `pathPresence` (`workspaceFiles/stat`), sidebar preview opening, and the **Add to chat** file context menu currently follow the Session's local working directory and the `workspaceFiles` backend.
+- **Remote execution-host file access and preview** — settled `@` picks resolve against the Session's selected execution host (`session.executionWorkingDirectory()`), and `pathPresence` passes the open binding’s host to `workspaceFiles/stat`. Sidebar preview opening and the **Add to chat** file context menu follow the Session's local working directory and the `workspaceFiles` backend.
 
 <a id="dev-note"></a>
 ### Dev Note

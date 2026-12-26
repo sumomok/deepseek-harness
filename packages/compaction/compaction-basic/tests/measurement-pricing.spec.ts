@@ -95,7 +95,14 @@ async function mount(adapter: PricingAdapter): Promise<{ ctx: Context; session: 
   await ctx.plugin(TokenMeter)
   ctx.llm.registerAdapter([MODEL], adapter)
   const session = await imageConversation(ctx)
-  const compact = new Engine(ctx, { headroomTokens: 0, maxTokens: 8192, auto: false, thresholdRatio: 0.8, retainTokens: 350 })
+  const compact = new Engine(ctx, {
+    headroomTokens: 0,
+    maxTokens: 8192,
+    minSummaryTokens: 1,
+    auto: false,
+    thresholdRatio: 0.8,
+    retainTokens: 350,
+  })
   return { ctx, session, compact }
 }
 
