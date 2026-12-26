@@ -16,7 +16,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
-import type {} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type {} from '@deepseek-ai/dsh-client-input-trigger/client'
 // The `file` entry of `SidebarRightResourceParamsMap`, which types `{ params: { line } }` below.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
 import { fileAddressFor, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
@@ -36,7 +36,7 @@ import { resolveChatRevealTarget } from './contract/reveal.ts'
 import type { ChatSnapshot } from './contract/snapshot.ts'
 import { EMPTY_CHAT_SNAPSHOT } from './contract/snapshot.ts'
 import { ApprovalCommand } from './chat/ApprovalCommand.tsx'
-import { sessionFilePath } from './file-path.ts'
+import { sessionExecutionHost, sessionFilePath } from './file-path.ts'
 import { ChatView } from './chat/ChatView.tsx'
 import { ChatFlow } from './chat/ChatFlow.tsx'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
@@ -461,7 +461,8 @@ export function apply(ctx: Context): void {
           // keeps the tab stable after directory changes. Pass line numbers separately so navigation
           // reuses the tab.
           openFile: async (path, options) => {
-            const directory = session.workingDirectory()
+            const host = sessionExecutionHost(ctx, sessionId)
+            const directory = host?.cwd ?? session.workingDirectory()
             const target = resolveWorkspacePath(directory, path)
             const ref: ReferentRef = {
               // '.' names the current directory itself; every other path
@@ -475,8 +476,9 @@ export function apply(ctx: Context): void {
               enteredAs: 'structured',
             }
             await ctx.referent.open(ref, async () => {
-              const liveDirectory = session.workingDirectory()
-              const url = fileAddressFor(sessionId, liveDirectory, path)
+              const liveHost = sessionExecutionHost(ctx, sessionId)
+              const liveDirectory = liveHost?.cwd ?? session.workingDirectory()
+              const url = fileAddressFor(sessionId, liveDirectory, path, liveHost?.id)
               if (options?.line === undefined) ctx.sidebarRight.openResource(url)
               else ctx.sidebarRight.openResource(url, { params: { line: options.line } })
               await Promise.resolve()

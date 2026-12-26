@@ -142,9 +142,7 @@ Source: [`packages/core/session/src/types.ts`](../../packages/core/session/src/t
 
 ```ts type-equiv
 /**
- * Validated storage metadata, kept outside the conversation event log. It is
- * fixed for the life of every handle; only SessionPersistence.relocate
- * replaces the cwd of a stored session.
+ * Immutable validated storage metadata, kept outside the conversation event log.
  */
 interface SessionHeader {
   /**
@@ -157,10 +155,9 @@ interface SessionHeader {
   /** Non-negative safe-integer Unix epoch milliseconds when the session was created. */
   readonly createdAt: number
   /**
-   * Canonical absolute directory of the session's original project: where it was created, or the
-   * target of its latest relocate (if any). Producers resolve the requested directory through the
-   * execution-world filesystem before recording it, so the later canonical directory records of the
-   * working-directory service compare with it lexically.
+   * Canonical absolute working directory the session was created in (if any). Producers resolve the
+   * requested directory through the execution-world filesystem before recording it, so the later
+   * canonical directory records of the working-directory service compare with it lexically.
    */
   readonly cwd?: string
   /**
@@ -202,7 +199,7 @@ interface SessionHeader {
 
 ## Format refusal — logs a build cannot faithfully read
 
-A backend refuses a log it cannot faithfully interpret with `SessionFormatUnsupportedError`, distinct from `SessionPersistenceCorruptionError` because nothing is damaged. `stat` and `list` classify the highest canonical generation and translate a supported historical header without reading or mutating its body. Historical `open` calls share one per-session migration preparation before returning current logical values and leave every source path, byte, and inode unchanged. A JSONL `relocate` refuses a session whose highest generation is historical before reading it; once a write open has published the current successor, a move renames the retained generations into the target directory with their bytes and inodes unchanged. The JSONL provider returns a read handle from that in-memory result without publishing; a write open holds its single-writer claim and file lease while it reuses the preparation, exclusively publishes the final current generation, and only then returns the writable handle. A future highest generation refuses even when an older readable generation remains. Current-format restoration retains installed extensions and unknown events carrying `ignorable: true`; historical v0/v1/v2 migration refuses an unknown type even when marked ignorable. The message appends the selected raw log path when the backend keeps one artifact per session. An out-of-tree backend must enforce equivalent current-only handle values and direction-aware refusals at its physical-format entry. The [released-format migration decision](../../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md) owns the chain and immutable-publication rules.
+A backend refuses a log it cannot faithfully interpret with `SessionFormatUnsupportedError`, distinct from `SessionPersistenceCorruptionError` because nothing is damaged. `stat` and `list` classify the highest canonical generation and translate a supported historical header without reading or mutating its body. Historical `open` calls share one per-session migration preparation before returning current logical values and leave every source path, byte, and inode unchanged. The JSONL provider returns a read handle from that in-memory result without publishing; a write open holds its single-writer claim and file lease while it reuses the preparation, exclusively publishes the final current generation, and only then returns the writable handle. A future highest generation refuses even when an older readable generation remains. Current-format restoration retains installed extensions and unknown events carrying `ignorable: true`; historical v0/v1/v2 migration refuses an unknown type even when marked ignorable. The message appends the selected raw log path when the backend keeps one artifact per session. An out-of-tree backend must enforce equivalent current-only handle values and direction-aware refusals at its physical-format entry. The [released-format migration decision](../../.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md) owns the chain and immutable-publication rules.
 
 ## Session headers and metadata
 
@@ -284,12 +281,14 @@ declare class SessionPreparation implements Disposable {
 
 ## Lightweight source revisions
 
-Consumers of derived read models compare a cheap opaque revision before loading a full event log. The revision is a per-backend-instance change token from `stat`/`list`: equal revisions may be treated as an unchanged log; unequal revisions promise nothing, and write-ownership churn never changes one. session-query keys its cold-read cache on it; the token plays no part in open, read, or resume.
+Consumers of derived read models compare a cheap opaque revision before loading a full event log. The revision is a change token from `stat`/`list` that compares across instances and restarts of the store a `persistenceId` names, and only within one backend instance without one: equal revisions may be treated as an unchanged log; unequal revisions promise nothing, and write-ownership churn never changes one. Replacing the store's files, such as restoring a backup, can repeat an earlier revision for a different log. session-query keys its cold-read cache on it; the token plays no part in open, read, or resume.
 
 ```ts type-equiv
 /**
  * Backend-owned token that identifies both one storage source and one revision
- * of a persisted session log.
+ * of a persisted session log. Revisions compare across service instances of the
+ * store one {@link SessionPersistenceId} names, and only within one service
+ * instance for a backend without that identity.
  */
 type SessionPersistenceRevision = Branded<'SessionPersistenceRevision'>
 ```
@@ -381,6 +380,13 @@ Relocation: a backend may implement the optional `relocate`, which moves a store
 
 ```ts cordis-catalog
 /**
+ * Immediately emit any coalesced `session-persistence/flush` notifications
+ * with per-listener containment and clear the pending window timer. A derived
+ * index calls it before it trusts its view of the store.
+ */
+drainFlushed(): void
+
+/**
  * Create a new stored session and take its write ownership.
  * With `parentSource`, store the complete fork history before resolving:
  * the parent's first `endSeq` stored events, shared or copied, then the
@@ -433,12 +439,15 @@ abstract flush(): Promise<void>
  * Observe one stored session without reading its event log or taking
  * ownership.
  *
- * The snapshot's `revision` is an opaque change token comparable only
- * against revisions from the same service instance and session id: equal
- * revisions may be treated as an unchanged log; unequal revisions promise
- * nothing. Write-ownership churn does not change a revision. It exists for
- * derived read-model caches keyed off `stat`/`list`; it plays no part in
- * open, read, or resume.
+ * The snapshot's `revision` is an opaque change token for one session id:
+ * equal revisions may be treated as an unchanged log; unequal revisions
+ * promise nothing. Revisions compare across service instances and process
+ * restarts of the store that {@link SessionPersistence.persistenceId} names;
+ * a backend without a `persistenceId` compares them only within one service
+ * instance. Replacing the store's files, such as restoring a backup, can
+ * repeat an earlier revision for a different log. Write-ownership churn does
+ * not change a revision. It exists for derived read-model caches keyed off
+ * `stat`/`list`; it plays no part in open, read, or resume.
  * @param id - the stored session to observe.
  * @param options - optional cancellation.
  * @returns the snapshot, or `undefined` when the session does not exist.
@@ -534,6 +543,30 @@ Source: [`packages/session/session-persistence/src/index.ts`](../../packages/ses
 <a id="session-persistence-events"></a>
 
 ### `session-persistence/*` events
+
+<a id="session-persistenceflush--emit"></a>
+
+#### `session-persistence/flush` — emit
+
+Coalesced notification that one or more Sessions' durable representations changed in the mounted persistence backend (materialization, batch append, format or store migration, cold-archive restoration, or deletion). Emissions are batched over a coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()` or service teardown. Derived indexes reconcile the reported Sessions by point `stat` without full-store listings.
+
+```ts cordis-catalog
+/**
+ * Coalesced notification that one or more Sessions' durable representations changed
+ * in the mounted persistence backend (materialization, batch append, format or store
+ * migration, cold-archive restoration, or deletion). Emissions are batched over a
+ * coalescing window (at most 5 Hz) and drained immediately on `drainFlushed()`
+ * or service teardown. Derived indexes reconcile the reported Sessions by
+ * point `stat` without full-store listings.
+ * @param sessionIds - deduplicated stored Session identities flushed in the window.
+ * @mode emit
+ */
+'session-persistence/flush'(sessionIds: readonly SessionId[]): void
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/session/session-persistence/src/index.ts`](../../packages/session/session-persistence/src/index.ts)
 
 <a id="session-persistencerelocated--parallel"></a>
 

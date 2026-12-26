@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 import { ManualCompactionError } from '@deepseek-ai/dsh-compaction'
@@ -112,7 +112,7 @@ async function bench(script: Reply[]): Promise<Bench> {
   const engineFiber = ctx.plugin(SummaryStubEngine, { auto: false })
   await engineFiber
   const engine = ctx.compaction as SummaryStubEngine
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('busy-compact'), { provider: MODEL, model: MODEL })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('busy-compact'), { provider: MODEL, model: MODEL })
   const log: string[] = []
   ctx.on('session/event', (_session, event) => {
     switch (event.type) {

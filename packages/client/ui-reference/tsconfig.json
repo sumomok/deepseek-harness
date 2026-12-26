@@ -36,6 +36,9 @@
       "path": "../../util/workspace-path"
     },
     {
+      "path": "../../session/working-directory"
+    },
+    {
       "path": "../connection/tsconfig.client.json"
     },
     {
@@ -45,7 +48,7 @@
       "path": "../store"
     },
     {
-      "path": "../ui-input-trigger"
+      "path": "../input-trigger"
     },
     {
       "path": "../ui-primitives"

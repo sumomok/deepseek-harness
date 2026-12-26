@@ -86,7 +86,7 @@ export async function modelSelectionFixture() {
     ctx.llm.registerAdapter(['later'], laterAdapter)
     const parent = options.resume
       ? (await ctx.agents.resume({ resumeSessionId: SessionId('parent'), agentOptions: leadSelection })).agent
-      : await ctx.agentLoop.create(SessionId('parent'), leadSelection)
+      : (await ctx.agents.create({ sessionId: SessionId('parent'), agentOptions: leadSelection })).agent
     return { ctx, parent, leadAdapter, childAdapter, laterAdapter }
   }
   return { boot }

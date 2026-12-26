@@ -34,6 +34,7 @@ function renderSettled(
   pathImages: MarkdownPathImages | undefined,
   referents: MarkdownProseReferents | undefined,
   omitHtml: boolean,
+  textInteractionSource: boolean,
 ): ReactNode[] {
   const root = parseGfmWithMath(text)
   const targets = createReferenceTargets()
@@ -45,6 +46,7 @@ function renderSettled(
     pathImages,
     referents,
     omitHtml,
+    textInteractionSource,
     targets,
     footnoteOrder: [],
     footnoteCounts: new Map(),
@@ -236,7 +238,7 @@ export const MarkdownText = memo(function MarkdownText({
   const children = useMemo(() => {
     if (!streaming) {
       streamRef.current = null
-      return renderSettled(text, labels, fileMentions, pathImages, referents, omitHtml)
+      return renderSettled(text, labels, fileMentions, pathImages, referents, omitHtml, textInteractionSource)
     }
     if (streamRef.current === null || streamLabelsRef.current !== labels || streamRef.current.omitHtml !== omitHtml) {
       streamRef.current = new StreamingRenderer(labels, omitHtml)
@@ -246,7 +248,7 @@ export const MarkdownText = memo(function MarkdownText({
     // referentsRevision itself is never read in this body; it rides the
     // dependency array purely to invalidate the memo on a verification
     // tick, the same technique `text`/`streaming` already use for their own changes.
-  }, [text, streaming, labels, fileMentions, pathImages, referents, referentsRevision, omitHtml])
+  }, [text, streaming, labels, fileMentions, pathImages, referents, referentsRevision, omitHtml, textInteractionSource])
   return <div className={clsx(css.markdown, variant === 'compact' && css.compact)}
     data-text-interaction-source={textInteractionSource ? '' : undefined}
     data-markdown-variant={variant === 'compact' ? variant : undefined}

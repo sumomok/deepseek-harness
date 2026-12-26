@@ -26,13 +26,14 @@ import { fileReferenceRule, folderReferenceRule, mentionPath } from './user-text
 export type {} from './user-text-rules.ts'
 import type {
   ClientSessionContext, InputTriggerCandidate, InputTriggerCrumb, InputTriggerServiceContract, InputTriggerSource,
-} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+} from '@deepseek-ai/dsh-client-input-trigger/client'
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
 import type { SessionReferenceMentionCandidate } from '@deepseek-ai/dsh-session-reference/types'
 import {
   abbreviateHomePath, fileAddressFor, listedWorkingDirectory, resolveWorkspacePath, workspaceTitleOf,
 } from '@deepseek-ai/dsh-util-workspace-path'
+import type { WorkingDirectoryHost } from '@deepseek-ai/dsh-working-directory/types'
 import { en, ja, es, fr, de, ru, pt, NS, zh } from './locales.ts'
 import { registerReferenceMenu } from './context-menu.ts'
 import { registerSessionDrop } from './session-drop.ts'
@@ -62,7 +63,14 @@ export function apply(ctx: ClientContext): void {
   const sessions = ctx.get('sessions') as ISessions
   const workspaces = ctx.get('workspaces') as IWorkspaces
   const localDirectory = (id: MentionSessionId) => listedWorkingDirectory(sessions.list.getSnapshot(), id)
-  const presence = createPathPresence((sessionId, path, signal) => ctx.remote.workspaceFiles.stat(sessionId, path, signal))
+  const presence = createPathPresence((sessionId, path, signal) => {
+    const binding = sessions.binding(sessionId)
+    const execHost = (binding?.session.projections.faceOf('workingDirectoryHost').getSnapshot() as WorkingDirectoryHost | null | undefined) ?? undefined
+    const cwd = binding?.session.executionWorkingDirectory() ?? localDirectory(sessionId)
+    const resolvedPath = resolveWorkspacePath(cwd, path)
+    const location = execHost === undefined ? { path: resolvedPath } : { hostId: execHost.id, path: resolvedPath }
+    return ctx.remote.workspaceFiles.stat(sessionId, location, signal)
+  })
   ctx.effect(() => () => { presence.dispose() }, 'ui-reference: mention path stats')
   const presenceFor = (sessionId: MentionSessionId): PathPresenceInjected => ({
     keyedHooks: { pathPresence: path => presence.source(sessionId, path) },

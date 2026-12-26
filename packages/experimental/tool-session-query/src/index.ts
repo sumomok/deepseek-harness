@@ -16,6 +16,7 @@ import { presentation } from './presentation.ts'
 export const name = 'tool-session-query'
 
 /** Capability services required by the model-facing consumer. */
+// `ctx.sessionSearch` is optional: without a search index the two search tools report search unavailable.
 export const inject = ['tools', 'systemPrompt', 'sessionQuery', 'agents']
 
 /** Default maximum number of authorized search hits returned by one call. */
@@ -74,10 +75,11 @@ export function apply(ctx: Context, config: Config): void {
   ctx.tools.register(defineTool({
     name: 'session_search',
     host: 'independent',
-    description: 'Search prior sessions other than this one in the caller workspace and return the strongest matching event from each session.',
+    description: 'Search prior sessions other than this one in the caller workspace and return one representative match per session.',
     parameters: toolInput.sessionSearchParameters,
     output: TEXT_OUTPUT,
     timeoutMs: resolved.searchTimeoutMs,
+    isConcurrencySafe: () => true,
     execute: (args, exec) => operations.executeSessionSearch(ctx, args, exec, resolved.maxSearchResults),
     presentCall: presentation.presentSessionSearchCall,
   }))
@@ -85,10 +87,11 @@ export function apply(ctx: Context, config: Config): void {
   ctx.tools.register(defineTool({
     name: 'session_event_search',
     host: 'independent',
-    description: 'Search prior events in one authorized session, by default this one; a call for the current session excludes the step performing it.',
+    description: 'Search titles, prompts, responses, thinking, and tool activity in one authorized session, by default this one; a call for the current session excludes the step performing it.',
     parameters: toolInput.eventSearchParameters,
     output: TEXT_OUTPUT,
     timeoutMs: resolved.searchTimeoutMs,
+    isConcurrencySafe: () => true,
     execute: (args, exec) => operations.executeEventSearch(ctx, args, exec, resolved.maxSearchResults),
     presentCall: presentation.presentEventSearchCall,
   }))
