@@ -142,7 +142,9 @@ Source: [`packages/core/session/src/types.ts`](../../packages/core/session/src/t
 
 ```ts type-equiv
 /**
- * Immutable validated storage metadata, kept outside the conversation event log.
+ * Validated storage metadata, kept outside the conversation event log. It is
+ * fixed for the life of every handle; only SessionPersistence.relocate
+ * replaces the cwd of a stored session.
  */
 interface SessionHeader {
   /**
@@ -155,9 +157,10 @@ interface SessionHeader {
   /** Non-negative safe-integer Unix epoch milliseconds when the session was created. */
   readonly createdAt: number
   /**
-   * Canonical absolute working directory the session was created in (if any). Producers resolve the
-   * requested directory through the execution-world filesystem before recording it, so the later
-   * canonical directory records of the working-directory service compare with it lexically.
+   * Canonical absolute directory of the session's original project: where it was created, or the
+   * target of its latest relocate (if any). Producers resolve the requested directory through the
+   * execution-world filesystem before recording it, so the later canonical directory records of the
+   * working-directory service compare with it lexically.
    */
   readonly cwd?: string
   /**
