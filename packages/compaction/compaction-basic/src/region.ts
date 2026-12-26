@@ -904,8 +904,8 @@ async function summarizeCompaction(
     agent: {
       session: agent.session,
       options: {
-        ...agent.options.provider === undefined ? {} : { provider: agent.options.provider },
-        ...agent.options.model === undefined ? {} : { model: agent.options.model },
+        ...agent.options?.provider === undefined ? {} : { provider: agent.options.provider },
+        ...agent.options?.model === undefined ? {} : { model: agent.options.model },
       },
     },
     summary: checkpointMessage.content,

@@ -1083,7 +1083,7 @@ describe('SidebarRightController — page uniqueness for a floating replacement'
 describe('background Session operations', () => {
   it('waits for a held Session store before tab operations and releases the hold on abandonment', async () => {
     const h = harness()
-    const release = h.release
+    const release = h.releaseView
     await expect(h.controller.retain(SESSION, new AbortController().signal)).resolves.toBe(release)
     const other = 'other' as SessionId
     const waiting = h.controller.retain(other, new AbortController().signal)

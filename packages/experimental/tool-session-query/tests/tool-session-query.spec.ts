@@ -2059,7 +2059,12 @@ describe('trace and exact read rendering', () => {
     const compact = new Engine(ctx, { headroomTokens: 0, maxTokens: 8192, thresholdRatio: 1, retainTokens: 900 })
     const session = await createSession(ctx, 'real-recovery', '/work')
     const callId = brandString<ToolCallId>('real-recovery-call')
+    const openCallId = brandString<ToolCallId>('real-recovery-open-call')
     session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'summarize earlier work '.repeat(40) }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
     session.append('step/start', { turn: 1, step: 1 })
     session.append('request/header', { header: { config: { provider: 'test', model: 'test' } }, reason: 'initial' })
     session.append('assistant/message', {
@@ -2068,13 +2073,31 @@ describe('trace and exact read rendering', () => {
       step: 1,
       message: createMessage({
         role: 'assistant',
-        content: [{ type: 'tool-call', id: callId, name: 'bash', arguments: '{}' }],
+        content: [{ type: 'text', text: 'done '.repeat(40) }],
         source: { kind: 'model', ...{ provider: 'test', model: 'test' } },
       }),
     }, { surfaceOp: 'append' })
-    session.append('tool/call', { turn: 1, step: 1, callId, name: 'bash', arguments: '{}' })
+    session.append('step/end', { turn: 1, step: 1 })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    session.append('turn/start', { turn: 2 })
+    session.append('step/start', { turn: 2, step: 1 })
+    session.append('assistant/message', {
+      stream: [],
+      turn: 2,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [
+          { type: 'tool-call', id: callId, name: 'bash', arguments: '{}' },
+          { type: 'tool-call', id: openCallId, name: 'read', arguments: '{}' },
+        ],
+        source: { kind: 'model', ...{ provider: 'test', model: 'test' } },
+      }),
+    }, { surfaceOp: 'append' })
+    session.append('tool/call', { turn: 2, step: 1, callId, name: 'bash', arguments: '{}' })
+    session.append('tool/call', { turn: 2, step: 1, callId: openCallId, name: 'read', arguments: '{}' })
     const original = session.append('tool/result', {
-      turn: 1,
+      turn: 2,
       step: 1,
       message: createToolResultMessage({
         callId,
@@ -2082,9 +2105,6 @@ describe('trace and exact read rendering', () => {
         isError: false,
       }),
     }, { surfaceOp: 'append' })
-    session.append('step/end', { turn: 1, step: 1 })
-    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    session.append('turn/start', { turn: 2 })
 
     await compact.compactIfNeeded(fakeAgent(session), 'context-overflow', new AbortController().signal)
 
