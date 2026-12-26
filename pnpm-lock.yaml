@@ -1262,9 +1262,15 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../packages/util/brand
+      '@deepseek-ai/dsh-client-commands':
+        specifier: workspace:*
+        version: link:../../packages/client/commands
       '@deepseek-ai/dsh-client-connection':
         specifier: workspace:*
         version: link:../../packages/client/connection
+      '@deepseek-ai/dsh-client-input-trigger':
+        specifier: workspace:*
+        version: link:../../packages/client/input-trigger
       '@deepseek-ai/dsh-client-locale':
         specifier: workspace:*
         version: link:../../packages/client/locale
@@ -1448,6 +1454,12 @@ importers:
       '@deepseek-ai/dsh-session-reference':
         specifier: workspace:*
         version: link:../../packages/context/session-reference
+      '@deepseek-ai/dsh-session-search':
+        specifier: workspace:*
+        version: link:../../packages/session-search/session-search
+      '@deepseek-ai/dsh-session-search-sqlite':
+        specifier: workspace:*
+        version: link:../../packages/session-search/session-search-sqlite
       '@deepseek-ai/dsh-session-telemetry':
         specifier: workspace:*
         version: link:../../packages/session/session-telemetry
