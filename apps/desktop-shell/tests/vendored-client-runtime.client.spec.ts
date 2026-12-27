@@ -55,7 +55,7 @@ import type {
   ClientBundleRegistration, ClientModuleCreateOptions, ClientModuleLoaderTarget, ClientModuleSystem,
   WebBootEntry, WebBootGraph,
 } from '@deepseek-ai/dsh-client-modules/client'
-import { orderByModuleGraph } from '@deepseek-ai/dsh-client-modules'
+import { orderByModuleGraph } from '../../../packages/client/modules/src/boot-graph.ts'
 import { getStaticModules } from '../../../packages/client/web/tests/source-static-modules.client.ts'
 import { SlotTestRuntime, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { REACT_TEST_PROVIDER_REGISTRATION } from '../../../packages/test-support/client-runtime/src/assembly/react-test-provider.ts'
