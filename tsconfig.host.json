@@ -44,6 +44,7 @@
     "packages/experimental/claude-code-mods/examples/*/index.ts",
     "packages/experimental/inspector/scripts/**/*.ts",
     "packages/llm/llm-pi-ai/scripts/**/*.ts",
+    "packages/client/tsdown.client.ts",
     "scripts/**/*.ts",
     "website/**/*.ts",
     "website/.vitepress/**/*.ts"
@@ -67,11 +68,9 @@
     "apps/desktop-shell/tests/**/*.client.spec.ts",
     "packages/client/tsdown.client.ts",
     "scripts/*.client.spec.ts",
-    "scripts/client-bundle-css.spec.ts",
     "packages/typert/generator/tests/fixtures/**",
     // External consumer fixtures compile against built package declarations, never the repository paths.
-    "scripts/fixtures/client-package-consumer/**",
-    "scripts/client-bundle-purity.spec.ts"
+    "scripts/fixtures/client-package-consumer/**"
   ],
   "references": [
     { "path": "./packages/boot/remote-config" },
@@ -125,6 +124,7 @@
     { "path": "./packages/client/shortcuts/tsconfig.host.json" },
     { "path": "./packages/client/ui-theme/tsconfig.host.json" },
     { "path": "./packages/client/modules/tsconfig.host.json" },
+    { "path": "./packages/client/web/tsconfig.host.json" },
     { "path": "./packages/client/ui-settings-account/tsconfig.host.json" },
     { "path": "./packages/client/ui-chat/tsconfig.host.json" },
     { "path": "./packages/client/ui-conversation/tsconfig.host.json" },

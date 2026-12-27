@@ -1,12 +1,9 @@
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { CompactionCheckpointSource, CompactionId } from '@deepseek-ai/dsh-compaction/types'
-import {
-  type ToolCallId, createMessage, createToolResultMessage, createUserMessage,
-} from '@deepseek-ai/dsh-llm'
+import { createMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm/src/message.ts'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 // Minimal SessionEvent builders for orchestration tests (shape mirrors what the
 // host emits; only the fields the object layer reads).
-import type { ContentBlock } from '@deepseek-ai/dsh-llm/types'
+import type { ContentBlock, ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type {
   SessionEventEntry,
@@ -14,9 +11,17 @@ import type {
   SessionWireEvent,
 } from '../src/types.ts'
 
+declare module '@deepseek-ai/dsh-llm/types' {
+  interface MessageSourceMap {
+    'compact-checkpoint': { kind: 'compact-checkpoint'; compactionId: string }
+  }
+}
+
+type CheckpointSource = { kind: 'compact-checkpoint'; compactionId: string }
+
 /** Build a typed checkpoint source for the history event script. */
-function checkpointSource(): CompactionCheckpointSource {
-  return { kind: 'compact-checkpoint', compactionId: brandString<CompactionId>('event-script-compaction') }
+function checkpointSource(): CheckpointSource {
+  return { kind: 'compact-checkpoint', compactionId: 'event-script-compaction' }
 }
 
 /** One text content block (local helper). */

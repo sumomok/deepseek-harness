@@ -26,7 +26,7 @@ import {
   SESSION_EXPORT_ESTIMATED_WIRE_BYTES_HEADER,
 } from '../src/export-extent.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface ContentBlockMap {
     'plugin:vendor': { type: 'plugin:vendor'; data: { content: readonly unknown[] }; content: readonly unknown[] }
   }
