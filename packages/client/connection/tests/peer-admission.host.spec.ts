@@ -17,7 +17,7 @@ import {
   type PeerAdmitter,
   type PeerScope,
 } from '../src/index.ts'
-import { provideBrowserCredentials } from './browser-credentials.ts'
+import { provideBrowserCredentials } from './browser-credentials.host.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface PrincipalMap {

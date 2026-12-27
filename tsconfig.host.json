@@ -66,7 +66,6 @@
     "apps/desktop-app/tests/**/*.client.spec.ts",
     "apps/desktop-app/tests/**/*.client.spec.tsx",
     "apps/desktop-shell/tests/**/*.client.spec.ts",
-    "packages/client/tsdown.client.ts",
     "scripts/*.client.spec.ts",
     "packages/typert/generator/tests/fixtures/**",
     // External consumer fixtures compile against built package declarations, never the repository paths.
