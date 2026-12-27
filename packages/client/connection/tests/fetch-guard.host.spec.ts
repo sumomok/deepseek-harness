@@ -6,7 +6,7 @@ import { BrowserAuth } from '@deepseek-ai/dsh-host-authentication-token/src/brow
 import WebServer from '@deepseek-ai/dsh-host-webserver'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { API_PATH, apply, inject, type PeerScope } from '../src/index.ts'
-import { provideBrowserCredentials } from './browser-credentials.ts'
+import { provideBrowserCredentials } from './browser-credentials.host.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface PrincipalMap {
