@@ -31,7 +31,7 @@ import { freezeMessage } from './message.ts'
 import { resolveRetryPolicy } from './retry-policy.ts'
 import type { ResolvedRetryPolicy } from './retry-policy.ts'
 import type { ProviderRequestId, ProviderTraceId } from './brand.ts'
-import { callConfigEquals } from './call-config.ts'
+import { callConfigEquals, isAgentLoopRequest, markAgentLoopRequest } from './call-config.ts'
 import type { ConfigureCall, LlmCallConfig, LlmCallConfigAdapterDefaults } from './call-config.ts'
 import { fitOutputCap } from './output-cap.ts'
 import { HarnessError } from './error.ts'
@@ -78,6 +78,14 @@ declare module '@deepseek-ai/cordis' {
      */
     'llm/stream'(this: LlmRuntime, options: GenerateOptions, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk>
 
+    /**
+     * Resolve an authoritative input token count for output-cap fitting when
+     * the caller did not supply `measuredInputTokens`.
+     * @param options - projected request options before output-cap fitting.
+     * @returns a positive finite input token count, or `undefined` to fall back to local estimation.
+     * @mode bail
+     */
+    'llm/input-tokens'(options: GenerateOptions): number | undefined
   }
 }
 
@@ -1040,7 +1048,9 @@ export class LlmRuntime extends TypertRemoteService {
     })
     if (messages.every((message, index) => message === options.messages[index])) return options
     const filtered = { ...options, messages }
-    return Object.isFrozen(options) ? deepFreeze(filtered) : filtered
+    const result = Object.isFrozen(options) ? deepFreeze(filtered) : filtered
+    if (isAgentLoopRequest(options)) markAgentLoopRequest(result)
+    return result
   }
 
   /**
@@ -1097,11 +1107,13 @@ export class LlmRuntime extends TypertRemoteService {
           'INVALID_PREPARED_CALL',
         )
       }
+      const isLoopRequest = isAgentLoopRequest(options)
       const resolvedOptions = callConfigEquals(options, resolvedConfig)
         ? options
         : Object.isFrozen(options)
           ? deepFreeze({ ...options, ...resolvedConfig })
           : { ...options, ...resolvedConfig }
+      if (resolvedOptions !== options && isLoopRequest) markAgentLoopRequest(resolvedOptions)
       // Files are never dispatched natively: every route receives handle text.
       let projectedMessages: readonly RequestMessage[] = resolvedOptions.messages
       if (projectedMessages.some(message => contentHasFile(message.content))) {
@@ -1123,11 +1135,21 @@ export class LlmRuntime extends TypertRemoteService {
           ...projectedTools.tools === undefined ? {} : { tools: projectedTools.tools as ToolSchema[] },
         }
         if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions)
+        if (isLoopRequest) markAgentLoopRequest(projectedOptions)
+      }
+      if (projectedOptions.measuredInputTokens === undefined) {
+        const measured = this.ctx.bail('llm/input-tokens', projectedOptions)
+        if (typeof measured === 'number' && Number.isFinite(measured) && measured > 0) {
+          projectedOptions = { ...projectedOptions, measuredInputTokens: measured }
+          if (Object.isFrozen(resolvedOptions)) Object.freeze(projectedOptions)
+          if (isLoopRequest) markAgentLoopRequest(projectedOptions)
+        }
       }
       const maxTokens = fitOutputCap(projectedOptions, modelInfo.context?.contextWindow)
       if (maxTokens !== undefined && projectedOptions.maxTokens !== undefined && maxTokens < projectedOptions.maxTokens) {
         projectedOptions = { ...projectedOptions, maxTokens }
         if (Object.isFrozen(resolvedOptions)) Object.freeze(projectedOptions)
+        if (isLoopRequest) markAgentLoopRequest(projectedOptions)
         lowered = maxTokens
       }
       const stream = dispatch(this.forAdapter(projectedOptions, adapter))

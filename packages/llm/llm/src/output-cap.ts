@@ -108,15 +108,16 @@ export function fittedRequestCap(maxTokens: number, contextWindow: number, input
 
 /**
  * Compute the output cap for one request inside its model's context window.
- * @param options - request fields (`system`, `messages`, `tools`, `maxTokens`).
+ * @param options - request fields (`system`, `messages`, `tools`, `maxTokens`, `measuredInputTokens`).
  * @param contextWindow - context window of the request's model, if known.
  * @returns the fitted cap, or `options.maxTokens` unchanged when `maxTokens` or `contextWindow` is absent.
  */
 export function fitOutputCap(
-  options: Pick<GenerateOptions, 'system' | 'messages' | 'tools' | 'maxTokens'>,
+  options: Pick<GenerateOptions, 'system' | 'messages' | 'tools' | 'maxTokens' | 'measuredInputTokens'>,
   contextWindow: number | undefined,
 ): number | undefined {
   const configured = options.maxTokens
   if (configured === undefined || contextWindow === undefined) return configured
-  return fittedRequestCap(configured, contextWindow, estimateRequestInputTokens(options))
+  const inputTokens = options.measuredInputTokens ?? estimateRequestInputTokens(options)
+  return fittedRequestCap(configured, contextWindow, inputTokens)
 }

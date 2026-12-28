@@ -51,6 +51,25 @@ export function responseIdentity(headers?: Headers): ResponseIdentity {
   }
 }
 
+const MAX_422_BODY_CHARS = 4_000
+
+/** Serialize a decoded HTTP 422 payload into a bounded JSON string, keeping any structured error code when truncated. */
+function serialize422Body(envelope: Record<string, unknown>, error: Record<string, unknown>): string | undefined {
+  if (Object.keys(envelope).length === 0) return undefined
+  let serialized: string
+  try {
+    serialized = JSON.stringify(envelope)
+  } catch {
+    return undefined
+  }
+  if (serialized.length <= MAX_422_BODY_CHARS) return serialized
+  let code: string | undefined
+  if (typeof error.code === 'string') code = error.code
+  else if (typeof envelope.code === 'string') code = envelope.code
+  const excerpt = `${serialized.slice(0, MAX_422_BODY_CHARS)}…`
+  return code === undefined ? excerpt : `${JSON.stringify({ code })} ${excerpt}`
+}
+
 /** Classify a provider error without trusting arbitrary response fields.
  * @param raw - decoded response or in-band error event.
  * @param status - HTTP status when the error preceded streaming.
@@ -60,11 +79,27 @@ export function responseIdentity(headers?: Headers): ResponseIdentity {
 export function providerError(raw: unknown, status: number | undefined, headers?: Headers): LlmError {
   const envelope = typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {}
   const error = typeof envelope.error === 'object' && envelope.error !== null ? envelope.error as Record<string, unknown> : {}
-  const message = typeof error.message === 'string' ? error.message : `DeepSeek Messages request failed (${status ?? 'stream error'})`
+  let hasStructuredMessage = false
+  let baseMessage: string
+  if (typeof error.message === 'string') {
+    hasStructuredMessage = true
+    baseMessage = error.message
+  } else if (status === 422 && typeof envelope.message === 'string') {
+    hasStructuredMessage = true
+    baseMessage = envelope.message
+  } else {
+    baseMessage = `DeepSeek Messages request failed (${status ?? 'stream error'})`
+  }
+  const serialized422 = status === 422 ? serialize422Body(envelope, error) : undefined
+  let message = baseMessage
+  if (serialized422 !== undefined && !baseMessage.includes(serialized422)) {
+    message = hasStructuredMessage ? `${baseMessage} ${serialized422}` : `${baseMessage}: ${serialized422}`
+  }
   const type = typeof error.type === 'string' ? error.type : ''
   const detail = `${type} ${typeof error.code === 'string' ? error.code : ''} ${message}`
   let code: BuiltinLlmFailureCode
   if (status === 401 || status === 403 || ['authentication_error', 'permission_error'].includes(type)) code = 'AUTH'
+  else if (status === 422) code = 'INVALID_REQUEST'
   else if (isQuotaExceededError(detail) || status === 402) code = 'QUOTA'
   else if (status === 429 || type === 'rate_limit_error') code = 'RATE_LIMIT'
   else if (isContextWindowExceededError(detail)) code = 'CONTEXT_WINDOW_EXCEEDED'

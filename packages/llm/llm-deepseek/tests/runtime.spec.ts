@@ -1567,6 +1567,50 @@ describe('DeepSeekAdapter against a mock server', () => {
     expect(providerError({}, 418).code).toBe('HTTP_418')
   })
 
+  it('preserves structured HTTP 422 JSON payloads in failure.message across LlmRuntime normalization', async () => {
+    const cases = [
+      {
+        label: 'top-level code and message',
+        body: JSON.stringify({ code: 'compaction_refused', message: 'Upstream manages context compaction' }),
+        expectedPrefix: 'Upstream manages context compaction ',
+        expectedSnippet: '"code":"compaction_refused"',
+      },
+      {
+        label: 'nested error code and message',
+        body: JSON.stringify({ error: { code: 'upstream_compaction_managed', message: 'Compaction refused by gateway' } }),
+        expectedPrefix: 'Compaction refused by gateway ',
+        expectedSnippet: '"code":"upstream_compaction_managed"',
+      },
+      {
+        label: 'generic validation detail without message',
+        body: JSON.stringify({ detail: [{ loc: ['body', 'messages'], msg: 'field required' }] }),
+        expectedPrefix: 'DeepSeek Messages request failed (422): ',
+        expectedSnippet: '"detail":[{"loc":["body","messages"],"msg":"field required"}]',
+      },
+    ] as const
+
+    for (const testCase of cases) {
+      const server = await mockServer([{ kind: 'http-error', status: 422, body: testCase.body }])
+      const ctx = await harness(server.url)
+      const result = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
+      expect(result.finish.kind, testCase.label).toBe('error')
+      if (result.finish.kind !== 'error') throw new Error('expected an error finish')
+      expect(result.finish.failure.code, testCase.label).toBe('INVALID_REQUEST')
+      expect(result.finish.failure.status, testCase.label).toBe(422)
+      expect(result.finish.failure.message.startsWith(testCase.expectedPrefix), testCase.label).toBe(true)
+      expect(result.finish.failure.message, testCase.label).toContain(testCase.expectedSnippet)
+    }
+
+    const normal422 = providerError({ error: { message: 'schema validation failed' } }, 422)
+    expect(normal422.code).toBe('INVALID_REQUEST')
+    expect(normal422.message).toBe('schema validation failed {"error":{"message":"schema validation failed"}}')
+
+    const oversized422 = providerError({ message: 'x'.repeat(5_000), code: 'compaction_refused' }, 422)
+    expect(oversized422.code).toBe('INVALID_REQUEST')
+    expect(oversized422.message).toContain('"code":"compaction_refused"')
+    expect(oversized422.message.length).toBeLessThan(9_200)
+  })
+
   it('reports a failed endpoint connection as a transport failure', async () => {
     // Port 1 is reserved/unbound, so the service normalizes the fetch failure.
     const ctx = await harness('http://127.0.0.1:1')
