@@ -1,6 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { CompactionId } from '@deepseek-ai/dsh-compaction'
 import { createMessage, createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
@@ -441,5 +442,98 @@ describe('idle microcompact preview and apply', () => {
     expect(healed.type).toBe('tool/result')
     expect(JSON.stringify(session.deriveMessages())).toContain('old result')
     expect(original.content.length).toBeGreaterThan(0)
+  })
+
+  it('skips preview and runIdle when upstream compaction is active and resumes after a provider switch', async () => {
+    // Refused route: preview returns upstream-managed and runIdle appends zero events.
+    const refusedSession = await busySession(25)
+    refusedSession.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL } },
+      reason: 'initial',
+    })
+    const cid = CompactionId('upstream-refusal')
+    refusedSession.append('compaction/start', { compactionId: cid, turn: 2 })
+    refusedSession.append('compaction/end', {
+      compactionId: cid,
+      turn: 2,
+      error: '422: {"error":{"code":"compaction_refused"}}',
+    })
+    const { compact } = await context(BASE)
+    const refusedAgent = {
+      session: refusedSession,
+      options: {},
+      model: { current: () => ({ provider: MODEL, model: MODEL }) },
+    } as Agent
+    expect((await compact.preview(refusedSession, refusedAgent)).skipped).toEqual([{ reason: 'upstream-managed' }])
+    const beforeRefused = refusedSession.snapshotEvents().length
+    expect(await compact.runIdle(refusedAgent)).toEqual({ cleared: [], skipped: 0 })
+    expect(refusedSession.snapshotEvents()).toHaveLength(beforeRefused)
+
+    // Provider-inherited route (same provider, different model): still skipped.
+    const sameProviderSelection = { provider: MODEL, model: 'other-model-same-provider' }
+    expect((await compact.preview(refusedSession, refusedAgent, sameProviderSelection)).skipped)
+      .toEqual([{ reason: 'upstream-managed' }])
+    expect(await compact.runIdle(refusedAgent, sameProviderSelection)).toEqual({ cleared: [], skipped: 0 })
+    expect(refusedSession.snapshotEvents()).toHaveLength(beforeRefused)
+
+    // Cross-provider switch: upstream compaction is inactive and microcompact resumes cleanly.
+    const otherProviderSelection = { provider: 'direct', model: 'direct-model' }
+    const crossPreview = await compact.preview(refusedSession, refusedAgent, otherProviderSelection)
+    expect(crossPreview.entries).toHaveLength(20)
+    const crossResult = await compact.runIdle(refusedAgent, otherProviderSelection)
+    expect(crossResult.cleared).toHaveLength(20)
+    expect(refusedSession.snapshotEvents().filter(event => event.type === 'compaction/prune')).toHaveLength(20)
+
+    // Usage-drop route: preview returns upstream-managed and runIdle mutates nothing.
+    vi.setSystemTime(1_000)
+    const dropSession = await unpublishedSession('upstream-drop')
+    dropSession.append('request/header', {
+      header: { config: { provider: 'proxy', model: 'drop-model' } },
+      reason: 'initial',
+    })
+    dropSession.append('turn/start', { turn: 1 })
+    dropSession.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'bulk '.repeat(25_000) }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    dropSession.append('step/start', { turn: 1, step: 1 })
+    dropSession.append('assistant/message', {
+      stream: [],
+      turn: 1,
+      step: 1,
+      usage: { inputTokens: 32_000, outputTokens: 100 },
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'step 1' }],
+        source: { kind: 'model', provider: 'proxy', model: 'drop-model' },
+      }),
+    }, { surfaceOp: 'append' })
+    dropSession.append('step/end', { turn: 1, step: 1 })
+    dropSession.append('step/start', { turn: 1, step: 2 })
+    dropSession.append('assistant/message', {
+      stream: [],
+      turn: 1,
+      step: 2,
+      usage: { inputTokens: 8_000, outputTokens: 100 },
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'step 2 after upstream compaction' }],
+        source: { kind: 'model', provider: 'proxy', model: 'drop-model' },
+      }),
+    }, { surfaceOp: 'append' })
+    dropSession.append('step/end', { turn: 1, step: 2 })
+    dropSession.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    vi.setSystemTime(1_000 + 3_900_000)
+    appendToolStep(dropSession, 2, Array.from({ length: 25 }, () => ({ text: 'old result '.repeat(200) })))
+
+    const dropAgent = {
+      session: dropSession,
+      options: {},
+      model: { current: () => ({ provider: 'proxy', model: 'drop-model' }) },
+    } as Agent
+    expect((await compact.preview(dropSession, dropAgent)).skipped).toEqual([{ reason: 'upstream-managed' }])
+    const beforeDrop = dropSession.snapshotEvents().length
+    expect(await compact.runIdle(dropAgent)).toEqual({ cleared: [], skipped: 0 })
+    expect(dropSession.snapshotEvents()).toHaveLength(beforeDrop)
   })
 })

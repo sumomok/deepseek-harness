@@ -13,6 +13,7 @@ import {
   ManualCompactionError,
   compactCheckpointSource,
   isCompactCheckpointSource,
+  isUpstreamCompactionRefusal,
   toolPairingBalancedAfter,
   toolPairingBalancedBefore,
 } from '@deepseek-ai/dsh-compaction'
@@ -551,6 +552,13 @@ function throwManualFailure(failure: TransactionFailure): never {
     throw new ManualCompactionError(
       'changed',
       'the compacted history changed during manual compaction',
+      { cause: failure.error },
+    )
+  }
+  if (isUpstreamCompactionRefusal(failure.error)) {
+    throw new ManualCompactionError(
+      'upstream-managed',
+      'Compaction is managed automatically by the current model service.',
       { cause: failure.error },
     )
   }

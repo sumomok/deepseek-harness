@@ -14,7 +14,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { freezeMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ToolResultMessage } from '@deepseek-ai/dsh-llm'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { originalToolResultSeq, recoveryNotice } from '@deepseek-ai/dsh-compaction'
 import { SessionSeq } from '@deepseek-ai/dsh-session'
@@ -39,6 +39,7 @@ declare module '@deepseek-ai/cordis' {
 /** Why one preview refused to produce any replacement. */
 export type MicrocompactSkipReason =
   | 'disabled'
+  | 'upstream-managed'
   | 'no-readback'
   | 'active-compaction'
   | 'active-job'
@@ -133,10 +134,10 @@ export class Microcompact extends Service {
     this.config = resolveConfig(config)
     // The idle pass is cheap and model-free; prepending guarantees it runs
     // before pressure compaction regardless of composition row order.
-    ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
+    ctx.on('agent/pre-step', async ({ agent, signal, modelSelection }, next) => {
       if (!this.config.enabled || signal.aborted) return next()
       try {
-        await this.runIdle(agent)
+        await this.runIdle(agent, modelSelection)
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error)
         ctx.logger.warn(`idle microcompact failed: ${message}; continuing the turn`)
@@ -180,10 +181,19 @@ export class Microcompact extends Service {
    * Plan one idle pass without appending or saving anything.
    * @param session - session whose durable activity and surface are inspected.
    * @param scope - agent whose tool visibility decides model readback; omitted checks the global view.
+   * @param modelSelection - optional pending route for the upcoming step; overrides agent and header routes.
    * @returns planned replacements and reasons for refusals.
    */
-  async preview(session: Session, scope?: Agent): Promise<MicrocompactPreview> {
+  async preview(
+    session: Session,
+    scope?: Agent,
+    modelSelection?: Readonly<ModelSelection>,
+  ): Promise<MicrocompactPreview> {
     if (!this.config.enabled) return empty('disabled')
+    const target = resolveTargetRoute(session, scope, modelSelection)
+    if (this.ctx.tokenMeter.upstreamCompaction(session, target).active) {
+      return empty('upstream-managed')
+    }
     if (!this.readbackAvailable(scope)) return empty('no-readback')
     const events = await session.readEvents()
     if (this.hasActiveCompaction(events)) return empty('active-compaction')
@@ -284,11 +294,16 @@ export class Microcompact extends Service {
    * Run the idle path for one pre-step. Heals an interrupted marker, plans,
    * and applies at most once per durable idle window.
    * @param agent - agent whose session is inspected.
+   * @param modelSelection - optional pending route for the upcoming step; overrides agent and header routes.
    * @returns the applied result, or an empty result when this window was already attempted.
    */
-  async runIdle(agent: Agent): Promise<MicrocompactResult> {
+  async runIdle(agent: Agent, modelSelection?: Readonly<ModelSelection>): Promise<MicrocompactResult> {
     if (!this.config.enabled) return { cleared: [], skipped: 0 }
     const session = agent.session
+    const target = resolveTargetRoute(session, agent, modelSelection)
+    if (this.ctx.tokenMeter.upstreamCompaction(session, target).active) {
+      return { cleared: [], skipped: 0 }
+    }
     if (!this.readbackAvailable(agent)) return { cleared: [], skipped: 0 }
     const initialEvents = await session.readEvents()
     if (this.hasActiveCompaction(initialEvents)) return { cleared: [], skipped: 0 }
@@ -306,7 +321,7 @@ export class Microcompact extends Service {
     if (this.attemptedIdle.get(session) === key) return { cleared: [], skipped: 0 }
     let preview: MicrocompactPreview
     try {
-      preview = await this.preview(session, agent)
+      preview = await this.preview(session, agent, modelSelection)
     } finally {
       this.attemptedIdle.set(session, key)
     }
@@ -462,6 +477,33 @@ export class Microcompact extends Service {
         name: item.name,
       }))
   }
+}
+
+/** Complete provider/model target pair for upstream-compaction lookup. */
+interface TargetRoute {
+  readonly provider: string
+  readonly model: string
+}
+
+/** Detach a route naming both provider and model; any partial value returns undefined. */
+function completeRoute(
+  route: { readonly provider?: string; readonly model?: string } | undefined,
+): TargetRoute | undefined {
+  if (route?.provider === undefined || route.provider.length === 0
+    || route.model === undefined || route.model.length === 0) return undefined
+  return { provider: route.provider, model: route.model }
+}
+
+/** Resolve the active route from the step selection, agent model, or durable request header. */
+function resolveTargetRoute(
+  session: Session,
+  scope?: Agent,
+  modelSelection?: Readonly<ModelSelection>,
+): TargetRoute | undefined {
+  const model: Agent['model'] | undefined = scope?.model
+  return completeRoute(modelSelection)
+    ?? completeRoute(model?.current())
+    ?? completeRoute(session.requestHeader()?.config)
 }
 
 /** True when every block carries text and the joined text is an existing notice. */

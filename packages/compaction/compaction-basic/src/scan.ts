@@ -6,6 +6,7 @@
  */
 
 import type { Session, SessionSeq } from '@deepseek-ai/dsh-session'
+import { isUpstreamCompactionRefusal } from '@deepseek-ai/dsh-compaction'
 import { eventRoute } from './route.ts'
 import type { RoutedTarget } from './route.ts'
 import { SUMMARY_REJECTED_MESSAGE } from './region.ts'
@@ -42,6 +43,12 @@ export interface CompactionScan {
   readonly boundaries: CompactBoundaries
 }
 
+/** Whether two optional routes identify the exact same provider and model. */
+function sameRoute(left: RoutedTarget | undefined, right: RoutedTarget | undefined): boolean {
+  if (left === undefined || right === undefined) return left === right
+  return left.provider === right.provider && left.model === right.model
+}
+
 /**
  * Scan one Session log once for every automatic-compaction fact.
  * @param session - session whose durable log is read.
@@ -68,9 +75,11 @@ export function scanCompactionSession(session: Session): CompactionScan {
     if (event.type === 'request/header') {
       headerSeq = event.seq
       durable = eventRoute(event)
+      if (!sameRoute(latestRoute, durable)) {
+        count = 0
+        errorClass = 'recorded'
+      }
       latestRoute = durable
-      count = 0
-      errorClass = 'recorded'
       continue
     }
     const eventType: string = event.type
@@ -79,9 +88,11 @@ export function scanCompactionSession(session: Session): CompactionScan {
       if (route !== undefined) {
         selectionSeq = event.seq
         selection = route
+        if (!sameRoute(latestRoute, route)) {
+          count = 0
+          errorClass = 'recorded'
+        }
         latestRoute = route
-        count = 0
-        errorClass = 'recorded'
       }
       continue
     }
@@ -97,7 +108,9 @@ export function scanCompactionSession(session: Session): CompactionScan {
         continue
       }
       const failureClass = classifyCompactionError(event.data.error)
-      if (failureClass === 'review-rejected' || failureClass === 'config') continue
+      if (failureClass === 'review-rejected'
+        || failureClass === 'config'
+        || failureClass === 'upstream-refused') continue
       count += 1
       errorClass = failureClass
       continue
@@ -146,6 +159,7 @@ export function scanCompactionSession(session: Session): CompactionScan {
  * @returns stable failure class.
  */
 export function classifyCompactionError(error: unknown): string {
+  if (isUpstreamCompactionRefusal(error)) return 'upstream-refused'
   const message = error instanceof Error ? error.message : String(error)
   if (/abort/i.test(message)) return 'cancelled'
   if (message === SUMMARY_REJECTED_MESSAGE) return 'review-rejected'

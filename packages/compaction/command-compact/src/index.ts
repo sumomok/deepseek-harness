@@ -31,6 +31,7 @@ function expectedFailure(error: ManualCompactionError): CommandResult {
     case 'summary':
     case 'commit':
     case 'persistence':
+    case 'upstream-managed':
       return { kind: 'error', text: COMPACT_RESULT_TEXT[error.code] }
     /* v8 ignore next 2 -- ManualCompactionErrorCode is closed and every member is handled above */
     default: return assertNever(error.code)
