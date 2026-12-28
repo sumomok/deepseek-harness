@@ -7,7 +7,8 @@
   },
   "files": [
     "src/types.ts",
-    "src/brand.ts"
+    "src/brand.ts",
+    "src/refusal.ts"
   ],
   "references": [
     {

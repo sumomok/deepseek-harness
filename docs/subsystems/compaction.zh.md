@@ -94,6 +94,7 @@ type ManualCompactionErrorCode =
   | 'summary'
   | 'commit'
   | 'persistence'
+  | 'upstream-managed'
 ```
 
 `changed` 和 `summary` 闭合失败尝试并将其持久化到日志，不写入摘要替换；恢复过程中记录的图片省略仍然有效。`commit` 可能发生在部分变更之后；`persistence` 表示内存中的标记对已闭合，但 flush 失败。取消独立于这些失败，并在完成必要清理后抛出原始 abort 原因。
@@ -288,9 +289,10 @@ healOrphanMarker(session: Session): boolean
  * Plan one idle pass without appending or saving anything.
  * @param session - session whose durable activity and surface are inspected.
  * @param scope - agent whose tool visibility decides model readback; omitted checks the global view.
+ * @param modelSelection - optional pending route for the upcoming step; overrides agent and header routes.
  * @returns planned replacements and reasons for refusals.
  */
-async preview(session: Session, scope?: Agent): Promise<MicrocompactPreview>
+async preview( session: Session, scope?: Agent, modelSelection?: Readonly<ModelSelection>, ): Promise<MicrocompactPreview>
 
 /**
  * Apply a preview after it was produced from the current surface. Entries
@@ -305,12 +307,13 @@ apply(session: Session, preview: MicrocompactPreview): MicrocompactResult
  * Run the idle path for one pre-step. Heals an interrupted marker, plans,
  * and applies at most once per durable idle window.
  * @param agent - agent whose session is inspected.
+ * @param modelSelection - optional pending route for the upcoming step; overrides agent and header routes.
  * @returns the applied result, or an empty result when this window was already attempted.
  */
-async runIdle(agent: Agent): Promise<MicrocompactResult>
+async runIdle(agent: Agent, modelSelection?: Readonly<ModelSelection>): Promise<MicrocompactResult>
 ```
 
-Types: [Agent](core.zh.md) · [Session](session.zh.md)
+Types: [Agent](core.zh.md) · [ModelSelection](core.zh.md) · [Session](session.zh.md)
 
 Source: [`packages/compaction/compaction-microcompact/src/index.ts`](../../packages/compaction/compaction-microcompact/src/index.ts)
 

@@ -94,6 +94,7 @@ type ManualCompactionErrorCode =
   | 'summary'
   | 'commit'
   | 'persistence'
+  | 'upstream-managed'
 ```
 
 `changed` and `summary` close and persist the failed attempt without a summary replacement; image omissions recorded during recovery remain effective. `commit` may follow partial mutation; `persistence` means the in-memory bracket closed but its flush failed. Cancellation remains separate and throws the exact abort reason after required cleanup.
@@ -288,9 +289,10 @@ healOrphanMarker(session: Session): boolean
  * Plan one idle pass without appending or saving anything.
  * @param session - session whose durable activity and surface are inspected.
  * @param scope - agent whose tool visibility decides model readback; omitted checks the global view.
+ * @param modelSelection - optional pending route for the upcoming step; overrides agent and header routes.
  * @returns planned replacements and reasons for refusals.
  */
-async preview(session: Session, scope?: Agent): Promise<MicrocompactPreview>
+async preview( session: Session, scope?: Agent, modelSelection?: Readonly<ModelSelection>, ): Promise<MicrocompactPreview>
 
 /**
  * Apply a preview after it was produced from the current surface. Entries
@@ -305,12 +307,13 @@ apply(session: Session, preview: MicrocompactPreview): MicrocompactResult
  * Run the idle path for one pre-step. Heals an interrupted marker, plans,
  * and applies at most once per durable idle window.
  * @param agent - agent whose session is inspected.
+ * @param modelSelection - optional pending route for the upcoming step; overrides agent and header routes.
  * @returns the applied result, or an empty result when this window was already attempted.
  */
-async runIdle(agent: Agent): Promise<MicrocompactResult>
+async runIdle(agent: Agent, modelSelection?: Readonly<ModelSelection>): Promise<MicrocompactResult>
 ```
 
-Types: [Agent](core.md) · [Session](session.md)
+Types: [Agent](core.md) · [ModelSelection](core.md) · [Session](session.md)
 
 Source: [`packages/compaction/compaction-microcompact/src/index.ts`](../../packages/compaction/compaction-microcompact/src/index.ts)
 
