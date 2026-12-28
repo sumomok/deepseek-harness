@@ -315,6 +315,14 @@
   user-select: none;
 }
 
+.compactionUpstreamTitle {
+  margin-right: 6px;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .attachmentRow {
   display: flex;
   flex-wrap: wrap;

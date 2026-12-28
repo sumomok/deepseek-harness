@@ -191,25 +191,29 @@ function TurnMaxTokensItem({ t }: {
 }
 
 /**
- * Notice for an automatic compaction that failed to write its summary. The
- * visible copy is a fixed localized sentence: the backend's own failure text
- * names internals a product user has no vocabulary for, so it rides the
- * `title` attribute for whoever is diagnosing rather than the row itself.
+ * Notice for an automatic compaction that ended without writing a summary,
+ * either because summarization failed or because the model service manages
+ * compaction automatically. The visible copy is fixed localized text: the
+ * backend's own error text names internals a product user has no vocabulary
+ * for, so it rides the `title` attribute for whoever is diagnosing rather than
+ * the row itself.
  *
- * The copy claims only that no summary was written. It cannot claim the
+ * The copy claims only that no local summary was written. It cannot claim the
  * conversation is unchanged: the engine prunes oversized tool results before
- * it opens the bracket, so a failure here can follow a landed reduction.
+ * it opens the bracket, so a notice here can follow a landed reduction.
  */
-function CompactionFailureItem({ reason, t }: {
+function CompactionFailureItem({ reason, upstreamManaged = false, t }: {
   reason: string | null
+  upstreamManaged?: boolean
   t: ChatViewSlotProps['t']
 }) {
-  const detail = t('message.compaction.failed.detail')
+  const title = t(upstreamManaged ? 'message.compaction.upstreamManaged' : 'message.compaction.failed')
+  const detail = t(upstreamManaged ? 'message.compaction.upstreamManaged.detail' : 'message.compaction.failed.detail')
   return (
     <div className={css.turnErrorRow} role="status">
-      <StateDot state="warning" className={css.turnErrorDot} />
+      <StateDot state={upstreamManaged ? 'idle' : 'warning'} className={css.turnErrorDot} />
       <div className={css.turnErrorCopy}>
-        <span className={css.maxTokensTitle}>{t('message.compaction.failed')}</span>
+        <span className={upstreamManaged ? css.compactionUpstreamTitle : css.maxTokensTitle}>{title}</span>
         <span
           className={css.compactionFailureReason}
           {...reason === null ? {} : { title: reason }}
@@ -464,7 +468,13 @@ export const CompactionNodeView = memo(function CompactionNodeView({
   const data = node.data
   if (data.kind === 'compaction-progress') {
     if (data.status === 'ended' && data.error !== undefined) {
-      return <CompactionFailureItem reason={data.error === '' ? null : data.error} t={t} />
+      return (
+        <CompactionFailureItem
+          reason={data.error === '' ? null : data.error}
+          upstreamManaged={data.upstreamManaged === true}
+          t={t}
+        />
+      )
     }
     const title = t('message.compaction.commandTitle')
     if (data.status === 'running') return <CommandStatusRow title={title} state="running" summary={t('message.compaction.running')} body={null} t={t} />

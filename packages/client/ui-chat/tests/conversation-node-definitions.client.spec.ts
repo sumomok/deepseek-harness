@@ -3352,8 +3352,62 @@ describe('built-in conversation node Definitions', () => {
       status: 'ended',
       error: 'summarizer unavailable',
     })
+    expect(failure?.data).not.toHaveProperty('upstreamManaged')
     expect(failure?.anchorSeq).toBe(11)
     expect(failure?.groupTree).toBe('turn')
+  })
+
+  it.each([
+    [
+      'nested gateway 422 refusal payload',
+      'HTTP 422: {"error":{"code":"compaction_refused","message":"managed upstream"}}',
+    ],
+    [
+      'top-level compaction_refused code',
+      'upstream refused: {"code":"compaction_refused"}',
+    ],
+    [
+      'upstream_compaction_managed code',
+      'upstream refused: {"code":"upstream_compaction_managed"}',
+    ],
+  ])('marks an automatic compaction refusal as upstream-managed (%s)', (_label, error) => {
+    const value = assembler([
+      at(10, 'compaction/start', { compactionId: 'compact-upstream-refused', turn: 2 }),
+      at(11, 'compaction/end', {
+        compactionId: 'compact-upstream-refused',
+        turn: 2,
+        error,
+      }),
+    ], true)
+
+    const notice = node(snapshot(value), 'compaction')
+    expect(notice?.visibility).toBe('visible')
+    expect(notice?.data).toEqual({
+      kind: 'compaction-progress',
+      status: 'ended',
+      error,
+      upstreamManaged: true,
+    })
+    expect(notice?.anchorSeq).toBe(11)
+    expect(notice?.groupTree).toBe('turn')
+  })
+
+  it('marks a windowed automatic compaction refusal as upstream-managed without its start event', () => {
+    const error = 'HTTP 422: {"code":"compaction_refused","message":"managed upstream"}'
+    const value = assembler([
+      at(11, 'compaction/end', {
+        compactionId: 'compact-windowed-refusal',
+        turn: 2,
+        error,
+      }),
+    ], true)
+
+    expect(node(snapshot(value), 'compaction')?.data).toEqual({
+      kind: 'compaction-progress',
+      status: 'ended',
+      error,
+      upstreamManaged: true,
+    })
   })
 
   it('keeps an automatic compaction failure between Tool steps out of their step group', () => {
