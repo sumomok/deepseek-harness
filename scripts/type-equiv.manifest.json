@@ -455,6 +455,11 @@
       "source": "packages/llm/token-meter/src/types.ts"
     },
     {
+      "doc": "docs/subsystems/token-meter.md",
+      "symbol": "UpstreamCompactionStatus",
+      "source": "packages/llm/token-meter/src/types.ts"
+    },
+    {
       "doc": "docs/subsystems/session.md",
       "symbol": "UserMessage",
       "source": "packages/llm/llm/src/message.ts"

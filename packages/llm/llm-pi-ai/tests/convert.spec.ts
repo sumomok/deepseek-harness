@@ -1001,6 +1001,9 @@ describe('mapStopReason / mapUsage', () => {
       ['a 413 the body does not name', '{"error":{"message":"body rejected"}}', 413, 'INVALID_REQUEST'],
       ['a 404 quoting a 403', 'gateway API error (404): {"message":"upstream status 403"}', 404, 'PI_AI_ERROR'],
       ['a 429 whose body reports an exhausted quota', 'gateway API error (429): insufficient_quota', 429, 'QUOTA'],
+      ['a 422 compaction refusal without status in body', '{"code":"compaction_refused","message":"connection timeout or rate limit exceeded"}', 422, 'INVALID_REQUEST'],
+      ['a 422 quoting quota wording', '{"error":{"message":"insufficient_quota while handling request"}}', 422, 'INVALID_REQUEST'],
+      ['a 500 quoting an upstream 422', 'gateway API error (500): {"message":"upstream returned 422"}', 500, 'SERVER'],
     ] as const)('classifies %s by the reported status', (_label, errorMessage, status, code) => {
       expect(failure(errorMessage, { status })).toEqual({ kind: 'error', failure: { message: errorMessage, code, status } })
     })
@@ -1065,6 +1068,18 @@ describe('mapStopReason / mapUsage', () => {
       const errorMessage = '503 upstream connect error or disconnect/reset before headers. reset reason: connection termination'
       expect(failure(errorMessage, { status: 503 }))
         .toEqual({ kind: 'error', failure: { message: errorMessage, code: 'SERVER', status: 503 } })
+    })
+
+    it('preserves HTTP 422 even when error text mentions transport or timeout wording without repeating 422', () => {
+      const errorMessage = '{"code":"compaction_refused","message":"connection reset or timed out"}'
+      expect(failure(errorMessage, { status: 422, headers: { 'request-id': 'req_422' } })).toEqual({
+        kind: 'error',
+        failure: { message: errorMessage, code: 'INVALID_REQUEST', status: 422, requestId: 'req_422' },
+      })
+      expect(mapStopReason(assistant({
+        stopReason: 'error',
+        errorMessage: '422 {"code":"compaction_refused","message":"connection timed out"}',
+      }))).toMatchObject({ kind: 'error', failure: { code: 'INVALID_REQUEST' } })
     })
 
     it('adds the response facts to an overflow the provider rejected', () => {

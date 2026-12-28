@@ -617,6 +617,12 @@ export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {
   temperature?: number
   maxTokens?: number
   /**
+   * Measured prompt input tokens from an authoritative upstream usage reading.
+   * When present, overrides local heuristic input estimation during output-cap
+   * fitting so uncompressed local history does not collapse the requested cap.
+   */
+  readonly measuredInputTokens?: number
+  /**
    * Stop sequences: generation halts as soon as the model produces any one of
    * these strings (adapters map to the provider's stop field, e.g. OpenAI
    * `stop`). The stop string itself is not included in the output.

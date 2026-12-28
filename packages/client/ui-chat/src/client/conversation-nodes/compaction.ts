@@ -4,6 +4,7 @@ import type {
   CompactionSummaryNode, ConversationMatch, ConversationNodeContext, ConversationNodeDefinition,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-compaction/types'
+import { isUpstreamCompactionRefusal } from '@deepseek-ai/dsh-compaction/refusal'
 import { chatNode } from './common.ts'
 import { compactSource, compactSummary, updateCompactionState } from './command.ts'
 
@@ -20,7 +21,7 @@ export type CompactionProgress = {
 } & (
   | { readonly status: 'running' }
   | { readonly status: 'interrupted' }
-  | { readonly status: 'ended'; readonly error?: string }
+  | { readonly status: 'ended'; readonly error?: string; readonly upstreamManaged?: true }
 )
 
 interface CompactionState {
@@ -179,10 +180,12 @@ export const compactionDefinition: ConversationNodeDefinition<CompactionState> =
     }
     if (state.failure !== undefined) {
       const event = state.failure.event
+      const reason = failureReason(event) ?? ''
       const progress: CompactionProgress = {
         kind: 'compaction-progress',
         status: 'ended',
-        error: failureReason(event) ?? '',
+        error: reason,
+        ...isUpstreamCompactionRefusal(reason) ? { upstreamManaged: true as const } : {},
       }
       // The notice stands outside both the step group and whole-Turn folding.
       return chatNode(context, 'compaction', event.seq, progress, { groupTree: 'turn' })

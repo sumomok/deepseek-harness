@@ -4,7 +4,7 @@ import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai
 import { createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { CompactionId } from '@deepseek-ai/dsh-compaction'
 import { SessionId, SessionSeq, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
-import { scanCompactionSession } from '../src/scan.ts'
+import { classifyCompactionError, scanCompactionSession } from '../src/scan.ts'
 
 const MODEL = 'scan-model'
 
@@ -94,5 +94,69 @@ describe('scanCompactionSession counterexamples', () => {
     expect(scan.pending).toEqual({ provider: 'forked', model: 'forked' })
     expect(scan.boundaries.userTurnStarts).toEqual([SessionSeq(2)])
     expect(scan.boundaries.stepStarts).toEqual([SessionSeq(4)])
+  })
+
+  it('preserves failure counts across same-route header and effort updates and resets on route change', async () => {
+    const session = await sessionWithTurn('scan-same-route')
+    appendFailure(session, 'fail-1')
+    // Same-route header update (e.g. tool catalog addition or resume header).
+    session.append('request/header', {
+      header: {
+        config: { provider: MODEL, model: MODEL },
+        tools: [{ name: 'mcp__gateway__find_tools', description: 'Find tools', parameters: { type: 'object' } }],
+      },
+      reason: 'change',
+    })
+    expect(scanCompactionSession(session).seededFailure).toEqual({ count: 1, errorClass: 'connection' })
+
+    // Same-route model/selection update (e.g. reasoning effort change).
+    const append = session.append.bind(session) as (type: string, data: object) => unknown
+    append('model/selection', { provider: MODEL, model: MODEL, reasoningEffort: 'high' })
+    expect(scanCompactionSession(session).seededFailure).toEqual({ count: 1, errorClass: 'connection' })
+
+    appendFailure(session, 'fail-2')
+    expect(scanCompactionSession(session).seededFailure).toEqual({ count: 2, errorClass: 'connection' })
+
+    // Cross-route model/selection resets failure count.
+    appendSelection(session, MODEL, 'other-model')
+    expect(scanCompactionSession(session).seededFailure).toBeUndefined()
+
+    appendFailure(session, 'fail-other')
+    expect(scanCompactionSession(session).seededFailure).toEqual({ count: 1, errorClass: 'connection' })
+
+    // Cross-route request/header resets failure count.
+    session.append('request/header', {
+      header: { config: { provider: 'other-provider', model: 'other-model' } },
+      reason: 'change',
+    })
+    expect(scanCompactionSession(session).seededFailure).toBeUndefined()
+  })
+
+  it('classifies upstream compaction refusals and does not increment durable failure counts for them', async () => {
+    expect(classifyCompactionError('422: {"error":{"code":"compaction_refused"}}')).toBe('upstream-refused')
+    expect(classifyCompactionError('422: {"error":{"code":"compaction_refused","message":"request aborted by upstream"}}')).toBe('upstream-refused')
+    expect(classifyCompactionError('{"code":"upstream_compaction_managed","message":"managed upstream"}')).toBe('upstream-refused')
+    expect(classifyCompactionError({ code: 'client_compaction_disabled' })).toBe('upstream-refused')
+    expect(classifyCompactionError(new Error('wrapped', { cause: { code: 'compaction_not_allowed' } }))).toBe('upstream-refused')
+
+    const session = await sessionWithTurn('scan-upstream-refused')
+    const refusedId = CompactionId('refused-1')
+    session.append('compaction/start', { compactionId: refusedId, turn: 1 })
+    session.append('compaction/end', {
+      compactionId: refusedId,
+      turn: 1,
+      error: '422: {"error":{"code":"compaction_refused"}}',
+    })
+    expect(scanCompactionSession(session).seededFailure).toBeUndefined()
+
+    appendFailure(session, 'transient-1')
+    const refusedId2 = CompactionId('refused-2')
+    session.append('compaction/start', { compactionId: refusedId2, turn: 1 })
+    session.append('compaction/end', {
+      compactionId: refusedId2,
+      turn: 1,
+      error: '{"code":"upstream_compaction_managed"}',
+    })
+    expect(scanCompactionSession(session).seededFailure).toEqual({ count: 1, errorClass: 'connection' })
   })
 })

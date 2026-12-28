@@ -6,14 +6,13 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { CompactionEngine, ManualCompactionError } from '@deepseek-ai/dsh-compaction'
-import { isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction'
+import { CompactionEngine, ManualCompactionError, isCompactCheckpointSource, isUpstreamCompactionRefusal } from '@deepseek-ai/dsh-compaction'
 import type { CompactionResult, CompactionTrigger, ManualCompactionWhileBusy } from '@deepseek-ai/dsh-compaction'
 import type { TokenMeasurement } from '@deepseek-ai/dsh-token-meter'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { EpochHeader, Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, errorChain } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, errorChain, isAgentLoopRequest } from '@deepseek-ai/dsh-llm'
 import type { LlmCallConfig, Message, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-agent'
@@ -75,6 +74,16 @@ function completeRoute(route: { provider?: string; model?: string } | undefined)
   if (route?.provider === undefined || route.provider.length === 0
     || route.model === undefined || route.model.length === 0) return undefined
   return { provider: route.provider, model: route.model }
+}
+
+/** Read the agent's currently selected route when its model accessor is present. */
+function selectedRoute(agent: { readonly model?: Agent['model'] }): SummaryRoute | undefined {
+  return completeRoute(agent.model?.current())
+}
+
+/** Whether two resolved routes differ in provider or model. */
+function routesDiffer(left: SummaryRoute, right: SummaryRoute): boolean {
+  return left.provider !== right.provider || left.model !== right.model
 }
 
 /**
@@ -240,8 +249,57 @@ export class BasicCompactionEngine extends CompactionEngine {
         this.answeredRouteHandle = handle
         return handle
       })
+    this._registerUpstreamOutputCapHint()
     this._registerWaitingCompaction()
     if (this.config.auto) this._registerAutomaticCompaction()
+  }
+
+  /**
+   * Supply authoritative upstream prompt measurements to `LlmRuntime`
+   * output-cap fitting so uncompressed local history does not collapse
+   * `maxTokens` on an upstream-managed route.
+   */
+  private _registerUpstreamOutputCapHint(): void {
+    this.ctx.on('llm/input-tokens', (options) => {
+      if (options.purpose !== undefined
+        || !isAgentLoopRequest(options)
+        || options.sessionId === undefined
+        || options.measuredInputTokens !== undefined) {
+        return undefined
+      }
+      const session = this.ctx.get('sessions')?.get(options.sessionId)
+      if (session === undefined) return undefined
+      if (!this.ctx.tokenMeter.upstreamCompaction(session, {
+        provider: options.provider,
+        model: options.model,
+      }).active) {
+        return undefined
+      }
+      return this.measuredUpstreamInputTokens(session)
+    })
+  }
+
+  /**
+   * Resolve the authoritative prompt token count for an upstream-managed
+   * session: the usage-anchored measurement total first, falling back to
+   * `contextPressure`'s projected tokens when a header change dropped the
+   * measurement anchor.
+   * @param session - live session whose upstream prompt measurement is read.
+   * @returns a positive finite token count, or `undefined` when none is recorded.
+   */
+  private measuredUpstreamInputTokens(session: Session): number | undefined {
+    const measurement = this.ctx.tokenMeter.measure(session)
+    if (measurement.baseline.kind === 'usage'
+      && Number.isFinite(measurement.totalTokens)
+      && measurement.totalTokens > 0) {
+      return measurement.totalTokens
+    }
+    const snapshot = this.ctx.sessionProjections.getProjections(session, ['contextPressure'])
+    if ('error' in snapshot) return undefined
+    const projected = snapshot.values.contextPressure?.projectedTokens
+    return typeof projected === 'number' && Number.isFinite(projected) && projected > 0
+      ? projected
+      : undefined
   }
 
   /** Fail plugin activation when the answered-route projection cannot register. */
@@ -377,9 +435,12 @@ export class BasicCompactionEngine extends CompactionEngine {
       const overflowed = (reason.kind === 'error' || reason.kind === 'aborted')
         && reason.failure.code === CONTEXT_WINDOW_EXCEEDED_CODE
       if ((!cut && !overflowed) || signal.aborted) return next()
-      this.overflowAgents.set(agent.session, agent)
       const target = pressureTarget(agent)
       if (target === undefined) return next()
+      if (cut && !overflowed && this.ctx.tokenMeter.upstreamCompaction(agent.session, target).active) {
+        return next()
+      }
+      this.overflowAgents.set(agent.session, agent)
       const policy = resolveTargetPolicy(this.config, target)
       const retries = this.overflowRetries.get(agent) ?? 0
       if (retries >= policy.maxOverflowRetries) return next()
@@ -569,6 +630,12 @@ export class BasicCompactionEngine extends CompactionEngine {
     prune.pruneSession(agent.session)
   }
 
+  /** Whether `route` itself has already refused compaction on `session`. */
+  private isRouteRefused(session: Session, route: SummaryRoute): boolean {
+    const status = this.ctx.tokenMeter.upstreamCompaction(session, route)
+    return status.active && status.reason === 'refused' && status.scope === 'route'
+  }
+
   /**
    * Summarize the replayed conversation region through a direct one-shot
    * `ctx.llm.stream()` call whose prefix reuses the conversation's own system
@@ -593,14 +660,29 @@ export class BasicCompactionEngine extends CompactionEngine {
     const config = target === undefined
       ? this.config
       : resolveTargetPolicy(this.config, target)
+    const selected = selectedRoute(agent)
+    if (target !== undefined && selected !== undefined
+      && config.summarizationProvider.length === 0
+      && routesDiffer(target, selected)
+      && this.isRouteRefused(agent.session, target)
+      && !this.isRouteRefused(agent.session, selected)) {
+      this.ctx.logger.info(
+        `compaction summary: skipping refused route ${target.provider}/${target.model}; `
+        + `summarizing directly on selected model ${selected.provider}/${selected.model}`,
+      )
+      return summarizeWithLlm(this.ctx, resolveTargetPolicy(this.config, selected), input, agent, selected, signal)
+    }
     try {
       return await summarizeWithLlm(this.ctx, config, input, agent, target, signal)
     } catch (error: unknown) {
       if (signal?.aborted === true || target === undefined
         || config.summarizationProvider.length > 0 || isSummaryInputFailure(error)) throw error
-      const selected = completeRoute(agent.model.current())
-      if (selected === undefined
-        || (selected.provider === target.provider && selected.model === target.model)) throw error
+      if (selected === undefined || !routesDiffer(target, selected)) throw error
+      if (isUpstreamCompactionRefusal(error)) {
+        if (selected.provider === target.provider || this.isRouteRefused(agent.session, selected)) {
+          throw error
+        }
+      }
       this.ctx.logger.warn(
         `compaction summary on ${target.provider}/${target.model} failed: ${errorChain(error)}; `
         + `retrying on the selected model ${selected.provider}/${selected.model}`,
@@ -631,25 +713,8 @@ export class BasicCompactionEngine extends CompactionEngine {
     const target = scan.pending ?? scan.durable
     if (target === undefined) return null
     const policy = resolveTargetPolicy(this.config, target)
+    const upstream = this.ctx.tokenMeter.upstreamCompaction(agent.session, target)
     const breakerKey = `${String(agent.session.id)}:${target.provider}/${target.model}`
-    let breaker = this.summaryFailures.get(breakerKey)
-    if (breaker === undefined) {
-      breaker = scan.latestRoute?.provider === target.provider
-        && scan.latestRoute.model === target.model
-        ? scan.seededFailure
-        : undefined
-      if (breaker !== undefined) this.summaryFailures.set(breakerKey, breaker)
-    }
-    if (policy.maxConsecutiveFailures > 0 && breaker !== undefined
-      && breaker.count >= policy.maxConsecutiveFailures) {
-      this.ctx.logger.info(
-        'compaction (pressure): circuit open for %s after %d consecutive %s failures; skipping',
-        breakerKey, breaker.count, breaker.errorClass,
-      )
-      return null
-    }
-    const meter = this.ctx.tokenMeter
-    let measurement = meter.measure(agent.session, agent.session.requestHeader())
     switch (trigger) {
       case 'context-overflow':
         break
@@ -659,13 +724,47 @@ export class BasicCompactionEngine extends CompactionEngine {
       default:
         assertNever(trigger, 'compaction trigger')
     }
+    if (trigger === 'pressure') {
+      if (upstream.active) {
+        this.ctx.logger.info(
+          'compaction (pressure): skipping %s/%s; upstream-managed compaction is active (%s, %s)',
+          target.provider, target.model, upstream.reason, upstream.scope,
+        )
+        return null
+      }
+      let breaker = this.summaryFailures.get(breakerKey)
+      if (breaker === undefined) {
+        breaker = scan.latestRoute?.provider === target.provider
+          && scan.latestRoute.model === target.model
+          ? scan.seededFailure
+          : undefined
+        if (breaker !== undefined) this.summaryFailures.set(breakerKey, breaker)
+      }
+      if (policy.maxConsecutiveFailures > 0 && breaker !== undefined
+        && breaker.count >= policy.maxConsecutiveFailures) {
+        this.ctx.logger.info(
+          'compaction (pressure): circuit open for %s after %d consecutive %s failures; skipping',
+          breakerKey, breaker.count, breaker.errorClass,
+        )
+        return null
+      }
+    }
 
     // Pruning is optional so compaction-basic remains independently composable.
     // Overflow always qualifies; pressure first resolves the routed model's
     // capacity and checks its target-specific threshold.
+    const meter = this.ctx.tokenMeter
     const prune = this.ctx.get('toolResultPruner')
 
     if (trigger === 'context-overflow') {
+      if (upstream.active && upstream.reason === 'refused' && upstream.scope === 'route') {
+        this.ctx.logger.info(
+          'compaction (context-overflow): skipping %s/%s; route already refused compaction',
+          target.provider, target.model,
+        )
+        return null
+      }
+      let measurement = meter.measure(agent.session, agent.session.requestHeader())
       let preview: PrunePreview | undefined
       let previewData: ReturnType<BasicCompactionEngine['previewMeasurement']> | undefined
       let legacyPrune = false
@@ -680,8 +779,10 @@ export class BasicCompactionEngine extends CompactionEngine {
       }
       const range = selectCompactableRange(agent.session, measurement, 0, false)
       if (range === null) {
-        if (preview !== undefined && prune !== undefined) await this.applyToolResultPreview(agent, prune, preview)
-        else if (legacyPrune && prune !== undefined) await this.applyToolResultPruning(agent, prune)
+        if (!upstream.active) {
+          if (preview !== undefined && prune !== undefined) await this.applyToolResultPreview(agent, prune, preview)
+          else if (legacyPrune && prune !== undefined) await this.applyToolResultPruning(agent, prune)
+        }
         return null
       }
       const tools = this.summaryToolsForAgent(agent)
@@ -691,10 +792,13 @@ export class BasicCompactionEngine extends CompactionEngine {
         Number.POSITIVE_INFINITY,
         previewData === undefined ? undefined : { messages: previewData.messages, tokens: previewData.tokens },
         tools)
+      this.summaryFailures.delete(breakerKey)
       if (preview !== undefined && prune !== undefined) await this.applyToolResultPreview(agent, prune, preview)
       else if (legacyPrune && prune !== undefined) await this.applyToolResultPruning(agent, prune)
       return result
     }
+
+    let measurement = meter.measure(agent.session, agent.session.requestHeader())
 
     const info = await this.ctx.llm.resolveModelInfo(target.provider, target.model, signal)
     assertNoActiveCompaction(agent.session, 'automatic pressure compaction')
@@ -838,6 +942,13 @@ export class BasicCompactionEngine extends CompactionEngine {
           spec.thresholdTokens - (measurement.totalTokens - rangeTokens))
         result = committed
       } catch (error: unknown) {
+        if (isUpstreamCompactionRefusal(error)) {
+          this.ctx.logger.info(
+            'compaction (pressure): upstream service manages compaction for %s/%s; deferring automatic compaction',
+            target.provider, target.model,
+          )
+          return result
+        }
         const errorClass = error instanceof SummaryRejectedError
           ? 'review-rejected'
           : classifyCompactionError(error)
@@ -1114,9 +1225,21 @@ export class BasicCompactionEngine extends CompactionEngine {
     const conversation = conversationTarget(agent, this.answeredRouteHandle?.stateOf(agent.session) ?? null)
     if (conversation === undefined) return undefined
     const policy = resolveTargetPolicy(this.config, conversation)
-    const summaryTarget = policy.summarizationProvider.length === 0
+    let summaryTarget = policy.summarizationProvider.length === 0
       ? conversation
       : { provider: policy.summarizationProvider, model: policy.summarizationModel }
+    if (policy.summarizationProvider.length === 0) {
+      const selected = selectedRoute(agent)
+      if (selected !== undefined
+        && routesDiffer(conversation, selected)
+        && this.isRouteRefused(agent.session, conversation)
+        && !this.isRouteRefused(agent.session, selected)) {
+        const selectedPolicy = resolveTargetPolicy(this.config, selected)
+        summaryTarget = selectedPolicy.summarizationProvider.length === 0
+          ? selected
+          : { provider: selectedPolicy.summarizationProvider, model: selectedPolicy.summarizationModel }
+      }
+    }
     return this.summaryTools(agent, summaryTarget)
   }
 
@@ -1218,7 +1341,21 @@ export class BasicCompactionEngine extends CompactionEngine {
     header: EpochHeader,
     signal: AbortSignal,
   ): Promise<CompactionResult | null> {
-    const target = header.config
+    const source = agent.session.requestHeader()?.config
+    const destination = header.config
+    const sameProvider = source !== undefined && source.provider === destination.provider
+    if (sameProvider) {
+      const upstream = this.ctx.tokenMeter.upstreamCompaction(agent.session, destination)
+      if (upstream.active) {
+        this.ctx.logger.info(
+          'compaction (model switch): skipping %s/%s -> %s/%s; upstream-managed compaction is active (%s, %s)',
+          source.provider, source.model, destination.provider, destination.model,
+          upstream.reason, upstream.scope,
+        )
+        return null
+      }
+    }
+    const target = destination
     const policy = resolveTargetPolicy(this.config, target)
     const meter = this.ctx.tokenMeter
     let measurement = meter.measure(agent.session, header)
@@ -1262,25 +1399,36 @@ export class BasicCompactionEngine extends CompactionEngine {
       }
       // Model switching likewise terminates on its retry budget rather than
       // rejecting a summary before that budget has a chance to recover.
-      result = await this.compactRange(
-        range.start,
-        range.end,
-        agent,
-        {
-          owner: 'current-turn',
-          stability: 'whole-surface',
-          manual: false,
-          summaryMaxRatio: Number.POSITIVE_INFINITY,
-          checkpointReadback: this.config.checkpointReadback,
-          quoteTokens: spec.quoteTokens,
-          quoteBeforeSummary: spec.quoteBeforeSummary,
-          includeFailedToolCalls: spec.includeFailedToolCalls,
-          maxSummaryOmissions: spec.maxSummaryOmissions,
-          toolResultLimits: spec.summaryToolResultLimits,
-          ...(summaryTools === undefined ? {} : { tools: summaryTools }),
-        },
-        signal,
-      )
+      try {
+        result = await this.compactRange(
+          range.start,
+          range.end,
+          agent,
+          {
+            owner: 'current-turn',
+            stability: 'whole-surface',
+            manual: false,
+            summaryMaxRatio: Number.POSITIVE_INFINITY,
+            checkpointReadback: this.config.checkpointReadback,
+            quoteTokens: spec.quoteTokens,
+            quoteBeforeSummary: spec.quoteBeforeSummary,
+            includeFailedToolCalls: spec.includeFailedToolCalls,
+            maxSummaryOmissions: spec.maxSummaryOmissions,
+            toolResultLimits: spec.summaryToolResultLimits,
+            ...(summaryTools === undefined ? {} : { tools: summaryTools }),
+          },
+          signal,
+        )
+      } catch (error: unknown) {
+        if (sameProvider && isUpstreamCompactionRefusal(error)) {
+          this.ctx.logger.info(
+            'compaction (model switch): upstream service refused pre-switch compaction for %s/%s -> %s/%s; allowing switch',
+            source.provider, source.model, destination.provider, destination.model,
+          )
+          return null
+        }
+        throw error
+      }
       measurement = meter.measure(agent.session, header)
       occupancy = this.occupancyTokens(agent.session, measurement)
       if (occupancy < spec.thresholdTokens) return result

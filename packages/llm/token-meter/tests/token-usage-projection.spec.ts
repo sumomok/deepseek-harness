@@ -510,7 +510,7 @@ describe('contextPressure session projection', () => {
     recordContext(session, 'small', 64_000)
     usageChunk(session, { inputTokens: 42, outputTokens: 2 }, 1, 1)
     const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
-    expect(checkpoint.contextPressure?.ver).toBe(6)
+    expect(checkpoint.contextPressure?.ver).toBe(7)
 
     await meterFiber.dispose()
     expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('contextPressure')
@@ -557,6 +557,31 @@ describe('contextPressure session projection', () => {
     const compacted = pressure(ctx, session)
     expect(compacted.pressureTokens).toBe(900)
     expect(compacted.projectedTokens).toBeLessThan(beforeCompaction!)
+  })
+
+  it('ignores zero-prompt usage from aborted attempts or interrupted assistant messages', async () => {
+    const { ctx, session } = await harness()
+    recordContext(session, 'large', 128_000)
+    appendUser(session, 'initial user prompt')
+    startStep(session, 1, 1)
+    appendAssistant(session, 'real assistant reply', { inputTokens: 12_000, outputTokens: 200 }, 1, 1)
+    session.append('step/end', { turn: 1, step: 1 })
+    const beforeZero = pressure(ctx, session)
+    expect(beforeZero.pressureTokens).toBe(12_000)
+    expect(beforeZero.projectedTokens).toBeGreaterThan(12_000)
+
+    // Aborted assistant/attempt with zero prompt usage must not clobber pressureTokens or projectedTokens to 0.
+    startStep(session, 2, 1)
+    usageChunk(session, { inputTokens: 0, outputTokens: 0 }, 2, 1)
+    expect(pressure(ctx, session).pressureTokens).toBe(12_000)
+    expect(pressure(ctx, session).projectedTokens).toBe(beforeZero.projectedTokens)
+
+    // Interrupted assistant/message carrying zero prompt usage also preserves prior pressure
+    // (projectedTokens stays anchored to 12_000 plus the new surface node, never collapsing to 0).
+    appendAssistant(session, '', { inputTokens: 0, outputTokens: 0 }, 2, 1)
+    session.append('step/end', { turn: 2, step: 1 })
+    expect(pressure(ctx, session).pressureTokens).toBe(12_000)
+    expect(pressure(ctx, session).projectedTokens).toBeGreaterThanOrEqual(beforeZero.projectedTokens!)
   })
 
   it.each(['start', 'end'] as const)('rejects a shadow claim with a mismatched %s endpoint', async (endpoint) => {

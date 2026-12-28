@@ -252,6 +252,7 @@ describe('/compact human command', () => {
     ['summary', 'Compaction could not produce a useful summary. The attempt is recorded in the session log.'],
     ['commit', 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session state before retrying.'],
     ['persistence', 'Compaction finished, but the session could not be saved.'],
+    ['upstream-managed', 'Compaction is managed automatically by the current model service.'],
   ] as const)('maps expected %s failures to direct errors', async (code, text) => {
     const test = await harness()
     test.compact.failure = new ManualCompactionError(code, 'backend detail')

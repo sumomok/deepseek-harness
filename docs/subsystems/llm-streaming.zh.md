@@ -714,6 +714,12 @@ interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {
   temperature?: number
   maxTokens?: number
   /**
+   * Measured prompt input tokens from an authoritative upstream usage reading.
+   * When present, overrides local heuristic input estimation during output-cap
+   * fitting so uncompressed local history does not collapse the requested cap.
+   */
+  readonly measuredInputTokens?: number
+  /**
    * Stop sequences: generation halts as soon as the model produces any one of
    * these strings (adapters map to the provider's stop field, e.g. OpenAI
    * `stop`). The stop string itself is not included in the output.
@@ -1356,6 +1362,25 @@ The provider topology changed: an adapter registered or unregistered routes, or 
 ```
 
 Source: [`packages/llm/llm/src/types.ts`](../../packages/llm/llm/src/types.ts)
+
+<a id="llminput-tokens--bail"></a>
+
+#### `llm/input-tokens` — bail
+
+Resolve an authoritative input token count for output-cap fitting when the caller did not supply `measuredInputTokens`.
+
+```ts cordis-catalog
+/**
+ * Resolve an authoritative input token count for output-cap fitting when
+ * the caller did not supply `measuredInputTokens`.
+ * @param options - projected request options before output-cap fitting.
+ * @returns a positive finite input token count, or `undefined` to fall back to local estimation.
+ * @mode bail
+ */
+'llm/input-tokens'(options: GenerateOptions): number | undefined
+```
+
+Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
 
 <a id="llmmodels-updated--emit"></a>
 

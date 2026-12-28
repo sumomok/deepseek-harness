@@ -23,6 +23,7 @@ export type { RecoveryAddress, RecoverySpillRef } from './recovery.ts'
 // source vocabulary through the type-only `./types` leaf.
 export { compactCheckpointSource, isCompactCheckpointSource } from './checkpoint.ts'
 export type { CompactionCheckpointSource } from './types.ts'
+export { isUpstreamCompactionRefusal } from './refusal.ts'
 
 /** Why automatic policy is asking a backend to consider compaction. */
 export type CompactionTrigger = 'pressure' | 'context-overflow'
@@ -35,6 +36,7 @@ export type ManualCompactionErrorCode =
   | 'summary'
   | 'commit'
   | 'persistence'
+  | 'upstream-managed'
 
 /**
  * Expected manual-compaction failure suitable for a direct human-command result.

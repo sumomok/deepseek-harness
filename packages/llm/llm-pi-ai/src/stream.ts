@@ -79,6 +79,7 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
   // JSON body alone, so a reported status replaces the scan of quoted bodies.
   const statusSource = status === undefined ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status)
   if (/\b(?:401|403)\b/.test(statusSource)) return 'AUTH'
+  if (status === 422 || /\b422\b/.test(statusSource)) return 'INVALID_REQUEST'
   if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE
   if (/\b429\b/.test(statusSource) || /rate.?limit/i.test(message)) return 'RATE_LIMIT'
   // A rejected request body (gateway or provider size cap): resending the
@@ -113,6 +114,7 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
  */
 function failedResponse(message: string, response: ProviderResponse | undefined): ProviderResponse | undefined {
   if (response === undefined || !(response.status >= 400)) return undefined
+  if (response.status === 422) return response
   if (transportCode(message) !== undefined && !new RegExp(`\\b${String(response.status)}\\b`).test(message)) return undefined
   return response
 }

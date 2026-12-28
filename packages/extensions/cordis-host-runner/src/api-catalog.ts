@@ -3676,9 +3676,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'true when a healing replacement was appended.',
       },
       {
-        signature: 'async preview(session: Session, scope?: Agent): Promise<MicrocompactPreview>',
+        signature: 'async preview( session: Session, scope?: Agent, modelSelection?: Readonly<ModelSelection>, ): Promise<MicrocompactPreview>',
         description: 'Plan one idle pass without appending or saving anything.',
-        parameters: [{ name: 'session', description: 'session whose durable activity and surface are inspected.' }, { name: 'scope', description: 'agent whose tool visibility decides model readback; omitted checks the global view.' }],
+        parameters: [{ name: 'session', description: 'session whose durable activity and surface are inspected.' }, { name: 'scope', description: 'agent whose tool visibility decides model readback; omitted checks the global view.' }, { name: 'modelSelection', description: 'optional pending route for the upcoming step; overrides agent and header routes.' }],
         returns: 'planned replacements and reasons for refusals.',
       },
       {
@@ -3688,9 +3688,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'landed entries and the count of stale entries.',
       },
       {
-        signature: 'async runIdle(agent: Agent): Promise<MicrocompactResult>',
+        signature: 'async runIdle(agent: Agent, modelSelection?: Readonly<ModelSelection>): Promise<MicrocompactResult>',
         description: 'Run the idle path for one pre-step. Heals an interrupted marker, plans, and applies at most once per durable idle window.',
-        parameters: [{ name: 'agent', description: 'agent whose session is inspected.' }],
+        parameters: [{ name: 'agent', description: 'agent whose session is inspected.' }, { name: 'modelSelection', description: 'optional pending route for the upcoming step; overrides agent and header routes.' }],
         returns: 'the applied result, or an empty result when this window was already attempted.',
       },
     ],
@@ -6092,7 +6092,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'measure(session: Session, requestHeader?: EpochHeader): TokenMeasurement',
-        description: 'Measure current request pressure and surface through the durable tail.\n\nThe effective envelope\'s routed provider/model selects the request-image pricing every node is priced under: a route whose adapter declares image pricing charges each retained image its visual tokens plus its model-visible text, while other routes keep the fixed heuristic. Provider usage is reused only when the latest successful call\'s canonical request envelope matches `requestHeader` and its total is no lower than that call\'s full route-priced anchor; otherwise the complete envelope and surface are repriced. The anchor includes all surface nodes immediately before the assistant message, including inputs admitted after step/start.\n\n`requestHeader` replaces the latest logged envelope for pressure and node pricing; the node set always describes the current session surface. Every call clones those positional nodes, so measurement is O(surface).',
+        description: 'Measure current request pressure and surface through the durable tail.\n\nThe effective envelope\'s routed provider/model selects the request-image pricing every node is priced under: a route whose adapter declares image pricing charges each retained image its visual tokens plus its model-visible text, while other routes keep the fixed heuristic. Provider usage is reused only when the latest successful call\'s canonical request envelope matches `requestHeader` and either its total is no lower than that call\'s full route-priced anchor or the route is upstream-managed with positive prompt usage; otherwise the complete envelope and surface are repriced. The anchor includes all surface nodes immediately before the assistant message, including inputs admitted after step/start.\n\n`requestHeader` replaces the latest logged envelope for pressure and node pricing; the node set always describes the current session surface. Every call clones those positional nodes, so measurement is O(surface).',
         parameters: [{ name: 'session', description: 'session to replay through its current durable tail.' }, { name: 'requestHeader', description: 'optional effective request envelope replacing the latest logged header.' }],
         returns: 'a detached deeply immutable pressure and surface measurement.',
       },
@@ -6101,6 +6101,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Whether the current surface contains any `system/message` node, including an empty system node, using the same replay state as `measure`.',
         parameters: [{ name: 'session', description: 'session whose current durable tail is synchronized.' }],
         returns: 'true when a system/message is on the current surface.',
+      },
+      {
+        signature: 'upstreamCompaction( session: Session, target?: { readonly provider: string; readonly model: string }, ): UpstreamCompactionStatus',
+        description: 'Report whether an upstream gateway or provider is managing context compaction for the target route or the session\'s active route.',
+        parameters: [{ name: 'session', description: 'session whose durable tail is synchronized.' }, { name: 'target', description: 'optional explicit provider/model route to query.' }],
+        returns: 'active status with evidence reason and scope, or `{ active: false }`.',
       },
       {
         signature: 'estimateMessage(message: Message): number',
@@ -7583,6 +7589,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'The provider topology changed: an adapter registered or unregistered routes, or the configurable-provider directory gained or lost entries.',
     description: 'The provider topology changed: an adapter registered or unregistered routes, or the configurable-provider directory gained or lost entries. This payload-free registry notification fires at each commit point (including registration disposal); consumers re-read `listProviders()`, `listModels()`, or `listConfigurableProviders()` for the new state. Observer failures are contained and cannot veto the registry mutation.',
     parameters: [],
+  },
+  {
+    name: 'llm/input-tokens',
+    mode: 'bail',
+    signature: '\'llm/input-tokens\'(options: GenerateOptions): number | undefined',
+    summary: 'Resolve an authoritative input token count for output-cap fitting when the caller did not supply `measuredInputTokens`.',
+    description: 'Resolve an authoritative input token count for output-cap fitting when the caller did not supply `measuredInputTokens`.',
+    parameters: [{ name: 'options', description: 'projected request options before output-cap fitting.' }],
   },
   {
     name: 'llm/models-updated',
@@ -10246,7 +10260,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GenerateOptions',
-    declaration: 'export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {\n    provider: string;\n    model: string;\n    reasoningEffort?: ReasoningEffortId;\n    messages: RequestMessage[];\n    system?: string;\n    tools?: ToolSchema[];\n    toolHistory?: ToolHistory;\n    toolChoice?: {\n        type: \'any\';\n    };\n    temperature?: number;\n    maxTokens?: number;\n    stop?: string[];\n    signal?: AbortSignal;\n    sessionId?: Branded<\'SessionId\'>;\n    purpose?: Purpose;\n}',
+    declaration: 'export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {\n    provider: string;\n    model: string;\n    reasoningEffort?: ReasoningEffortId;\n    messages: RequestMessage[];\n    system?: string;\n    tools?: ToolSchema[];\n    toolHistory?: ToolHistory;\n    toolChoice?: {\n        type: \'any\';\n    };\n    temperature?: number;\n    maxTokens?: number;\n    readonly measuredInputTokens?: number;\n    stop?: string[];\n    signal?: AbortSignal;\n    sessionId?: Branded<\'SessionId\'>;\n    purpose?: Purpose;\n}',
   },
   {
     name: 'GenericCallView',
@@ -11470,7 +11484,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'MicrocompactSkipReason',
-    declaration: 'export type MicrocompactSkipReason = \'disabled\' | \'no-readback\' | \'active-compaction\' | \'active-job\' | \'active-subagent\' | \'not-idle\' | \'below-count\' | \'below-tokens\' | \'no-candidates\';',
+    declaration: 'export type MicrocompactSkipReason = \'disabled\' | \'upstream-managed\' | \'no-readback\' | \'active-compaction\' | \'active-job\' | \'active-subagent\' | \'not-idle\' | \'below-count\' | \'below-tokens\' | \'no-candidates\';',
   },
   {
     name: 'MissingSessionWorktree',
@@ -14919,6 +14933,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'UpdateTeamTaskRequest',
     declaration: 'export interface UpdateTeamTaskRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedRevision: number;\n    readonly action: TeamTaskAction;\n    readonly subject?: string;\n    readonly description?: string;\n    readonly blockedBy?: readonly TeamTaskId[];\n    readonly writeScopes?: readonly string[];\n    readonly owner?: SessionId;\n}',
+  },
+  {
+    name: 'UpstreamCompactionStatus',
+    declaration: 'export type UpstreamCompactionStatus = {\n    readonly active: false;\n} | {\n    readonly active: true;\n    readonly reason: \'refused\' | \'usage-drop\';\n    readonly scope: \'route\' | \'provider-inherited\';\n};',
   },
   {
     name: 'UpstreamSkillSelection',

@@ -15,6 +15,7 @@ export const COMPACT_RESULT_TEXT = {
   summary: 'Compaction could not produce a useful summary. The attempt is recorded in the session log.',
   commit: 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session state before retrying.',
   persistence: 'Compaction finished, but the session could not be saved.',
+  'upstream-managed': 'Compaction is managed automatically by the current model service.',
 } as const
 
 /** A key of {@link COMPACT_RESULT_TEXT}. */

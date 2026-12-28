@@ -12,6 +12,15 @@ export type { ContextBreakdownProjection, ContextPressureProjection, TokenUsageP
 /** Token-meter plugin configuration; the fixed estimator has no settings. */
 export type TokenMeterConfig = Record<string, never>
 
+/** Whether an upstream gateway or provider is managing context compaction for a route. */
+export type UpstreamCompactionStatus =
+  | { readonly active: false }
+  | {
+    readonly active: true
+    readonly reason: 'refused' | 'usage-drop'
+    readonly scope: 'route' | 'provider-inherited'
+  }
+
 /** The baseline from which a signed surface delta produces current pressure. */
 export type TokenMeasurementBaseline =
   | { readonly kind: 'none'; readonly tokens: 0 }

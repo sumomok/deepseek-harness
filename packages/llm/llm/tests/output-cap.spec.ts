@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import LlmRuntime, { createMessage, createSystemMessage, createUserMessage, LlmAdapter } from '../src/index.ts'
+import LlmRuntime, { createMessage, createSystemMessage, createUserMessage, isAgentLoopRequest, LlmAdapter, markAgentLoopRequest } from '../src/index.ts'
 import type { FinishReason, GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '../src/index.ts'
 import { estimateRequestInputTokens, fitOutputCap, fittedRequestCap } from '../src/output-cap.ts'
 
@@ -37,6 +37,19 @@ describe('fitOutputCap', () => {
     expect(inputTokens).toBeGreaterThan(1_000)
     expect(fitOutputCap({ system: 'outer', messages, tools, maxTokens: 3_000 }, 4_000))
       .toBe(fittedRequestCap(3_000, 4_000, inputTokens))
+  })
+
+  it('prefers measuredInputTokens over local heuristic estimation when provided', () => {
+    const messages = [
+      createUserMessage({ content: [{ type: 'text', text: 'a'.repeat(400_000) }], source: { kind: 'user' } }),
+    ]
+    // Local heuristic exceeds the 100,000-token context window and would floor at 1,024.
+    expect(fitOutputCap({ messages, maxTokens: 16_000 }, 100_000)).toBe(1_024)
+    // Authoritative upstream prompt measurement preserves the full configured cap.
+    expect(fitOutputCap({ messages, maxTokens: 16_000, measuredInputTokens: 20_000 }, 100_000))
+      .toBe(fittedRequestCap(16_000, 100_000, 20_000))
+    expect(fitOutputCap({ messages, maxTokens: 16_000, measuredInputTokens: 20_000 }, 100_000))
+      .toBe(16_000)
   })
 })
 
@@ -80,6 +93,8 @@ describe('estimateRequestInputTokens', () => {
 /** Finishes every reply with one reason on a route with a 10,000-token context window. */
 class FinishingAdapter extends LlmAdapter {
   readonly sentCaps: (number | undefined)[] = []
+  readonly sentMeasured: (number | undefined)[] = []
+  readonly sentIsLoop: boolean[] = []
 
   constructor(private readonly reason: FinishReason) {
     super()
@@ -91,6 +106,8 @@ class FinishingAdapter extends LlmAdapter {
 
   override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.sentCaps.push(options.maxTokens)
+    this.sentMeasured.push(options.measuredInputTokens)
+    this.sentIsLoop.push(isAgentLoopRequest(options))
     yield { type: 'finish', reason: this.reason }
   }
 }
@@ -134,5 +151,64 @@ describe('LlmRuntime output cap', () => {
     const { adapter, reason } = await finish({ kind: 'stop' }, 8_000)
     expect(adapter.sentCaps[0]).toBeLessThan(4_000)
     expect(reason).toEqual({ kind: 'stop' })
+  })
+
+  it('uses measuredInputTokens when fitting maxTokens at adapter dispatch', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new FinishingAdapter({ kind: 'stop' })
+    ctx.llm.registerAdapter(['fitted'], adapter)
+    try {
+      const messages = [createUserMessage({ content: [{ type: 'text', text: 'a'.repeat(50_000) }], source: { kind: 'user' } })]
+      for await (const _chunk of ctx.llm.stream({
+        provider: 'fitted',
+        model: 'fitted',
+        messages,
+        maxTokens: 4_000,
+        measuredInputTokens: 2_000,
+      })) { /* drain */ }
+      expect(adapter.sentCaps).toEqual([4_000])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('resolves measuredInputTokens via llm/input-tokens bail without overriding caller values or losing loop identity', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const adapter = new FinishingAdapter({ kind: 'stop' })
+    ctx.llm.registerAdapter(['fitted'], adapter)
+    let bailCalls = 0
+    ctx.on('llm/input-tokens', (options) => {
+      bailCalls += 1
+      return isAgentLoopRequest(options) ? 2_000 : undefined
+    })
+    try {
+      const messages = [createUserMessage({ content: [{ type: 'text', text: 'a'.repeat(50_000) }], source: { kind: 'user' } })]
+      const loopRequest = markAgentLoopRequest(Object.freeze({
+        provider: 'fitted',
+        model: 'fitted',
+        messages,
+        maxTokens: 4_000,
+      }))
+      for await (const _chunk of ctx.llm.stream(loopRequest)) { /* drain */ }
+      expect(bailCalls).toBe(1)
+      expect(adapter.sentCaps).toEqual([4_000])
+      expect(adapter.sentMeasured).toEqual([2_000])
+      expect(adapter.sentIsLoop).toEqual([true])
+
+      // Caller-supplied measuredInputTokens bypasses the bail event.
+      for await (const _chunk of ctx.llm.stream({
+        provider: 'fitted',
+        model: 'fitted',
+        messages,
+        maxTokens: 4_000,
+        measuredInputTokens: 1_500,
+      })) { /* drain */ }
+      expect(bailCalls).toBe(1)
+      expect(adapter.sentMeasured).toEqual([2_000, 1_500])
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 })

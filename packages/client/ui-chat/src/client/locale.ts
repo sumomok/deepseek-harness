@@ -179,6 +179,8 @@ export const zh = {
   'message.compaction.commandTitle': 'compact',
   'message.compaction.failed': '上下文压缩失败',
   'message.compaction.failed.detail': '这次没能整理出摘要，稍后会再试一次。',
+  'message.compaction.upstreamManaged': '已由模型服务自动管理上下文',
+  'message.compaction.upstreamManaged.detail': '当前模型服务会自动压缩对话上下文，不再重复尝试本地压缩。',
   'message.compaction.waiting': '等待压缩…',
   'message.compaction.exited': '压缩没有完成（应用中途退出）',
   'message.compaction.result.usage': '用法：/compact（不带参数）',
@@ -189,6 +191,7 @@ export const zh = {
   'message.compaction.result.summary': '没能生成有用的摘要，这次尝试已记入会话日志',
   'message.compaction.result.commit': '压缩没有完整结束，部分会话历史可能已改变；重试前请先查看当前会话',
   'message.compaction.result.persistence': '压缩已完成，但会话没能保存',
+  'message.compaction.result.upstreamManaged': '当前模型服务已自动管理上下文压缩，无需手动压缩。',
   'message.think': '思考',
   'message.unknownSurface': '未知 surface 事件：{type}',
   'message.unknownBlock': '未知内容块',
@@ -427,6 +430,8 @@ export const en = {
   'message.compaction.commandTitle': 'compact',
   'message.compaction.failed': 'Context compaction failed',
   'message.compaction.failed.detail': 'The summary could not be written this time. It will be tried again.',
+  'message.compaction.upstreamManaged': 'Context managed by model service',
+  'message.compaction.upstreamManaged.detail': 'The current model service compacts context automatically. Local compaction will not be retried.',
   'message.compaction.waiting': 'Waiting to compact…',
   'message.compaction.exited': 'Compaction did not finish (the app exited)',
   'message.compaction.result.usage': 'Usage: /compact (no arguments)',
@@ -437,6 +442,7 @@ export const en = {
   'message.compaction.result.summary': 'Compaction could not produce a useful summary. The attempt is recorded in the session log.',
   'message.compaction.result.commit': 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session before retrying.',
   'message.compaction.result.persistence': 'Compaction finished, but the session could not be saved.',
+  'message.compaction.result.upstreamManaged': 'Context compaction is already managed automatically by the current model service.',
   'message.think': 'Think',
   'message.unknownSurface': 'Unknown surface event: {type}',
   'message.unknownBlock': 'Unknown content block',
@@ -729,6 +735,8 @@ export const ja = {
   'referent.notFound': 'This file no longer exists — it may have been moved or deleted.',
   'message.compaction.failed': 'Context compaction failed',
   'message.compaction.failed.detail': 'The summary could not be written this time. It will be tried again.',
+  'message.compaction.upstreamManaged': 'モデルサービスがコンテキストを自動管理しています',
+  'message.compaction.upstreamManaged.detail': '現在のモデルサービスが会話コンテキストを自動で圧縮するため、ローカルでの圧縮は再試行しません。',
   'message.compaction.waiting': 'Waiting to compact…',
   'message.compaction.exited': 'Compaction did not finish (the app exited)',
   'message.compaction.result.usage': 'Usage: /compact (no arguments)',
@@ -739,6 +747,7 @@ export const ja = {
   'message.compaction.result.summary': 'Compaction could not produce a useful summary. The attempt is recorded in the session log.',
   'message.compaction.result.commit': 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session before retrying.',
   'message.compaction.result.persistence': 'Compaction finished, but the session could not be saved.',
+  'message.compaction.result.upstreamManaged': 'コンテキストの圧縮は現在のモデルサービスによって自動管理されているため、手動で圧縮する必要はありません。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -974,6 +983,8 @@ export const es = {
   'referent.notFound': 'This file no longer exists — it may have been moved or deleted.',
   'message.compaction.failed': 'Context compaction failed',
   'message.compaction.failed.detail': 'The summary could not be written this time. It will be tried again.',
+  'message.compaction.upstreamManaged': 'Contexto gestionado por el servicio del modelo',
+  'message.compaction.upstreamManaged.detail': 'El servicio del modelo actual compacta el contexto automáticamente. No se volverá a intentar la compactación local.',
   'message.compaction.waiting': 'Waiting to compact…',
   'message.compaction.exited': 'Compaction did not finish (the app exited)',
   'message.compaction.result.usage': 'Usage: /compact (no arguments)',
@@ -984,6 +995,7 @@ export const es = {
   'message.compaction.result.summary': 'Compaction could not produce a useful summary. The attempt is recorded in the session log.',
   'message.compaction.result.commit': 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session before retrying.',
   'message.compaction.result.persistence': 'Compaction finished, but the session could not be saved.',
+  'message.compaction.result.upstreamManaged': 'La compactación del contexto ya se gestiona automáticamente en el servicio del modelo actual.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -1219,6 +1231,8 @@ export const fr = {
   'referent.notFound': 'This file no longer exists — it may have been moved or deleted.',
   'message.compaction.failed': 'Context compaction failed',
   'message.compaction.failed.detail': 'The summary could not be written this time. It will be tried again.',
+  'message.compaction.upstreamManaged': 'Contexte géré par le service du modèle',
+  'message.compaction.upstreamManaged.detail': 'Le service du modèle actuel compacte automatiquement le contexte. Le compactage local ne sera pas relancé.',
   'message.compaction.waiting': 'Waiting to compact…',
   'message.compaction.exited': 'Compaction did not finish (the app exited)',
   'message.compaction.result.usage': 'Usage: /compact (no arguments)',
@@ -1229,6 +1243,7 @@ export const fr = {
   'message.compaction.result.summary': 'Compaction could not produce a useful summary. The attempt is recorded in the session log.',
   'message.compaction.result.commit': 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session before retrying.',
   'message.compaction.result.persistence': 'Compaction finished, but the session could not be saved.',
+  'message.compaction.result.upstreamManaged': 'Le compactage du contexte est déjà géré automatiquement par le service du modèle actuel.',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -1464,6 +1479,8 @@ export const de = {
   'referent.notFound': 'This file no longer exists — it may have been moved or deleted.',
   'message.compaction.failed': 'Context compaction failed',
   'message.compaction.failed.detail': 'The summary could not be written this time. It will be tried again.',
+  'message.compaction.upstreamManaged': 'Kontext wird vom Modelldienst verwaltet',
+  'message.compaction.upstreamManaged.detail': 'Der aktuelle Modelldienst verdichtet den Kontext automatisch. Die lokale Verdichtung wird nicht erneut versucht.',
   'message.compaction.waiting': 'Waiting to compact…',
   'message.compaction.exited': 'Compaction did not finish (the app exited)',
   'message.compaction.result.usage': 'Usage: /compact (no arguments)',
@@ -1474,6 +1491,7 @@ export const de = {
   'message.compaction.result.summary': 'Compaction could not produce a useful summary. The attempt is recorded in the session log.',
   'message.compaction.result.commit': 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session before retrying.',
   'message.compaction.result.persistence': 'Compaction finished, but the session could not be saved.',
+  'message.compaction.result.upstreamManaged': 'Die Kontextverdichtung wird bereits automatisch vom aktuellen Modelldienst verwaltet.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -1709,6 +1727,8 @@ export const ru = {
   'referent.notFound': 'This file no longer exists — it may have been moved or deleted.',
   'message.compaction.failed': 'Context compaction failed',
   'message.compaction.failed.detail': 'The summary could not be written this time. It will be tried again.',
+  'message.compaction.upstreamManaged': 'Контекст управляется сервисом модели',
+  'message.compaction.upstreamManaged.detail': 'Текущий сервис модели сжимает контекст автоматически. Повторное локальное сжатие выполняться не будет.',
   'message.compaction.waiting': 'Waiting to compact…',
   'message.compaction.exited': 'Compaction did not finish (the app exited)',
   'message.compaction.result.usage': 'Usage: /compact (no arguments)',
@@ -1719,6 +1739,7 @@ export const ru = {
   'message.compaction.result.summary': 'Compaction could not produce a useful summary. The attempt is recorded in the session log.',
   'message.compaction.result.commit': 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session before retrying.',
   'message.compaction.result.persistence': 'Compaction finished, but the session could not be saved.',
+  'message.compaction.result.upstreamManaged': 'Сжатие контекста уже автоматически управляется текущим сервисом модели.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -1954,6 +1975,8 @@ export const pt = {
   'referent.notFound': 'This file no longer exists — it may have been moved or deleted.',
   'message.compaction.failed': 'Context compaction failed',
   'message.compaction.failed.detail': 'The summary could not be written this time. It will be tried again.',
+  'message.compaction.upstreamManaged': 'Contexto gerenciado pelo serviço do modelo',
+  'message.compaction.upstreamManaged.detail': 'O serviço do modelo atual compacta o contexto automaticamente. A compactação local não será tentada novamente.',
   'message.compaction.waiting': 'Waiting to compact…',
   'message.compaction.exited': 'Compaction did not finish (the app exited)',
   'message.compaction.result.usage': 'Usage: /compact (no arguments)',
@@ -1964,4 +1987,5 @@ export const pt = {
   'message.compaction.result.summary': 'Compaction could not produce a useful summary. The attempt is recorded in the session log.',
   'message.compaction.result.commit': 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session before retrying.',
   'message.compaction.result.persistence': 'Compaction finished, but the session could not be saved.',
+  'message.compaction.result.upstreamManaged': 'A compactação de contexto já é gerenciada automaticamente pelo serviço do modelo atual.',
 } satisfies Record<keyof typeof en, string>

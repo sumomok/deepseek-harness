@@ -18,6 +18,7 @@ const HOST_RESULT_WIRE_VALUES = {
   summary: 'Compaction could not produce a useful summary. The attempt is recorded in the session log.',
   commit: 'Compaction did not finish cleanly; some session history may have changed. Inspect the current session state before retrying.',
   persistence: 'Compaction finished, but the session could not be saved.',
+  'upstream-managed': 'Compaction is managed automatically by the current model service.',
 } as const satisfies typeof COMPACT_RESULT_TEXT
 
 const RESULT_KEYS: Readonly<Record<CompactResultTextKey, ChatKey>> = {
@@ -29,6 +30,7 @@ const RESULT_KEYS: Readonly<Record<CompactResultTextKey, ChatKey>> = {
   summary: 'message.compaction.result.summary',
   commit: 'message.compaction.result.commit',
   persistence: 'message.compaction.result.persistence',
+  'upstream-managed': 'message.compaction.result.upstreamManaged',
 }
 
 const RESULT_KEY_BY_TEXT: ReadonlyMap<string, ChatKey> = new Map(

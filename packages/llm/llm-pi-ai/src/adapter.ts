@@ -490,7 +490,11 @@ export class PiAiAdapter extends LlmAdapter {
       // The last response decides: pi-ai reports each one, and a call it
       // resends ends on the response to the request it sent last.
       let lastResponse: ProviderResponse | undefined
-      const events = snapshot.models.streamSimple(model, context, {
+      // When the caller supplies an authoritative upstream prompt measurement,
+      // omit contextWindow from pi-ai's outbound model so its local message-length
+      // clamp does not collapse maxTokens; toStreamChunks keeps the real window.
+      const streamModel = options.measuredInputTokens === undefined ? model : { ...model, contextWindow: 0 }
+      const events = snapshot.models.streamSimple(streamModel, context, {
         ...profileOptions(profile, reasoning, apiKey),
         onResponse: (response) => { lastResponse = response },
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
