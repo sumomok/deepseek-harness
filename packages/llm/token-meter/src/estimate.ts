@@ -93,6 +93,22 @@ export function estimateMessage(message: Message): number {
 }
 
 /**
+ * Heuristically price only the `reasoning` blocks of an assistant message.
+ * @param message - message to inspect without mutation.
+ * @returns heuristic tokens for assistant reasoning blocks, or 0 for non-assistant messages.
+ */
+export function estimateMessageReasoningTokens(message: Message): number {
+  if (message.role !== 'assistant') return 0
+  let tokens = 0
+  for (const block of message.content) {
+    if (block.type === 'reasoning') {
+      tokens += Math.ceil(block.text.length / CHARS_PER_TOKEN) + BLOCK_OVERHEAD
+    }
+  }
+  return tokens
+}
+
+/**
  * Price the tool-schema part of a canonical request envelope — the envelope's
  * only priced field, since the system prompt is a surface node.
  * @param header - canonical envelope, or undefined before any request.
@@ -166,6 +182,34 @@ export function estimateDenseMessageTokens(message: Message): number {
     switch (block.type) {
       case 'text':
       case 'reasoning':
+        tokens += estimateDenseTextTokens(block.text) + BLOCK_OVERHEAD
+        break
+      case 'tool-call':
+        tokens += Math.ceil(block.name.length / CHARS_PER_TOKEN)
+          + Math.ceil(block.arguments.length / CHARS_PER_TOKEN)
+          + BLOCK_OVERHEAD
+        break
+      default:
+        tokens += estimateStructuralBlock(block)
+    }
+  }
+  return tokens
+}
+
+/**
+ * Price one model-visible message under the dense text profile while excluding
+ * assistant `reasoning` blocks, for single-turn model-switch verification.
+ * @param message - message to price without mutation.
+ * @returns dense non-reasoning token estimate including framing overheads.
+ */
+export function estimateDenseNonReasoningMessageTokens(message: Message): number {
+  if (message.role === 'system') return estimateDenseMessageTokens(message)
+  let tokens = ROLE_OVERHEAD
+  for (const block of message.content) {
+    switch (block.type) {
+      case 'reasoning':
+        break
+      case 'text':
         tokens += estimateDenseTextTokens(block.text) + BLOCK_OVERHEAD
         break
       case 'tool-call':

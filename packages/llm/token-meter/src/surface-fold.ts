@@ -8,7 +8,7 @@
 import { deriveEventMessage } from '@deepseek-ai/dsh-session'
 import type { SessionSeq, SurfaceEvent } from '@deepseek-ai/dsh-session'
 import type { ContentBlock, ImageBlock, Message } from '@deepseek-ai/dsh-llm'
-import { estimateMessage, estimateStructuralBlock } from './estimate.ts'
+import { estimateMessage, estimateMessageReasoningTokens, estimateStructuralBlock } from './estimate.ts'
 
 type FileAttachmentRef = Extract<ContentBlock, { type: 'file' }>['attachment']
 
@@ -18,6 +18,8 @@ export interface MeterSurfaceNode {
   readonly seq: SessionSeq
   /** Fixed-heuristic price of the node's exact message. */
   readonly heuristicTokens: number
+  /** Fixed-heuristic price of assistant reasoning blocks on this node; 0 for non-assistant nodes. */
+  readonly reasoningTokens: number
   /** Structural JSON price replaced when the routed request projects images. */
   readonly imageStructuralTokens: number
   /** Structural JSON price replaced when request assembly projects files to text. */
@@ -26,6 +28,8 @@ export interface MeterSurfaceNode {
   readonly images: readonly ImageBlock[]
   /** Durable file occurrences in message order; empty for file-free nodes. */
   readonly files: readonly FileAttachmentRef[]
+  /** Immutable derived message for lazy dense non-reasoning verification; null when the event derives none. */
+  readonly message: Message | null
 }
 
 /** One validated surface transition that has not mutated the priced surface yet. */
@@ -34,6 +38,8 @@ export interface SurfaceTokenPlan<Node = MeterSurfaceNode> {
   readonly tokens: number
   /** Signed change in the surface total: `tokens` minus anything shadowed. */
   readonly deltaTokens: number
+  /** Signed change in surface reasoning tokens: node reasoning minus shadowed reasoning. */
+  readonly deltaReasoningTokens: number
   /** The priced node the commit inserts for this event. */
   readonly node: Node
   /** Commit position: `append`, or the inclusive replaced index range. */
@@ -66,23 +72,28 @@ function analyzeNode(seq: SessionSeq, message: Message | null): MeterSurfaceNode
     return {
       seq,
       heuristicTokens: 0,
+      reasoningTokens: 0,
       imageStructuralTokens: 0,
       fileStructuralTokens: 0,
       images: [],
       files: [],
+      message: null,
     }
   }
   const heuristicTokens = estimateMessage(message)
+  const reasoningTokens = estimateMessageReasoningTokens(message)
   const images: ImageBlock[] = []
   const files: FileAttachmentRef[] = []
   const structural = collectProjectedAttachments(message.content, images, files)
   return {
     seq,
     heuristicTokens,
+    reasoningTokens,
     imageStructuralTokens: structural.imageTokens,
     fileStructuralTokens: structural.fileTokens,
     images,
     files,
+    message,
   }
 }
 
@@ -96,14 +107,14 @@ function analyzeNode(seq: SessionSeq, message: Message | null): MeterSurfaceNode
  *   corruption and must fail loud rather than skip the event.
  */
 export function planSurfaceTokens(
-  nodes: readonly Pick<MeterSurfaceNode, 'seq' | 'heuristicTokens'>[],
+  nodes: readonly Pick<MeterSurfaceNode, 'seq' | 'heuristicTokens' | 'reasoningTokens'>[],
   event: SurfaceEvent,
 ): SurfaceTokenPlan {
   const node = analyzeNode(event.seq, deriveEventMessage(event))
   const tokens = node.heuristicTokens
   const op = event.surfaceOp
   if (op === 'append') {
-    return { tokens, deltaTokens: tokens, node, target: 'append' }
+    return { tokens, deltaTokens: tokens, deltaReasoningTokens: node.reasoningTokens, node, target: 'append' }
   }
   const startIdx = nodes.findIndex(candidate => candidate.seq === op.startSeq)
   const endIdx = nodes.findIndex(candidate => candidate.seq === op.endSeq)
@@ -112,10 +123,16 @@ export function planSurfaceTokens(
       `token surface: replace at seq ${event.seq} has invalid current range ${op.startSeq}-${op.endSeq}`,
     )
   }
-  const removed = nodes
-    .slice(startIdx, endIdx + 1)
-    .reduce((total, candidate) => total + candidate.heuristicTokens, 0)
-  return { tokens, deltaTokens: tokens - removed, node, target: { startIdx, endIdx } }
+  const shadowed = nodes.slice(startIdx, endIdx + 1)
+  const removed = shadowed.reduce((total, candidate) => total + candidate.heuristicTokens, 0)
+  const removedReasoning = shadowed.reduce((total, candidate) => total + candidate.reasoningTokens, 0)
+  return {
+    tokens,
+    deltaTokens: tokens - removed,
+    deltaReasoningTokens: node.reasoningTokens - removedReasoning,
+    node,
+    target: { startIdx, endIdx },
+  }
 }
 
 /**

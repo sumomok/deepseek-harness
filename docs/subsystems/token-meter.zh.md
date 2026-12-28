@@ -91,6 +91,21 @@ interface ContextPressureProjection {
 }
 ```
 
+## `UpstreamCompactionStatus`
+
+`ctx.tokenMeter.upstreamCompaction(session, target?)` 报告回放证据是否表明上游网关或提供方正在管理目标路由或当前路由的上下文压缩。
+
+```ts type-equiv
+/** Whether an upstream gateway or provider is managing context compaction for a route. */
+type UpstreamCompactionStatus =
+  | { readonly active: false }
+  | {
+    readonly active: true
+    readonly reason: 'refused' | 'usage-drop'
+    readonly scope: 'route' | 'provider-inherited'
+  }
+```
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -121,10 +136,11 @@ contextPressure(session: Session): Pick<ContextPressureProjection, 'pressureToke
  * pricing charges each retained image its visual tokens plus its
  * model-visible text, while other routes keep the fixed heuristic. Provider
  * usage is reused only when the latest successful call's canonical request
- * envelope matches `requestHeader` and its total is no lower than that
- * call's full route-priced anchor; otherwise the complete envelope and
- * surface are repriced. The anchor includes all surface nodes immediately
- * before the assistant message, including inputs admitted after step/start.
+ * envelope matches `requestHeader` and either its total is no lower than that
+ * call's full route-priced anchor or the route is upstream-managed with
+ * positive prompt usage; otherwise the complete envelope and surface are
+ * repriced. The anchor includes all surface nodes immediately before the
+ * assistant message, including inputs admitted after step/start.
  *
  * `requestHeader` replaces the latest logged envelope for pressure and node
  * pricing; the node set always describes the current session surface. Every
@@ -143,6 +159,15 @@ measure(session: Session, requestHeader?: EpochHeader): TokenMeasurement
  * @returns true when a system/message is on the current surface.
  */
 hasSystemMessage(session: Session): boolean
+
+/**
+ * Report whether an upstream gateway or provider is managing context
+ * compaction for the target route or the session's active route.
+ * @param session - session whose durable tail is synchronized.
+ * @param target - optional explicit provider/model route to query.
+ * @returns active status with evidence reason and scope, or `{ active: false }`.
+ */
+upstreamCompaction( session: Session, target?: { readonly provider: string; readonly model: string }, ): UpstreamCompactionStatus
 
 /**
  * Heuristically price one model-visible message (instance face of the pure

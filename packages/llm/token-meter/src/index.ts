@@ -17,6 +17,7 @@ import type {
   SessionLogOffset as SessionLogOffsetType,
 } from '@deepseek-ai/dsh-session'
 import {
+  isReplacementSurfaceEvent,
   isSurfaceEvent,
   SessionLogOffset,
   SessionSeq,
@@ -28,6 +29,7 @@ import type {
   TokenMeasurement,
   TokenMeasurementBaseline,
   TokenMeterConfig,
+  UpstreamCompactionStatus,
 } from './types.ts'
 import { contextBreakdownProjectionDefinition } from './breakdown-projection.ts'
 import { contextPressureProjectionDefinition, tokenUsageProjectionDefinition } from './usage-projection.ts'
@@ -37,6 +39,17 @@ import type { MeasurementState } from './measurement-projection.ts'
 import { commitSurfaceTokens, planSurfaceTokens } from './surface-fold.ts'
 import type { MeterSurfaceNode } from './surface-fold.ts'
 import { priceSurface } from './route-pricing.ts'
+import {
+  createUpstreamCompactionState,
+  recordAssistantMessage,
+  recordCompactionEnd,
+  recordCompactionSummary,
+  recordHeaderChange,
+  recordLocalReduction,
+  recordModelSelection,
+  resolveUpstreamCompaction,
+} from './upstream-compaction.ts'
+import type { UpstreamCompactionState } from './upstream-compaction.ts'
 
 export type * from './types.ts'
 // Module-edge re-exports keep the projection SessionProjectionStateMap augmentations
@@ -48,6 +61,12 @@ export type * from './breakdown-projection.ts'
 interface ReplayState {
   consumedEvents: SessionLogOffsetType
   surface: MeterSurfaceNode[]
+  /** Running O(1) heuristic token sum across `surface`. */
+  surfaceHeuristicTokens: number
+  /** Running O(1) assistant-reasoning heuristic token sum across `surface`. */
+  surfaceReasoningTokens: number
+  /** Cached tool-schema token estimate from the latest `request/header`. */
+  headerToolsTokens: number
   /** Current-surface system/message seqs, including empty system nodes. */
   systemSeqs: Set<SessionSeqType>
   /** Open step used to validate assistant and step boundaries. */
@@ -57,6 +76,8 @@ interface ReplayState {
   anchorNodes: readonly MeterSurfaceNode[]
   /** Preserve synchronous construction-time reads before registration completes. */
   pendingMeasurement: MeasurementState
+  /** Per-session upstream-managed compaction evidence and route states. */
+  upstream: UpstreamCompactionState
 }
 
 /** Sum disjoint provider usage buckets without double-counting reasoning output. */
@@ -146,10 +167,11 @@ export class TokenMeter extends Service {
    * pricing charges each retained image its visual tokens plus its
    * model-visible text, while other routes keep the fixed heuristic. Provider
    * usage is reused only when the latest successful call's canonical request
-   * envelope matches `requestHeader` and its total is no lower than that
-   * call's full route-priced anchor; otherwise the complete envelope and
-   * surface are repriced. The anchor includes all surface nodes immediately
-   * before the assistant message, including inputs admitted after step/start.
+   * envelope matches `requestHeader` and either its total is no lower than that
+   * call's full route-priced anchor or the route is upstream-managed with
+   * positive prompt usage; otherwise the complete envelope and surface are
+   * repriced. The anchor includes all surface nodes immediately before the
+   * assistant message, including inputs admitted after step/start.
    *
    * `requestHeader` replaces the latest logged envelope for pressure and node
    * pricing; the node set always describes the current session surface. Every
@@ -180,8 +202,12 @@ export class TokenMeter extends Service {
       const estimatedAnchorTokens = estimateToolsTokens(header) + anchorSurfaceTokens
       const usage = anchor.usage
       // Signed heuristic deltas remain conservative only from an anchor
-      // that is at least as large as the matching full heuristic price.
-      baseline = usage !== null && usageTokens(usage) >= estimatedAnchorTokens
+      // that is at least as large as the matching full heuristic price, unless
+      // the route is upstream-managed and the anchor carries positive prompt usage.
+      const upstreamActive = header !== undefined && resolveUpstreamCompaction(state.upstream, header.config).active
+      const hasPositivePrompt = usage !== null
+        && (usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)) > 0
+      baseline = usage !== null && (usageTokens(usage) >= estimatedAnchorTokens || (upstreamActive && hasPositivePrompt))
         ? { kind: 'usage', tokens: usageTokens(usage), usage }
         : { kind: 'estimated', tokens: estimatedAnchorTokens }
       surfaceDeltaTokens = surface.surfaceTokens - anchorSurfaceTokens
@@ -214,6 +240,20 @@ export class TokenMeter extends Service {
    */
   hasSystemMessage(session: Session): boolean {
     return this._sync(session).prices.systemSeqs.size > 0
+  }
+
+  /**
+   * Report whether an upstream gateway or provider is managing context
+   * compaction for the target route or the session's active route.
+   * @param session - session whose durable tail is synchronized.
+   * @param target - optional explicit provider/model route to query.
+   * @returns active status with evidence reason and scope, or `{ active: false }`.
+   */
+  upstreamCompaction(
+    session: Session,
+    target?: { readonly provider: string; readonly model: string },
+  ): UpstreamCompactionStatus {
+    return resolveUpstreamCompaction(this._sync(session).prices.upstream, target)
   }
 
   /** Resolve the routed model's image pricing, when the llm service and route declare one. */
@@ -255,12 +295,16 @@ export class TokenMeter extends Service {
       state = {
         consumedEvents: SessionLogOffset(0),
         surface: [],
+        surfaceHeuristicTokens: 0,
+        surfaceReasoningTokens: 0,
+        headerToolsTokens: 0,
         systemSeqs: new Set(),
         stepStart: undefined,
         header: undefined,
         anchorHeader: undefined,
         anchorNodes: [],
         pendingMeasurement: measurementProjectionDefinition.init(),
+        upstream: createUpstreamCompactionState(),
       }
       this.states.set(session, state)
     }
@@ -297,6 +341,7 @@ export class TokenMeter extends Service {
   private _foldEvent(state: ReplayState, event: SessionEvent): void {
     let nextHeader = state.header
     let nextStepStart = state.stepStart
+    let headerTransition: { readonly value: EpochHeader; readonly changed: boolean } | undefined
 
     switch (event.type) {
       case 'image/offload': {
@@ -309,10 +354,26 @@ export class TokenMeter extends Service {
             images: node.images.map((image, index) => (indexes.has(index) ? { ...image, offloaded: true as const } : image)),
           }
         })
+        recordLocalReduction(state.upstream)
         break
       }
-      case 'request/header':
-        nextHeader = { seq: event.seq, value: canonicalHeader(event.data.header) }
+      case 'request/header': {
+        const canonical = canonicalHeader(event.data.header)
+        headerTransition = {
+          value: canonical,
+          changed: state.header !== undefined && !optionalHeaderEquals(state.header.value, canonical),
+        }
+        nextHeader = { seq: event.seq, value: canonical }
+        break
+      }
+      case 'compaction/summary':
+        recordCompactionSummary(state.upstream, event.data.provider, event.data.model)
+        break
+      case 'compaction/prune':
+        recordLocalReduction(state.upstream)
+        break
+      case 'compaction/end':
+        recordCompactionEnd(state.upstream, event.data.error)
         break
       case 'step/start':
         if (state.stepStart !== undefined) {
@@ -330,8 +391,13 @@ export class TokenMeter extends Service {
         }
         nextStepStart = undefined
         break
-      default:
+      default: {
+        const eventType: string = event.type
+        if (eventType === 'model/selection') {
+          recordModelSelection(state.upstream, event.data)
+        }
         break
+      }
     }
 
     const plan = isSurfaceEvent(event) ? planSurfaceTokens(state.surface, event) : undefined
@@ -342,8 +408,24 @@ export class TokenMeter extends Service {
         || stepStart.step !== event.data.step) {
         throw /* plain-error: durable log step-boundary invariant violation during replay */ new Error(`token meter: assistant/message at seq ${event.seq} has no matching step/start event`)
       }
+      recordAssistantMessage(
+        state.upstream,
+        event,
+        state.surface,
+        state.surfaceHeuristicTokens,
+        state.surfaceReasoningTokens,
+        state.headerToolsTokens,
+      )
       state.anchorNodes = [...state.surface]
       state.anchorHeader = nextHeader
+    }
+
+    if (headerTransition !== undefined) {
+      recordHeaderChange(state.upstream, headerTransition.value, headerTransition.changed)
+      state.headerToolsTokens = estimateToolsTokens(headerTransition.value)
+    }
+    if (isReplacementSurfaceEvent(event)) {
+      recordLocalReduction(state.upstream)
     }
 
     state.header = nextHeader
@@ -357,6 +439,8 @@ export class TokenMeter extends Service {
       }
       if (event.type === 'system/message') state.systemSeqs.add(event.seq)
       commitSurfaceTokens(state.surface, plan)
+      state.surfaceHeuristicTokens += plan.deltaTokens
+      state.surfaceReasoningTokens += plan.deltaReasoningTokens
     }
   }
 }
