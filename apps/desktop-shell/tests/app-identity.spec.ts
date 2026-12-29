@@ -1,7 +1,6 @@
 /**
- * The directories an installed build keeps after this package was renamed:
- * where the pinned name puts them, and what the pin does to an `app` that
- * reports the renamed one.
+ * Tests for the pinned application identity, legacy directory resolution,
+ * isolation suffix handling, and updater cache names.
  * @module
  */
 
@@ -9,8 +8,20 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { PINNED_APP_NAME, pinAppIdentity, pinnedUserDataPath, type AppIdentityHost } from '../src/app-identity.ts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  IDENTITY_SUFFIX_ENV,
+  identitySuffix,
+  isIdentityIsolated,
+  LEGACY_PINNED_APP_NAME,
+  LEGACY_UPDATER_CACHE_DIR_NAME,
+  legacyUserDataPath,
+  PINNED_APP_NAME,
+  pinAppIdentity,
+  pinnedUserDataPath,
+  UPDATER_CACHE_DIR_NAME,
+  type AppIdentityHost,
+} from '../src/app-identity.ts'
 
 let appData: string
 
@@ -28,7 +39,7 @@ interface Recorded {
   paths: [string, string][]
 }
 
-/** An `app` that reports this package's own name and records what the pin sets. */
+/** An `app` stand-in that records what {@link pinAppIdentity} sets. */
 function recordingApp(root: string): { app: AppIdentityHost; recorded: Recorded } {
   const recorded: Recorded = { paths: [] }
   return {
@@ -41,51 +52,88 @@ function recordingApp(root: string): { app: AppIdentityHost; recorded: Recorded 
   }
 }
 
-describe('pinnedUserDataPath', () => {
-  it('lays the scoped name out as directories under the application-data root', () => {
-    expect(pinnedUserDataPath('/root')).toBe(join('/root', '@deepseek-ai', 'dsh-desktop'))
+describe('identity constants', () => {
+  it('declares pinned Beiming identity and legacy DeepSeek identity constants', () => {
+    expect(PINNED_APP_NAME).toBe('@beiming/dsh-desktop')
+    expect(LEGACY_PINNED_APP_NAME).toBe('@deepseek-ai/dsh-desktop')
+    expect(UPDATER_CACHE_DIR_NAME).toBe('@beimingdsh-desktop-updater')
+    expect(LEGACY_UPDATER_CACHE_DIR_NAME).toBe('@deepseek-aidsh-desktop-updater')
+    expect(IDENTITY_SUFFIX_ENV).toBe('DSH_DESKTOP_IDENTITY_SUFFIX')
+  })
+})
+
+describe('identitySuffix and isIdentityIsolated', () => {
+  it('returns empty suffix and false when unset or empty', () => {
+    expect(identitySuffix({})).toBe('')
+    expect(isIdentityIsolated({})).toBe(false)
+    expect(identitySuffix({ [IDENTITY_SUFFIX_ENV]: '' })).toBe('')
+    expect(isIdentityIsolated({ [IDENTITY_SUFFIX_ENV]: '' })).toBe(false)
   })
 
-  it('is named after the pinned name, not after this package', () => {
-    expect(PINNED_APP_NAME).toBe('@deepseek-ai/dsh-desktop')
-    expect(pinnedUserDataPath('/root').endsWith('-shell')).toBe(false)
+  it('sanitizes disallowed characters and prefixes valid suffixes with a hyphen', () => {
+    expect(identitySuffix({ [IDENTITY_SUFFIX_ENV]: 'e2e_1.2-rc' })).toBe('-e2e_1.2-rc')
+    expect(isIdentityIsolated({ [IDENTITY_SUFFIX_ENV]: 'e2e_1.2-rc' })).toBe(true)
+    expect(identitySuffix({ [IDENTITY_SUFFIX_ENV]: ' feat/alpha:1! ' })).toBe('-featalpha1')
+    expect(isIdentityIsolated({ [IDENTITY_SUFFIX_ENV]: ' feat/alpha:1! ' })).toBe(true)
+  })
+
+  it('treats inputs containing only disallowed characters as non-isolated', () => {
+    expect(identitySuffix({ [IDENTITY_SUFFIX_ENV]: '///:::!!!' })).toBe('')
+    expect(isIdentityIsolated({ [IDENTITY_SUFFIX_ENV]: '///:::!!!' })).toBe(false)
+  })
+})
+
+describe('pinnedUserDataPath and legacyUserDataPath', () => {
+  it('lays the pinned scoped name out as directories under the application-data root', () => {
+    expect(pinnedUserDataPath('/root', '')).toBe(join('/root', '@beiming', 'dsh-desktop'))
+    expect(pinnedUserDataPath('/root', '').endsWith('-shell')).toBe(false)
   })
 
   it('moves aside for an isolated test installation', () => {
-    expect(pinnedUserDataPath('/root', '-test')).toBe(join('/root', '@deepseek-ai', 'dsh-desktop-test'))
+    expect(pinnedUserDataPath('/root', '-test')).toBe(join('/root', '@beiming', 'dsh-desktop-test'))
+  })
+
+  it('lays the legacy scoped name out without ever applying an isolation suffix', () => {
+    vi.stubEnv(IDENTITY_SUFFIX_ENV, 'isolated-run')
+    try {
+      expect(legacyUserDataPath('/root')).toBe(join('/root', '@deepseek-ai', 'dsh-desktop'))
+      expect(pinnedUserDataPath('/root')).toBe(join('/root', '@beiming', 'dsh-desktop-isolated-run'))
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 
 describe('pinAppIdentity', () => {
-  it('sets the name and both directories Electron derives from it', () => {
+  it('sets the pinned name and both directories Electron derives from it', () => {
     const { app, recorded } = recordingApp(appData)
-    pinAppIdentity(app)
-    const userData = join(appData, '@deepseek-ai', 'dsh-desktop')
+    pinAppIdentity(app, '')
+    const userData = join(appData, '@beiming', 'dsh-desktop')
     expect(recorded.name).toBe(PINNED_APP_NAME)
     expect(recorded.paths).toEqual([['userData', userData], ['sessionData', userData]])
   })
 
   it('creates the user-data directory a fresh installation does not have yet', () => {
     const { app } = recordingApp(appData)
-    expect(existsSync(join(appData, '@deepseek-ai', 'dsh-desktop'))).toBe(false)
-    pinAppIdentity(app)
-    expect(existsSync(join(appData, '@deepseek-ai', 'dsh-desktop'))).toBe(true)
+    expect(existsSync(join(appData, '@beiming', 'dsh-desktop'))).toBe(false)
+    pinAppIdentity(app, '')
+    expect(existsSync(join(appData, '@beiming', 'dsh-desktop'))).toBe(true)
   })
 
   it('keeps an isolated installation off the shipped name and directories', () => {
     const { app, recorded } = recordingApp(appData)
     pinAppIdentity(app, '-test')
-    expect(recorded.name).toBe('@deepseek-ai/dsh-desktop-test')
+    expect(recorded.name).toBe('@beiming/dsh-desktop-test')
     expect(recorded.paths).toEqual([
-      ['userData', join(appData, '@deepseek-ai', 'dsh-desktop-test')],
-      ['sessionData', join(appData, '@deepseek-ai', 'dsh-desktop-test')],
+      ['userData', join(appData, '@beiming', 'dsh-desktop-test')],
+      ['sessionData', join(appData, '@beiming', 'dsh-desktop-test')],
     ])
-    expect(existsSync(join(appData, '@deepseek-ai', 'dsh-desktop-test'))).toBe(true)
+    expect(existsSync(join(appData, '@beiming', 'dsh-desktop-test'))).toBe(true)
   })
 
   it('leaves an existing user-data directory in place', () => {
     const { app } = recordingApp(appData)
-    pinAppIdentity(app)
-    expect(() => { pinAppIdentity(app) }).not.toThrow()
+    pinAppIdentity(app, '')
+    expect(() => { pinAppIdentity(app, '') }).not.toThrow()
   })
 })

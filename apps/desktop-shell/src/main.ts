@@ -37,7 +37,7 @@ import { createShortcutBridge } from './keyboard.ts'
 import { SHORTCUT_CHANNELS } from './shortcut-channels.ts'
 import { THEME_CHANNEL } from './theme-channels.ts'
 import type { ShortcutDefinition, ShortcutEdit, ShortcutPlatform, ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
-import { pinAppIdentity } from './app-identity.ts'
+import { isIdentityIsolated, pinAppIdentity } from './app-identity.ts'
 import { KEPT_CRASH_DUMPS, KEPT_REPORTS, LOG_ROTATE_BYTES, pruneCrashDumps, pruneReports, rotateLog } from './log-retention.ts'
 import { BOOT_RELOAD_URL, bootPage } from './boot-page.ts'
 import { PRODUCT_NAME } from './brand.ts'
@@ -124,6 +124,7 @@ import {
   TOKEN_ENV as UPDATE_TOKEN_ENV, type UpdateServiceHandle,
 } from './update-service.ts'
 import { deferQuitForInstall, launchGate, readInstalledIdentity, setupUpdates, updateActions, updaterCacheDir, type UpdateHost } from './updater.ts'
+import { formatMigrationFailureReason, migrateLegacyUserData, type UserDataMigrationOutcome } from './userdata-migration.ts'
 import { superviseAppLoad, type AppLoader } from './window-load.ts'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 
@@ -131,8 +132,6 @@ import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 // application name, and the state of an existing installation lives under the
 // name this package no longer carries.
 pinAppIdentity(app)
-// Before anything reads the Harness home, the boot window's theme included.
-const launchDshHome = exportPointerHome(app.getPath('userData'), process.env)
 
 /**
  * A server launch plus the shipped closure the built-in plugins are seeded
@@ -1505,11 +1504,57 @@ function reveal(): void {
   })
 }
 
+/**
+ * Show a fatal pre-ready dialog when legacy data settings could not be copied
+ * safely so startup stops instead of silently creating an empty workspace.
+ * @param failure - failed file identifier, structured failure category, and diagnostic detail.
+ */
+function showMigrationFailureBox(
+  failure: Pick<Extract<UserDataMigrationOutcome, { readonly kind: 'critical-failure' }>, 'failedFile' | 'reason' | 'detail'>,
+): void {
+  let locale = ''
+  try {
+    locale = app.getLocale()
+  } catch (error) {
+    // Electron may reject app.getLocale() before the ready event on some platforms.
+    void error
+  }
+  if (locale === '') locale = Intl.DateTimeFormat().resolvedOptions().locale
+  const lang: 'zh' | 'en' = locale.toLowerCase().startsWith('zh') ? 'zh' : 'en'
+  const reasonText = formatMigrationFailureReason(failure, lang)
+  const title = lang === 'zh' ? '无法读取原有数据配置' : 'Unable to copy existing data settings'
+  const content = lang === 'zh'
+    ? `启动时未能安全复制原有数据配置（${failure.failedFile}），为避免丢失历史记录或偏离原有数据位置，应用已停止启动。\n\n原因：${reasonText}\n\n请检查磁盘空间和目录读写权限后重试。`
+    : `Existing data settings (${failure.failedFile}) could not be copied safely. Startup stopped so your existing data location and records are not bypassed.\n\nReason: ${reasonText}\n\nCheck disk space and folder permissions, then try again.`
+  dialog.showErrorBox(title, content)
+}
+
 const locked = app.requestSingleInstanceLock()
+let migrationLines: string[] = []
+let migrationFailed = false
 if (!locked) {
   app.quit()
 } else {
   app.on('second-instance', () => { reveal() })
+
+  const migration = migrateLegacyUserData({
+    appData: app.getPath('appData'),
+    targetUserData: app.getPath('userData'),
+    isolated: isIdentityIsolated(),
+    platform: process.platform,
+  })
+  migrationLines = migration.lines.map(line => (line.endsWith('\n') ? line : `${line}\n`))
+  if (migration.kind === 'critical-failure') {
+    migrationFailed = true
+    for (const line of migrationLines) logLine(line)
+    showMigrationFailureBox(migration)
+    app.exit(1)
+  }
+}
+
+if (locked && !migrationFailed) {
+  // Before anything reads the Harness home, the boot window's theme included.
+  const launchDshHome = exportPointerHome(app.getPath('userData'), process.env)
 
   app.on('window-all-closed', () => {
     // macOS keeps the app (and its server) alive in the Dock; elsewhere the
@@ -1622,7 +1667,7 @@ if (!locked) {
       // Logging must never block the app; a failed sink drops chunks only.
     }
     // Before the first write, so nothing holds the file while it is renamed.
-    const retention = [rotateLog(logFile, LOG_ROTATE_BYTES), pruneReports(logDir, KEPT_REPORTS), ...crashReporterNotes]
+    const retention = [rotateLog(logFile, LOG_ROTATE_BYTES), pruneReports(logDir, KEPT_REPORTS), ...crashReporterNotes, ...migrationLines]
     // Every server byte lands in the file; the boot page shows phases only.
     const sink = (chunk: string): void => {
       try {

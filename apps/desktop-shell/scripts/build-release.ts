@@ -9,12 +9,12 @@ import { basename, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { parse as parseYaml } from 'yaml'
+import { PINNED_APP_NAME, UPDATER_CACHE_DIR_NAME } from '../src/app-identity.ts'
 import { parseReleaseIdentity, releaseKey, type ReleaseIdentity, type ReleasePlatform } from '../src/release-identity.ts'
 import { builderNameEnvironment, expectedArtifacts, LEGACY_ARTIFACT_NAME_PATTERNS } from './artifact-names.ts'
 import { parseReleaseBuildInput, parseReleaseManifest, type ReleaseBuildInput, type ReleaseManifest, type ReleaseManifestArtifact } from './release-manifest.ts'
 
 const execute = promisify(execFile)
-const INSTALLED_NAME = '@deepseek-ai/dsh-desktop'
 const RUNTIME_MANIFEST = 'node_modules/@deepseek-ai/dsh-app-boot/package.json'
 const STAGING_RECEIPT = '.dsh-build-source.json'
 const FEED_URLS = { darwin: 'https://lhr.ink/dsh-updates/v2/mac', win32: 'https://lhr.ink/dsh-updates/v2/win' } as const
@@ -141,7 +141,7 @@ export async function verifyBuildStaging(server: string, identity: ReleaseIdenti
  */
 export function releaseBuilderArguments(identity: ReleaseIdentity): string[] {
   return [
-    `-c.extraMetadata.name=${INSTALLED_NAME}`,
+    `-c.extraMetadata.name=${PINNED_APP_NAME}`,
     `-c.extraMetadata.version=${identity.version}`,
     ...Object.entries(identity.dshRelease).map(([key, value]) => `-c.extraMetadata.dshRelease.${key}=${String(value)}`),
     ...(identity.dshRelease.kind === 'bridge' ? [
@@ -298,13 +298,13 @@ async function verifyRuntimeVersionsFile(path: string): Promise<void> {
  */
 export async function verifyExtractedRelease(resources: string, shellManifest: unknown, request: Pick<PackagedReleaseRequest, 'identity' | 'platform'>): Promise<void> {
   const identity = parseReleaseIdentity(shellManifest)
-  if (field(shellManifest, 'name') !== INSTALLED_NAME || releaseKey(identity) !== releaseKey(request.identity)) {
+  if (field(shellManifest, 'name') !== PINNED_APP_NAME || releaseKey(identity) !== releaseKey(request.identity)) {
     throw new BuildReleaseError('BUILD_PACKAGE_INVALID', 'package: extracted application name or release identity differs from the requested build')
   }
   await verifyRuntimeVersion(join(resources, 'server'), request.identity)
   const feed: unknown = parseYaml(await readFile(join(resources, 'app-update.yml'), 'utf8'))
   if (field(feed, 'provider') !== 'generic' || field(feed, 'url') !== FEED_URLS[request.platform] || field(feed, 'channel') !== 'latest'
-    || field(feed, 'updaterCacheDirName') !== '@deepseek-aidsh-desktop-updater') {
+    || field(feed, 'updaterCacheDirName') !== UPDATER_CACHE_DIR_NAME) {
     throw new BuildReleaseError('BUILD_PACKAGE_INVALID', 'package: extracted updater configuration must retain the installed cache identity and production v2/latest feed')
   }
   const runtimeDir = join(resources, 'runtime')

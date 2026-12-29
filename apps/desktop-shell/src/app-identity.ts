@@ -1,62 +1,69 @@
 /**
- * The name and per-user directories the installed application answers to,
- * pinned to values this package's own name no longer produces.
+ * The pinned application name, updater cache directory names, and per-user
+ * directories for the installed desktop shell.
  *
- * Electron derives the application name from the name field of the
- * application's `package.json`, and derives `userData` — plus `sessionData`,
- * `crashDumps` under it, and on macOS the `logs` directory — from that name.
- * This package is named `@deepseek-ai/dsh-desktop-shell` so that upstream's
- * `@deepseek-ai/dsh-desktop` can occupy `apps/desktop`, but the installed
- * application still has to find the cookies, login partitions, preferences and
- * `desktop-state.json` that every shipped version wrote under the name
- * `@deepseek-ai/dsh-desktop`.
+ * Electron derives the application name from `package.json`, and derives
+ * `userData` — plus `sessionData`, `crashDumps` under it, and on macOS the
+ * `logs` directory — from that name. This package is named
+ * `@deepseek-ai/dsh-desktop-shell` in the workspace, while installed builds
+ * answer to {@link PINNED_APP_NAME} (`@beiming/dsh-desktop`) so their
+ * per-user directories remain separate from upstream `@deepseek-ai/dsh-desktop`.
  *
- * Setting the name is not enough on its own: Electron resolves `userData` and
- * `sessionData` once during startup, before any of this package's code runs,
- * so both are set explicitly here as well. `logs` is resolved on first use and
- * follows the name on macOS; on Windows and Linux it sits under `userData`.
+ * Setting the name alone is insufficient: Electron resolves `userData` and
+ * `sessionData` once during startup before application code runs, so both are
+ * set explicitly here as well. `logs` is resolved on first use and follows the
+ * name on macOS; on Windows and Linux it sits under `userData`.
  *
- * A packaged build never depends on this module for that: `extraMetadata.name`
- * in `electron-builder.yml` writes the pinned name into the `package.json`
- * inside the asar, which is also what `updaterCacheDirName` in `app-update.yml`
- * is generated from. This module is what makes a source-tree launch use the
- * same directories, and it is a no-op wherever the packaged name already
- * resolves to them.
- *
- * The rename and what it must not move:
- * `.agents/notes/implemented/architecture/2026-09-10-fork-shell-vacates-apps-desktop.md`.
+ * Packaged builds write `extraMetadata.name` into the asar `package.json`,
+ * which also determines `updaterCacheDirName` in `app-update.yml`. This module
+ * aligns source-tree launches with the same directories and is a no-op when
+ * packaged metadata already resolves to them.
  * @module @deepseek-ai/dsh-desktop-shell/app-identity
  */
 
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-/**
- * The name every shipped build has been installed under, and therefore the
- * name its per-user directories are named after. Changing it strands the data
- * of every existing installation.
- */
-export const PINNED_APP_NAME = '@deepseek-ai/dsh-desktop'
+/** Application name that this desktop shell installs under and uses for its per-user directories. */
+export const PINNED_APP_NAME = '@beiming/dsh-desktop'
+
+/** Legacy scoped application name whose user-data directory holds prior Beiming desktop installations. */
+export const LEGACY_PINNED_APP_NAME = '@deepseek-ai/dsh-desktop'
+
+/** Directory name under the platform cache root where `electron-updater` stages updates for {@link PINNED_APP_NAME}. */
+export const UPDATER_CACHE_DIR_NAME = '@beimingdsh-desktop-updater'
+
+/** Directory name under the platform cache root where `electron-updater` stages updates for {@link LEGACY_PINNED_APP_NAME}. */
+export const LEGACY_UPDATER_CACHE_DIR_NAME = '@deepseek-aidsh-desktop-updater'
 
 /**
- * Names a suffix that moves this installation's per-user directories beside
- * the shipped ones, so a test build runs its own copy of the application
- * without taking the single-instance lock an installed build holds. Unset
- * leaves every shipped build on the pinned directories.
+ * Environment variable naming an isolation suffix that places per-user
+ * directories beside shipped ones so a test build runs its own copy without
+ * contending on the single-instance lock an installed build holds.
  */
 export const IDENTITY_SUFFIX_ENV = 'DSH_DESKTOP_IDENTITY_SUFFIX'
 
 /**
- * Read the isolation suffix for this launch.
- * @returns the sanitized suffix, or an empty string when the launch is not isolated.
+ * Read and sanitize the isolation suffix from an environment map.
+ * @param env - environment variables to inspect; defaults to `process.env`.
+ * @returns a leading `-` followed by sanitized identifier characters, or `''` when not isolated.
  */
-function identitySuffix(): string {
-  const raw = process.env[IDENTITY_SUFFIX_ENV] ?? ''
+export function identitySuffix(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = env[IDENTITY_SUFFIX_ENV] ?? ''
   const trimmed = raw.replace(/[^A-Za-z0-9._-]/gu, '')
   return trimmed === '' ? '' : `-${trimmed}`
 }
 
-/** The `app` members the pin needs, so the pin can be exercised without Electron. */
+/**
+ * Report whether an environment requests an isolated desktop identity.
+ * @param env - environment variables to inspect; defaults to `process.env`.
+ * @returns `true` when {@link identitySuffix} produces a non-empty suffix.
+ */
+export function isIdentityIsolated(env: NodeJS.ProcessEnv = process.env): boolean {
+  return identitySuffix(env) !== ''
+}
+
+/** The `app` members the pin needs, so identity pinning can run without Electron. */
 export interface AppIdentityHost {
   /** Overrides the name Electron reports and derives paths from. */
   setName: (name: string) => void
@@ -67,27 +74,46 @@ export interface AppIdentityHost {
 }
 
 /**
- * Where the per-user directory of the pinned name sits under the platform's
- * roaming application-data directory. The name's `/` is a directory separator
- * here, which is how Electron itself lays a scoped name out.
+ * Lay a scoped application name out as nested directory segments under `appData`,
+ * matching how Electron maps a scoped name on disk.
  * @param appData - the platform's roaming application-data directory.
- * @param suffix - isolation suffix appended to the name; empty for a shipped build.
+ * @param appName - the scoped or unscoped application name.
+ * @param suffix - optional suffix appended to the final path segment.
+ * @returns the absolute user-data directory.
+ */
+function scopedUserDataPath(appData: string, appName: string, suffix = ''): string {
+  const segments = appName.split('/')
+  const last = segments.pop() ?? appName
+  return join(appData, ...segments, `${last}${suffix}`)
+}
+
+/**
+ * Compute the per-user directory for {@link PINNED_APP_NAME} under the
+ * platform's roaming application-data directory.
+ * @param appData - the platform's roaming application-data directory.
+ * @param suffix - isolation suffix appended to the name; defaults to {@link identitySuffix}.
  * @returns the absolute user-data directory.
  */
 export function pinnedUserDataPath(appData: string, suffix = identitySuffix()): string {
-  const segments = PINNED_APP_NAME.split('/')
-  const last = segments.pop() ?? PINNED_APP_NAME
-  return join(appData, ...segments, `${last}${suffix}`)
+  return scopedUserDataPath(appData, PINNED_APP_NAME, suffix)
+}
+
+/**
+ * Compute the unsuffixed per-user directory for {@link LEGACY_PINNED_APP_NAME}
+ * under the platform's roaming application-data directory.
+ * @param appData - the platform's roaming application-data directory.
+ * @returns the absolute legacy user-data directory without any isolation suffix.
+ */
+export function legacyUserDataPath(appData: string): string {
+  return scopedUserDataPath(appData, LEGACY_PINNED_APP_NAME)
 }
 
 /**
  * Pin the application name and the two directories Electron resolves from it
  * before the first launch step reads either. Creates the user-data directory
- * when it does not exist yet, because `setPath` refuses a path that is not
- * there — a fresh installation reaches this before Electron would have created
- * it.
+ * when absent because `setPath` requires an existing directory.
  * @param app - the Electron `app` module, or a stand-in with the same members.
- * @param suffix - isolation suffix for a test installation; defaults to the launch's environment.
+ * @param suffix - isolation suffix for a test installation; defaults to {@link identitySuffix}.
  */
 export function pinAppIdentity(app: AppIdentityHost, suffix = identitySuffix()): void {
   app.setName(`${PINNED_APP_NAME}${suffix}`)

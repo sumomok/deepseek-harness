@@ -13,6 +13,7 @@ import {
 } from '../scripts/build-release.ts'
 import { expectedArtifacts } from '../scripts/artifact-names.ts'
 import { parseReleaseManifest, type ReleaseManifest } from '../scripts/release-manifest.ts'
+import { PINNED_APP_NAME, UPDATER_CACHE_DIR_NAME } from '../src/app-identity.ts'
 import type { ReleaseIdentity } from '../src/release-identity.ts'
 
 const execute = promisify(execFile)
@@ -68,7 +69,7 @@ async function buildOperations(root: string): Promise<{
         normalizeOptions(args: unknown): { config: { extraMetadata: unknown } }
       }
       const parsed = builder.normalizeOptions(builder.configureBuildCommand(builder.createYargs()).parse(['--config', 'electron-builder.yml', ...args]))
-      expect(parsed.config.extraMetadata).toEqual({ name: '@deepseek-ai/dsh-desktop', ...bridge })
+      expect(parsed.config.extraMetadata).toEqual({ name: PINNED_APP_NAME, ...bridge })
       for (const file of expectedArtifacts(bridge, { mac: platform === 'darwin', win: platform === 'win32' })) {
         await put(join(root, file), `signed and compressed ${file}`)
       }
@@ -194,7 +195,7 @@ async function extracted(): Promise<string> {
   const root = await directory()
   const resources = join(root, 'resources')
   await runtime(join(resources, 'server'))
-  await put(join(resources, 'app-update.yml'), 'provider: generic\nurl: https://lhr.ink/dsh-updates/v2/win\nchannel: latest\nupdaterCacheDirName: "@deepseek-aidsh-desktop-updater"\n')
+  await put(join(resources, 'app-update.yml'), `provider: generic\nurl: https://lhr.ink/dsh-updates/v2/win\nchannel: latest\nupdaterCacheDirName: "${UPDATER_CACHE_DIR_NAME}"\n`)
   await put(join(resources, 'runtime/bin/node.exe'), pe())
   await put(join(resources, 'runtime/bin/node.cmd'), '@echo off\r\n"%~dp0node.exe" %*\r\nexit /b %ERRORLEVEL%\r\n')
   await put(join(resources, 'runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs'), '')
@@ -206,13 +207,14 @@ async function extracted(): Promise<string> {
 
 describe('extracted package checks', () => {
   it('accepts preserved installed name, complete identity, runtime and v2 updater configuration', async () => {
-    await expect(verifyExtractedRelease(await extracted(), { name: '@deepseek-ai/dsh-desktop', ...bridge }, { identity: bridge, platform: 'win32' })).resolves.toBeUndefined()
+    await expect(verifyExtractedRelease(await extracted(), { name: PINNED_APP_NAME, ...bridge }, { identity: bridge, platform: 'win32' })).resolves.toBeUndefined()
   })
 
   it.each([
     { name: '@deepseek-ai/dsh-desktop-shell', ...bridge },
-    { name: '@deepseek-ai/dsh-desktop', ...standard },
-    { name: '@deepseek-ai/dsh-desktop', version: bridge.version },
+    { name: '@deepseek-ai/dsh-desktop', ...bridge },
+    { name: PINNED_APP_NAME, ...standard },
+    { name: PINNED_APP_NAME, version: bridge.version },
   ])('refuses embedded name or identity drift %j', async (shell) => {
     await expect(verifyExtractedRelease(await extracted(), shell, { identity: bridge, platform: 'win32' })).rejects.toThrow()
   })
@@ -227,7 +229,7 @@ describe('extracted package checks', () => {
     if (kind === 'pnpm-mjs') await rm(join(resources, 'runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs'))
     if (kind === 'cli-launcher') await rm(join(resources, 'runtime/cli/bin/dsh.cmd'))
     if (kind === 'versions') await put(join(resources, 'runtime/versions.json'), JSON.stringify({ schemaVersion: 2, node: 'v24.22.3', pnpm: '11.28.5' }))
-    await expect(verifyExtractedRelease(resources, { name: '@deepseek-ai/dsh-desktop', ...bridge }, { identity: bridge, platform: 'win32' })).rejects.toThrow()
+    await expect(verifyExtractedRelease(resources, { name: PINNED_APP_NAME, ...bridge }, { identity: bridge, platform: 'win32' })).rejects.toThrow()
   })
 
   it('checks final-byte digests before opening a macOS archive', async () => {
@@ -241,7 +243,7 @@ describe('extracted package checks', () => {
   it('rejects an app.asar missing a transitive required peer dependency and accepts a closed one', () => {
     const files: Record<string, string> = {
       'package.json': JSON.stringify({
-        name: '@deepseek-ai/dsh-desktop',
+        name: PINNED_APP_NAME,
         dependencies: { '@deepseek-ai/dsh-atomic-write': '0.2.2-rc.5' },
       }),
       'node_modules/@deepseek-ai/dsh-atomic-write/package.json': JSON.stringify({
