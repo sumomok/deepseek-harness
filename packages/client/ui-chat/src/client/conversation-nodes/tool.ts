@@ -372,9 +372,12 @@ export const toolDefinition: ConversationNodeDefinition<ToolState> = {
     const preparing = !('kind' in projected) && projected.phase === 'preparing'
     const visibility = preparing && interruptedAt !== undefined ? 'hidden' : 'visible'
     const location = contextLocation(context)
-    const data: ToolChatData = current?.data.root === projected && current.data.callSeq === state.callSeq
-      ? current.data
-      : { root: projected, ...state.callSeq === undefined ? {} : { callSeq: state.callSeq } }
+    let data: ToolChatData
+    if (current?.data.root === projected && current.data.callSeq === state.callSeq) {
+      data = current.data
+    } else {
+      data = state.callSeq === undefined ? { root: projected } : { root: projected, callSeq: state.callSeq }
+    }
     if (current?.data === data && current.anchorSeq === anchor
       && current.visibility === visibility && current.location === location) return current
     return chatNode(context, 'tool-call', anchor, data, { visibility, location })
