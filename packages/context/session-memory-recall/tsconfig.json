@@ -11,6 +11,7 @@
     { "path": "../../llm/llm" },
     { "path": "../../core/agent" },
     { "path": "../../core/session" },
-    { "path": "../../session-query/session-query" }
+    { "path": "../../session-query/session-query" },
+    { "path": "../../session-search/session-search" }
   ]
 }

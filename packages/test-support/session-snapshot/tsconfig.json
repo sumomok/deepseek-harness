@@ -24,6 +24,15 @@
       "path": "../../session/session-format"
     },
     {
+      "path": "../../session/session-persistence-sqlite"
+    },
+    {
+      "path": "../../session-search/session-search"
+    },
+    {
+      "path": "../../session-search/session-search-sqlite"
+    },
+    {
       "path": "../../util/http-proxy"
     }
   ]
