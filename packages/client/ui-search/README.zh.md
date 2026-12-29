@@ -1,5 +1,5 @@
 ---
-description: "⌘F 消息搜索浮层：把 Host 的全文检索结果按游标分页读回，以「消息」而不是「会话」为单位呈现，带命中片段高亮与键盘操作。"
+description: "⌘F 消息搜索浮层：流式读回 Host 全文检索结果，以可定位命中的形式呈现，带高亮片段与键盘导航。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-client-ui-search` 在工作区的所有会话之上放一个搜索框。输入即读取 Host 已建索引的消息内容，按 Host 给出的游标一页页取回，并把每条命中画成「某会话里的某条消息」——而不是「曾经提过这个词的会话」。回车打开选中的命中，Esc 关闭浮层。面板对按键做防抖、取消被取代的读取，并在下一页加载期间保留上一页内容。
+`dsh-client-ui-search` 在工作区的所有会话之上放一个搜索框。输入即通过 `session/searchStream`（由 `ctx.sessionSearch` 提供）流式读回 Host 排序后的全文检索结果，并为每条命中渲染标题与高亮摘要。回车在存在事件位置时直接定位到命中消息，Esc 关闭浮层。面板对按键做防抖、取消被取代的流、在加载更多或索引构建重试期间保留已读页面，并实时同步归档可见性。
 
 ## 目录
 
@@ -23,24 +23,24 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在桌面窗口中任意位置按 ⌘F（Windows / Linux 为 Ctrl+F）。Web 端用 ⌘⌥F，因为那里 ⌘F 与 ⌘⇧F 分别属于浏览器的查找栏和既有的会话搜索；两个入口是同一个命令 `search.messages`，改键位即同时生效。
+在桌面窗口中任意位置按 ⌘F（Windows / Linux 为 Ctrl+F）。Web 端用 ⌘⌥F，因为那里 ⌘F 与 ⌘⇧F 分别属于浏览器的查找栏和既有的会话搜索；两个入口是同一个命令 `search.messages`，改键位即同时生效。在 CodeMirror 编辑器（`.cm-editor`）内，未修改的默认 Mod+F 会放行给编辑器，而自定义改键与菜单触发仍会打开本面板。
 
-浮层只持有三样状态：查询词、已读各页累积的结果行、以及选中项。它不持有传输状态——每次读取都走会话数据层，失败的调用被折成结果，面板据此渲染失败态并提供重试。
+浮层只持有查询词、已累积的命中结果、键盘选中项以及当前的流覆盖状态。它不持有传输状态——每次读取都走 `ctx.sessions.searchStream`，先流式接收 `matches` 批次，最后以 `done` 帧获知 `hasMore`、`available`、`complete` 及可选的索引 `progress.state`。
 
 <a id="understand-the-implementation"></a>
 ## 实现说明
 
-`src/client/index.ts` 是插件本体：注册字典、快捷键与 `shell.overlay` 条目，并持有防抖后的读取序列。序号计数器丢弃被新按键或关闭动作取代的旧回复，因此慢到的页永远覆盖不了新结果。
+`src/client/index.ts` 是插件本体：注册字典、快捷键与 `shell.overlay` 条目，并管理防抖后的流生命周期。查询词在发送前会做清洗（移除 NUL 字符并在不劈开代理对的前提下截断到 500 个 UTF-16 码元）。序号与流计数器会丢弃被取代的旧流帧，同时把已冻结的前序页（`before`）与当前活跃窗口（`windowItems`）分开保存，因此索引准备期的有界指数退避重试永远不会覆盖已加载的页，也不会导致列表闪空。
 
-`src/client/state.ts` 承载面板状态与由线上类型派生的游标类型。`src/client/SearchPanel.tsx` 是纯展示层：状态快照与回调经插槽的 inject 面传入，它自己不持有任何服务。
+`src/client/state.ts` 定义面板状态 `SearchPanelState`、`SearchResultRow` 以及派生自 `SessionSearchItem` 的字段与高亮类型。`src/client/SearchPanel.tsx` 是纯展示层：状态快照与回调经插槽的 inject 面传入，它自己不持有任何服务。
 
-分页跟随 Host：`nextCursor` 是不透明值，缺失即停止索取。滚动到列表底部只在序列处于完成态时请求下一页，因此待发的读取不会被重复触发。
+续读跟随 Host 的 `done.hasMore` 标志：点击加载更多或滚到底部时把已读命中冻结进 `before`，并发起 `{ expanded: true, seen, continuation: true }` 请求；若 `hasMore` 为假或扩展窗口未带来新命中则停止续读。归档会话会在客户端立即隐藏对应结果而无需往返 Host；取消归档会触发一次重新检索，使恢复的会话能够出现。
 
 <a id="further-exploration"></a>
 ## 延伸阅读
 
-- [会话查询](../../session-query/session-query/README.zh.md) 持有索引与它所服务的消息检索。
-- [会话控制器](../../api/session-controller/README.zh.md) 持有 `session.searchMessages` Remote 及其游标信封。
+- [会话检索](../../session-search/session-search/README.zh.md) 定义独立全文检索服务 `ctx.sessionSearch` 与流式帧结构。
+- [会话控制器](../../api/session-controller/README.zh.md) 持有 `session/searchStream` Remote 及其客户端 `ctx.sessions.searchStream` 方法。
 - [Web 客户端](../../../docs/subsystems/web-client.zh.md) 说明本包遵循的插槽与 inject 约定。
 
 <a id="model-experience"></a>
@@ -55,14 +55,13 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与后续工作
 
-- 打开一条结果只打开它所属的会话。要落到命中的那条消息并高亮，需要有「事件 → 节点」的映射，而会话视图目前不暴露它；助手消息会合并进分组节点，一个 `seq` 并不对应某一个节点。
-- 面板读取的是 Host 当前的索引状态。未被索引的会话由 coverage 字段报告，并呈现为「结果可能不全」的提示，而不会安静地漏掉。
+- 内容命中会携带 `revealSeq`，打开会话后滚动定位到命中事件；标题命中不含 `seq`，直接打开对应会话。
+- 面板读取的是 Host 当前的索引状态。当 `available` 为 `false` 时展示不可用提示；当 `complete` 为 `false` 且索引仍在构建时，会按上限自动重试，之后再提示结果可能不全。
 - 结果是平铺的，没有按会话分组；分组方案已出图，暂缓。
-- 归档的会话不出现在结果里，与侧栏一致；暂无「包含已归档」选项。
-- 摘要是 Host 返回的原文。命中区间索引的就是这份原文，所以任何去掉标记的呈现都需要先建位置映射，才能替换现在的字面渲染。
-- 只有在 Host 的消息索引打开时本面板才挂载。现成的 Web profile 让索引保持关闭，因此该 profile 中这一行被禁用；要启用内容检索的部署，在覆盖 `openAt` 的同时加上这一行。
+- 归档的会话默认排除在结果之外，与侧栏一致；暂无「包含已归档」选项。
+- `tool-call` 摘要在重映射高亮偏移时会解码 JSON 转义序列；其余字段折叠连续空白并保留字面标点。
 
 <a id="dev-note"></a>
 ### 开发备注
 
-所有可见文案由字典持有，面板内没有字面文案。行内高亮来自 Host 返回的命中区间，那些区间已裁剪到摘要窗口之内；面板只负责把摘要切成片段，不会二次检索。
+所有可见文案由字典持有，面板内没有字面文案。行内高亮基于 Host 返回的 `[start, end)` UTF-16 区间，经过合法性校验、可读文本重映射、代理对边界对齐、重叠区间合并与首命中前缀裁剪后直接渲染，不会二次检索摘要。

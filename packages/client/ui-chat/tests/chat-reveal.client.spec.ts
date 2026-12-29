@@ -1,13 +1,22 @@
 /** Landing resolution: one durable message position must name the row that renders it. */
 import { describe, expect, it } from 'vitest'
-import type {
-  ConversationTimelineSnapshot, StepLocation, TurnLocation,
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { createToolResultMessage } from '@deepseek-ai/dsh-llm/src/message.ts'
+import type { LlmAttemptId, ToolCallId } from '@deepseek-ai/dsh-llm/types'
+import {
+  ConversationNodeAssembler,
+  type ConversationTimelineSnapshot, type StepLocation, type TurnLocation,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
+import type { SessionEventLikeEntry } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ChatConversationViewNode } from '../src/client/contract/chat-nodes.ts'
 import { resolveChatRevealTarget } from '../src/client/contract/reveal.ts'
 import { EMPTY_CHAT_SNAPSHOT, type ChatSnapshot, type ChatTurnProcessPresentation } from '../src/client/contract/snapshot.ts'
 import type { TurnProcessSpec } from '../src/client/contract/turn-process.ts'
+import { CHAT_SYNTHETIC_SEQ_OFFSETS } from '../src/client/conversation-nodes/common.ts'
+import { chatViewDefinition } from '../src/client/conversation-nodes/chat-snapshot-builder.ts'
+import { processGroupDefinition } from '../src/client/conversation-nodes/process-groups.ts'
+import { toolDefinition } from '../src/client/conversation-nodes/tool.ts'
 
 /** Location data neither case reads; the interface is required by every Turn. */
 const LOCATION_DATA: TurnLocation['data'] = {
@@ -237,5 +246,67 @@ describe('resolveChatRevealTarget', () => {
     // A hidden row presents no text, and a neighbouring visible row is not
     // the message that was searched: the position has no presentation here.
     expect(resolveChatRevealTarget(snapshot, 11)).toBeUndefined()
+  })
+
+  function assembleChat(events: readonly SessionEventLikeEntry[]): ChatSnapshot {
+    const assembler = new ConversationNodeAssembler(
+      { entries: () => [toolDefinition], fallbackEntry: () => undefined },
+      { entries: () => [chatViewDefinition] },
+      { entries: () => [processGroupDefinition], forTarget: target => target === 'chat' ? processGroupDefinition : undefined },
+    )
+    assembler.replaceWindow(events, false)
+    assembler.activateTarget('chat')
+    assembler.flush()
+    return assembler.snapshot('chat') as ChatSnapshot
+  }
+
+  it('lands on a tool row for both its durable tool/call and tool/result seqs, including after a live chunk opened the row', () => {
+    const callId = brandString<ToolCallId>('call-live')
+    const attemptId = brandString<LlmAttemptId>('attempt-live')
+    const snapshot = assembleChat([
+      { type: 'event', event: { type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'step/start', seq: SessionSeq(2), time: 2, data: { turn: 1, step: 1 } } },
+      {
+        type: 'transient',
+        event: {
+          type: 'assistant/live-chunk', seq: 2.1, time: 3,
+          data: {
+            turn: 1, step: 1, attemptId,
+            chunk: { type: 'tool-call-delta', index: 0, id: callId, name: 'bash', argumentsDelta: '{"command":"ls"}' },
+          },
+        },
+      },
+      { type: 'event', event: { type: 'tool/call', seq: SessionSeq(6), time: 6, data: { turn: 1, step: 1, callId, name: 'bash', arguments: '{"command":"ls"}' } } },
+      {
+        type: 'event',
+        event: {
+          type: 'tool/result', seq: SessionSeq(7), time: 7, surfaceOp: 'append',
+          data: { turn: 1, step: 1, message: createToolResultMessage({ callId, content: [{ type: 'text', text: 'ok' }], isError: false }) },
+        },
+      },
+    ])
+
+    const toolNode = snapshot.nodes.values().find(node => node.kind === 'tool-call')
+    if (toolNode === undefined) throw new Error('expected assembled tool-call node')
+    expect(resolveChatRevealTarget(snapshot, 6)?.key).toBe(toolNode.key)
+    expect(resolveChatRevealTarget(snapshot, 7)?.key).toBe(toolNode.key)
+    // The transient chunk opened the row at anchorSeq 2.1, not a durable event position.
+    expect(resolveChatRevealTarget(snapshot, 2.1)).toBeUndefined()
+  })
+
+  it('lands on an interrupted tool row by its durable tool/call seq and ignores synthetic fractional seqs', () => {
+    const callId = brandString<ToolCallId>('call-interrupted')
+    const snapshot = assembleChat([
+      { type: 'event', event: { type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'step/start', seq: SessionSeq(2), time: 2, data: { turn: 1, step: 1 } } },
+      { type: 'event', event: { type: 'tool/call', seq: SessionSeq(6), time: 6, data: { turn: 1, step: 1, callId, name: 'bash', arguments: '{"command":"sleep 10"}' } } },
+      { type: 'event', event: { type: 'step/end', seq: SessionSeq(8), time: 8, data: { turn: 1, step: 1 } } },
+    ])
+
+    const toolNode = snapshot.nodes.values().find(node => node.kind === 'tool-call')
+    if (toolNode === undefined) throw new Error('expected assembled tool-call node')
+    expect(resolveChatRevealTarget(snapshot, 6)?.key).toBe(toolNode.key)
+    const syntheticSeq = 8 + CHAT_SYNTHETIC_SEQ_OFFSETS.interruptedFollowup
+    expect(resolveChatRevealTarget(snapshot, syntheticSeq)).toBeUndefined()
   })
 })

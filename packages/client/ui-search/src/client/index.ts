@@ -1,14 +1,12 @@
 /**
- * Workspace-wide message search, browser half: one overlay that reads the
- * Host's indexed message search page by page and opens the message a result
- * came from.
+ * Workspace-wide message search, browser half: one overlay that streams the
+ * Host's full-text search hits and opens the message or Session a hit came from.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { SessionSeq } from '@deepseek-ai/dsh-session/types'
+import type { SessionSearchItem, SessionSearchStreamRequest } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
-import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -17,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { SearchPanel } from './SearchPanel.tsx'
 import type { SearchPanelInjected } from './SearchPanel.tsx'
 import { NS, de, en, es, fr, ja, pt, ru, zh, type SearchKey } from './locales.ts'
-import { IDLE_STATE, type SearchCursor, type SearchPanelState, type SearchResultRow } from './state.ts'
+import { IDLE_STATE, type SearchPanelState, type SearchResultRow } from './state.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -27,13 +25,45 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 export type { SearchPanelInjected, SearchPanelProps } from './SearchPanel.tsx'
-export type { SearchPanelState, SearchResultRow } from './state.ts'
+export type {
+  SearchHighlightSpan, SearchPanelState, SearchPhase, SearchResultField, SearchResultRow,
+} from './state.ts'
 
 /** Required services: the session data layer, the slot registry, dictionaries, and shortcuts. */
 export const inject = ['sessions', 'workspaces', 'slots', 'locale', 'shortcuts', 'uiWorkspace']
 
-/** Debounce between the last keystroke and the Host read. */
+/** Debounce between the last keystroke and the Host stream read. */
 const QUERY_DEBOUNCE_MS = 250
+/** `session.searchStream` wire bound, measured in JavaScript UTF-16 code units. */
+const SEARCH_QUERY_MAX_CODE_UNITS = 500
+/** Initial delay before retrying an incomplete search while the Host index builds. */
+const INDEXING_RETRY_BASE_MS = 500
+/** Upper bound on the exponential backoff between indexing retries. */
+const INDEXING_RETRY_MAX_MS = 4000
+/** Maximum automatic retries for one window while the Host reports indexing in progress. */
+const MAX_INDEXING_RETRIES = 8
+
+type ReadMode = 'initial' | 'loadMore' | 'indexingRetry'
+
+/**
+ * Strip NUL code units, trim outer whitespace, and clamp to the wire length
+ * bound without splitting a UTF-16 surrogate pair.
+ */
+function sanitizeQuery(value: string): string {
+  const trimmed = value.replace(/\0/g, '').trim()
+  if (trimmed.length <= SEARCH_QUERY_MAX_CODE_UNITS) return trimmed
+  let end = SEARCH_QUERY_MAX_CODE_UNITS
+  const last = trimmed.charCodeAt(end - 1)
+  const next = trimmed.charCodeAt(end)
+  if (last >= 0xD800 && last <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) end -= 1
+  return trimmed.slice(0, end)
+}
+
+/** Normalize an optional Session title, collapsing blank values to undefined. */
+function normalizeTitle(value: string | undefined): string | undefined {
+  const trimmed = value?.trim()
+  return trimmed === undefined || trimmed === '' ? undefined : trimmed
+}
 
 /**
  * Client plugin body: register the dictionaries, the shortcut, and the overlay.
@@ -44,15 +74,29 @@ export function apply(ctx: ClientContext): void {
   const store = createSnapshotStore<SearchPanelState>(IDLE_STATE)
   const t = ctx.locale.bind(NS)
   let sequence = 0
+  let streamId = 0
   let pending: AbortController | undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
-  /** Every row this sequence has read, archived ones included; visibility is derived. */
-  let retained: SearchResultRow[] = []
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  /** Frozen rows from prior settled pages; indexing retries never overwrite them. */
+  let before: SearchResultRow[] = []
+  /** Rows for the active stream window, disjoint from `before`. */
+  let windowItems: SearchResultRow[] = []
+  /** Whether the active window came from `loadMore` (`expanded: true`). */
+  let expanded = false
+  /** Count of automatic indexing retries already scheduled for the active window. */
+  let retryAttempt = 0
   /** Reads that have not settled; disposal waits for them. */
   const inflight = new Set<Promise<void>>()
 
+  const clearTimers = (): void => {
+    if (debounceTimer !== undefined) { clearTimeout(debounceTimer); debounceTimer = undefined }
+    if (retryTimer !== undefined) { clearTimeout(retryTimer); retryTimer = undefined }
+  }
+
   const cancelPending = (): void => {
-    if (timer !== undefined) { clearTimeout(timer); timer = undefined }
+    streamId += 1
+    clearTimers()
     pending?.abort()
     pending = undefined
   }
@@ -61,18 +105,27 @@ export function apply(ctx: ClientContext): void {
     store.set({ ...store.getSnapshot(), ...patch })
   }
 
-  /** Sessions the person archived; the search index does not know about archiving. */
+  /** Sessions currently archived in the Workspace projection. */
   const archived = (): ReadonlySet<string> => new Set(ctx.workspaces.list.getSnapshot().archivedSessionIds)
 
+  let prevArchived: ReadonlySet<string> = archived()
+
+  /** Combined frozen pages plus active window, deduplicated by Session id in arrival order. */
+  const retained = (): SearchResultRow[] => {
+    if (before.length === 0) return windowItems
+    if (windowItems.length === 0) return before
+    const seen = new Set<string>(before.map(row => row.sessionId))
+    return [...before, ...windowItems.filter(row => !seen.has(row.sessionId))]
+  }
+
   /**
-   * Publish the rows that survive the archive set and keep the selection inside
-   * them. Rows are retained unfiltered so a later archive or restore changes
-   * what the person sees without another Host read.
-   * @param patch - further state fields to publish with the visible rows.
+   * Publish rows that survive the current archive set and keep the keyboard
+   * selection within bounds.
+   * @param patch - additional state fields to publish with the visible rows.
    */
   const publish = (patch: Partial<SearchPanelState> = {}): void => {
     const hidden = archived()
-    const visible = retained.filter(row => !hidden.has(row.sessionId))
+    const visible = retained().filter(row => !hidden.has(row.sessionId))
     const active = store.getSnapshot().active
     setState({
       rows: visible,
@@ -81,98 +134,244 @@ export function apply(ctx: ClientContext): void {
     })
   }
 
-  const titleOf = (sessionId: SearchResultRow['sessionId']): string | undefined => {
+  const titleOf = (sessionId: SearchResultRow['sessionId'], fallback?: string): string | undefined => {
     const row = ctx.sessions.list.getSnapshot().byId[sessionId]
-    const title = row?.title?.trim()
-    return title === undefined || title === '' ? undefined : title
+    return normalizeTitle(row?.title) ?? normalizeTitle(fallback)
   }
 
+  const toRow = (item: SessionSearchItem): SearchResultRow => ({
+    sessionId: item.sessionId,
+    ...(item.seq === undefined ? {} : { seq: item.seq }),
+    field: item.field,
+    title: titleOf(item.sessionId, item.title),
+    snippet: item.snippet,
+    highlights: item.highlights,
+  })
+
   /**
-   * Start one page read and keep it in the set disposal waits on.
-   * @param query - the phrase this sequence searches for.
-   * @param cursor - continuation cursor, absent for the first page.
-   * @param token - sequence identity the reply must still match to be published.
+   * Start one streamed read and track it so disposal waits for settlement.
+   * @param query - sanitized non-empty query string.
+   * @param mode - whether this read opens a fresh search, expands a window, or retries during indexing.
+   * @param token - sequence identity the stream must still match to publish.
    */
-  const startRead = (query: string, cursor: SearchCursor | undefined, token: number): void => {
-    timer = undefined
-    const read = readPage(query, cursor, token)
+  const startRead = (query: string, mode: ReadMode, token: number): void => {
+    debounceTimer = undefined
+    retryTimer = undefined
+    const read = readStream(query, mode, token)
     inflight.add(read)
     void read.finally(() => { inflight.delete(read) })
   }
 
-  /** Read one page, appending when `cursor` continues an existing sequence. */
-  const readPage = async (query: string, cursor: SearchCursor | undefined, token: number): Promise<void> => {
-    cancelPending()
-    const controller = new AbortController()
-    pending = controller
-    setState(cursor === undefined ? { phase: 'loading' } : { phase: 'loadingMore' })
-    const result = await ctx.sessions.searchMessages(
-      cursor === undefined ? { query } : { query, cursor },
-      controller.signal,
-    )
-    if (token !== sequence) return
-    pending = undefined
-    if (!result.ok) {
-      setState({ phase: 'error', nextCursor: undefined })
-      return
+  const buildRequest = (query: string, mode: ReadMode): SessionSearchStreamRequest => {
+    if (mode === 'initial') return { query, archived: 'exclude' }
+    if (mode === 'loadMore' || expanded) {
+      return {
+        query,
+        archived: 'exclude',
+        expanded: true,
+        seen: before.map(row => row.sessionId),
+        continuation: true,
+      }
     }
-    const rows: SearchResultRow[] = result.value.items.map(item => ({
-      sessionId: item.sessionId,
-      seq: Number(item.seq),
-      title: titleOf(item.sessionId),
-      snippet: item.snippet,
-      matches: item.matches ?? [],
-    }))
-    const seen = new Set(retained.map(row => `${row.sessionId}:${String(row.seq)}`))
-    retained = [...retained, ...rows.filter(row => !seen.has(`${row.sessionId}:${String(row.seq)}`))]
-    publish({ phase: 'ready', nextCursor: result.value.nextCursor, coverage: result.value.coverage })
+    return { query, archived: 'exclude', continuation: true }
   }
 
-  const search = (query: string): void => {
-    const trimmed = query.trim()
+  /** Consume one `session/searchStream` response for the active window. */
+  const readStream = async (query: string, mode: ReadMode, token: number): Promise<void> => {
+    if (token !== sequence) return
+    cancelPending()
+    const myStreamId = streamId
+    const controller = new AbortController()
+    pending = controller
+    if (mode === 'initial') {
+      setState({ phase: 'loading', indexing: false, incomplete: false, unavailable: false, hasMore: false })
+    } else if (mode === 'loadMore') {
+      setState({ phase: 'loadingMore', indexing: false })
+    }
+    const request = buildRequest(query, mode)
+    const beforeIds = new Set<string>(before.map(row => row.sessionId))
+    const seenWindowIds = new Set<string>(mode === 'indexingRetry' ? [] : windowItems.map(row => row.sessionId))
+    const staged: SearchResultRow[] = []
+    const isStale = (): boolean => token !== sequence || myStreamId !== streamId || controller.signal.aborted
+    const handleFailure = (): void => {
+      if (isStale()) return
+      pending = undefined
+      if (retryTimer !== undefined) { clearTimeout(retryTimer); retryTimer = undefined }
+      if (mode === 'indexingRetry' || before.length + windowItems.length > 0) {
+        publish({ phase: 'ready', indexing: false, incomplete: true })
+      } else {
+        setState({ phase: 'error', indexing: false, incomplete: false, unavailable: false, hasMore: false })
+      }
+    }
+
+    try {
+      for await (const frame of ctx.sessions.searchStream(request, controller.signal)) {
+        if (isStale()) return
+        switch (frame.type) {
+          case 'matches': {
+            let added = false
+            for (const item of frame.items) {
+              if (beforeIds.has(item.sessionId) || seenWindowIds.has(item.sessionId)) continue
+              seenWindowIds.add(item.sessionId)
+              const row = toRow(item)
+              if (mode === 'indexingRetry') {
+                staged.push(row)
+              } else {
+                windowItems.push(row)
+                added = true
+              }
+            }
+            if (added) publish()
+            break
+          }
+          case 'done': {
+            pending = undefined
+            if (!frame.available) {
+              before = []
+              windowItems = []
+              publish({
+                phase: 'ready',
+                hasMore: false,
+                indexing: false,
+                incomplete: false,
+                unavailable: true,
+              })
+              return
+            }
+            if (mode === 'indexingRetry') {
+              // Keep already-shown active-window rows in order while refreshing their
+              // excerpts and appending newly indexed hits without flickering blank.
+              const byId = new Map(staged.map(row => [row.sessionId, row]))
+              const kept: SearchResultRow[] = []
+              for (const existing of windowItems) {
+                const updated = byId.get(existing.sessionId)
+                if (updated !== undefined) {
+                  kept.push(updated)
+                  byId.delete(existing.sessionId)
+                }
+              }
+              windowItems = [...kept, ...byId.values()]
+            }
+            const addedCount = windowItems.length
+            const hasMore = frame.hasMore && (expanded ? addedCount > 0 : true)
+            const stillIndexing = !frame.complete && (frame.progress === undefined || frame.progress.state === 'indexing')
+            if (stillIndexing && retryAttempt < MAX_INDEXING_RETRIES) {
+              const delay = Math.min(INDEXING_RETRY_BASE_MS * (2 ** retryAttempt), INDEXING_RETRY_MAX_MS)
+              retryAttempt += 1
+              publish({
+                phase: 'ready',
+                hasMore,
+                indexing: true,
+                incomplete: false,
+                unavailable: false,
+              })
+              retryTimer = setTimeout(() => { startRead(query, 'indexingRetry', token) }, delay)
+              return
+            }
+            publish({
+              phase: 'ready',
+              hasMore,
+              indexing: false,
+              incomplete: !frame.complete,
+              unavailable: false,
+            })
+            return
+          }
+          default: {
+            const unexpected: never = frame
+            return unexpected
+          }
+        }
+      }
+    } catch {
+      handleFailure()
+      return
+    }
+    handleFailure()
+  }
+
+  const resetWindowState = (): void => {
+    before = []
+    windowItems = []
+    expanded = false
+    retryAttempt = 0
+  }
+
+  const restartImmediate = (sanitized: string): void => {
     sequence += 1
     const token = sequence
     cancelPending()
-    retained = []
-    if (trimmed === '') {
-      setState({ rows: [], phase: 'idle', nextCursor: undefined, coverage: undefined, active: -1 })
+    resetWindowState()
+    setState({
+      rows: [],
+      active: -1,
+      phase: 'loading',
+      hasMore: false,
+      indexing: false,
+      incomplete: false,
+      unavailable: false,
+    })
+    startRead(sanitized, 'initial', token)
+  }
+
+  const search = (query: string): void => {
+    const sanitized = sanitizeQuery(query)
+    sequence += 1
+    const token = sequence
+    cancelPending()
+    resetWindowState()
+    if (sanitized === '') {
+      setState({
+        rows: [],
+        active: -1,
+        phase: 'idle',
+        hasMore: false,
+        indexing: false,
+        incomplete: false,
+        unavailable: false,
+      })
       return
     }
-    setState({ rows: [], nextCursor: undefined, coverage: undefined, active: -1, phase: 'loading' })
-    timer = setTimeout(() => { startRead(trimmed, undefined, token) }, QUERY_DEBOUNCE_MS)
+    setState({
+      rows: [],
+      active: -1,
+      phase: 'loading',
+      hasMore: false,
+      indexing: false,
+      incomplete: false,
+      unavailable: false,
+    })
+    debounceTimer = setTimeout(() => { startRead(sanitized, 'initial', token) }, QUERY_DEBOUNCE_MS)
   }
 
   const open = (): void => {
     setState({ open: true })
     const current = store.getSnapshot()
-    if (current.query.trim() !== '') search(current.query)
+    if (sanitizeQuery(current.query) !== '') search(current.query)
   }
 
   const close = (): void => {
     sequence += 1
     cancelPending()
-    retained = []
+    resetWindowState()
     store.set({ ...IDLE_STATE })
   }
 
   /**
-   * Open the Session one result came from at the message it names, then
-   * dismiss the panel. Paging history and landing belong to that Session's
-   * Chat view; the target travels with the selection, so it outlives the
-   * Session opening and still works while that Session is already showing.
+   * Open the Session one result came from, passing `revealSeq` when the hit
+   * points to a durable content event, then dismiss the panel.
    */
   const openRow = (index: number): void => {
     const row = store.getSnapshot().rows[index]
     if (row === undefined) return
-    ctx.uiWorkspace.openSession(row.sessionId, { revealSeq: SessionSeq(row.seq) })
+    ctx.uiWorkspace.openSession(row.sessionId, row.seq === undefined ? undefined : { revealSeq: row.seq })
     close()
   }
 
   const injected: SearchPanelInjected = {
-    hooks: { search: store, searchIndex: ctx.sessions.searchIndex },
+    hooks: { search: store },
     setQuery: (value) => {
-      // The old rows and cursor belong to the old phrase: clear them before the
-      // debounce fires so Enter cannot open a result the field no longer names.
+      // Clear prior rows before the debounce fires so Enter cannot open a stale result.
       setState({ query: value })
       search(value)
     },
@@ -187,25 +386,48 @@ export function apply(ctx: ClientContext): void {
     },
     openAt: (index) => { openRow(index) },
     loadMore: () => {
-      const { query, nextCursor, phase } = store.getSnapshot()
-      if (nextCursor === undefined || phase !== 'ready') return
-      startRead(query.trim(), nextCursor, sequence)
+      const { query, hasMore, phase } = store.getSnapshot()
+      const sanitized = sanitizeQuery(query)
+      if (!hasMore || phase !== 'ready' || sanitized === '') return
+      cancelPending()
+      before = retained()
+      windowItems = []
+      expanded = true
+      retryAttempt = 0
+      startRead(sanitized, 'loadMore', sequence)
     },
     retry: () => {
-      const { query } = store.getSnapshot()
-      sequence += 1
-      retained = []
-      startRead(query.trim(), undefined, sequence)
+      const sanitized = sanitizeQuery(store.getSnapshot().query)
+      if (sanitized === '') return
+      restartImmediate(sanitized)
     },
     close,
   }
 
-  // Archiving and restoring change what the retained rows may show without a
-  // new Host read, so follow the Workspace projection.
-  ctx.effect(() => ctx.workspaces.list.subscribe(() => { publish() }), 'ui-search: archive follow')
+  // Archiving hides hits immediately without a Host round-trip; unarchiving
+  // triggers a fresh read so previously excluded Sessions can appear.
+  ctx.effect(() => ctx.workspaces.list.subscribe(() => {
+    const nextArchived = archived()
+    let unarchived = false
+    for (const id of prevArchived) {
+      if (!nextArchived.has(id)) {
+        unarchived = true
+        break
+      }
+    }
+    prevArchived = nextArchived
+    const current = store.getSnapshot()
+    const sanitized = sanitizeQuery(current.query)
+    if (!current.open && sanitized === '') return
+    if (unarchived && sanitized !== '') {
+      restartImmediate(sanitized)
+      return
+    }
+    publish()
+  }), 'ui-search: archive follow')
 
-  // Disposal invalidates the sequence, aborts the read in flight, and waits for
-  // every read this plugin started, so nothing publishes after teardown.
+  // Disposal invalidates the sequence, cancels debounce/retry timers, aborts
+  // any in-flight stream, and waits for started reads to settle.
   ctx.effect(() => () => {
     sequence += 1
     cancelPending()

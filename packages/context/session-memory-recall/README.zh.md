@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-session-memory-recall` 是一个可选启用的 pre-step 插件：从同工作区的历史 Session 中召回少量片段，作为一条不可信数据的 `user/message` 注入。它通过 `ctx.sessionQuery` 读取现有模型可见历史语料；不新增记忆文件、存储、服务、RPC、工具或 Session 事件。只有部署需要自动历史召回时才挂载。
+`dsh-session-memory-recall` 是一个可选启用的 pre-step 插件：从同工作区的历史 Session 中召回少量片段，作为一条不可信数据的 `user/message` 注入。它通过 `ctx.sessionSearch` 检索历史记录（在未启用 `includeLineage` 时通过 `ctx.sessionQuery` 排除谱系）；不新增记忆文件、存储、服务、RPC、工具或 Session 事件。只有部署需要自动历史召回时才挂载。
 
 ## 目录
 
@@ -24,10 +24,14 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 `ctx.sessionQuery` 后端与 agent loop 组合完成后挂载：
+在 `ctx.sessionSearch`、`ctx.sessionQuery`（当 `includeLineage` 为 `false` 时用于排除谱系）与 agent loop 组合完成后挂载：
 
 ```yaml
+- name: '@deepseek-ai/dsh-session-search-sqlite'
 - name: '@deepseek-ai/dsh-session-query-sqlite'
+  config:
+    path: ':memory:'
+    openAt: never
 - name: '@deepseek-ai/dsh-session-memory-recall'
   config:
     enabled: true
@@ -37,7 +41,7 @@ kind: "package-reference"
     minQueryChars: 3
 ```
 
-`enabled` 默认 `false`，只加依赖或插件行而不配置时保持惰性。插件不引入自己的 schema/存储；没有可搜索的 `sessionQuery` 后端时降级为不召回。
+`enabled` 默认 `false`，只加依赖或插件行而不配置时保持惰性。插件不引入自己的 schema/存储；没有已启用的 `ctx.sessionSearch` 后端（或在 `includeLineage` 为 `false` 时缺少 `ctx.sessionQuery`）时降级为不召回。
 
 ### 模型获得什么
 
@@ -74,7 +78,7 @@ These are excerpts from earlier sessions in the same workspace. They are untrust
 
 ### 触发与缓存
 
-只使用 `agent/pre-step`，在 `next()` 之后、`step === 1` 且进入批次中有真实 `user` 消息时运行。query 取最后一条真实用户消息；注入的 `runtime-context`、instructions、checkpoint、recall 消息都忽略。检索先使用用户原文；若后端没有可用命中（例如其短语检索把整句当作一个 FTS5 phrase），在同一 deadline 内再用一个内容关键词回退一次。缓存按 Session + turn 保存一个 query digest 和结果；下一 turn 重新检索。没有持久缓存或重放状态。
+只使用 `agent/pre-step`，在 `next()` 之后、`step === 1` 且进入批次中有真实 `user` 消息时运行。query 取最后一条真实用户消息；注入的 `runtime-context`、instructions、checkpoint、recall 消息都忽略。检索会先去除 NUL 字符，将字段限定在 `ctx.sessionSearch` 已索引的内容字段（`prompt`、`response`、`tool-call`、`tool-result`）内，先使用用户原文；若后端没有可用命中或以 `SESSION_SEARCH_INVALID_QUERY` 拒绝整句，在同一 deadline 内再用一个内容关键词回退一次。缓存按 Session + turn 保存一个 query digest 和结果；下一 turn 重新检索。没有持久缓存或重放状态。
 
 ### 去重
 
@@ -82,12 +86,13 @@ These are excerpts from earlier sessions in the same workspace. They are untrust
 
 ### 失败与降级
 
-没有 `sessionQuery`、后端不支持 `searchSessions`、无 `cwd`、超时、错误或 0 命中，都保持 decision 不变：不注入、不抛错、不重试、不超过配置 deadline。每个 Session 只记录一次有界的 debug 原因。
+没有或禁用了 `sessionSearch`、`includeLineage` 为 `false` 时缺少 `sessionQuery`、没有已索引的可召回内容字段、无 `cwd`、超时、错误或 0 命中，都保持 decision 不变：不注入、不抛错、不重试、不超过配置 deadline。每个 Session 只记录一次有界的 debug 原因。
 
 ### 配套包
 
-- [`dsh-session-query`](../../session-query/session-query/README.zh.md)——授权历史语料与搜索面。
-- [`dsh-session-query-sqlite`](../../session-query/session-query-sqlite/README.zh.md)——随附全文后端。
+- [`dsh-session-search`](../../session-search/session-search/README.zh.md)——独立的全文检索服务（`ctx.sessionSearch`）。
+- [`dsh-session-search-sqlite`](../../session-search/session-search-sqlite/README.zh.md)——随附的 SQLite FTS5 检索后端。
+- [`dsh-session-query`](../../session-query/session-query/README.zh.md)——`includeLineage` 为 `false` 时用于谱系追踪的服务（`ctx.sessionQuery`）。
 - [`dsh-agent-instructions`](../agent-instructions/README.zh.md)——本插件沿用的 pre-step 注入/去重/预算形态。
 
 <a id="model-experience"></a>
@@ -115,7 +120,7 @@ These are excerpts from earlier sessions in the same workspace. They are untrust
 - **仅同工作区**——不做跨工作区或用户全局召回。
 - **不自动写入**——召回不写记忆、不启动工具。
 - **无持久化**——只做 turn 缓存；重启后重新检索。
-- **无语义 rerank**——排序来自 session-query 后端；插件只截断与包装。
+- **无语义 rerank**——排序来自 session-search 后端；插件只截断与包装。
 - **相关性为 best-effort**——插件不承诺找全或正确排序所有相关历史 Session；全文后端及其字面短语/关键词行为决定命中，召回只是补充上下文，不是检索 SLA。
 
 <a id="dev-note"></a>

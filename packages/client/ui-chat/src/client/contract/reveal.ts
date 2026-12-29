@@ -9,7 +9,7 @@
  * (Turn, then Step) had already opened — the interval that event falls in.
  */
 import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
-import type { ChatNode } from './chat-nodes.ts'
+import { isSettledTool, type ChatNode } from './chat-nodes.ts'
 import { isVisibleChatNode } from './chat-visibility.ts'
 import type { ChatSnapshot } from './snapshot.ts'
 
@@ -34,14 +34,20 @@ export type ChatRevealFailure =
  * Whether one Chat row presents the content of an event position.
  *
  * A compaction row presents two events: the checkpoint `user/message` it landed
- * (`seq`) and the `compaction/summary` it cites (`summaryEventSeq`). Searching
- * either must reach that card, because the card is where the text is shown.
+ * (`seq`) and the `compaction/summary` it cites (`summaryEventSeq`). A root
+ * tool row likewise presents both its durable `tool/call` (`callSeq`) and its
+ * durable `tool/result` (`root.seq`), ignoring synthetic fractional seqs
+ * synthesized for interrupted calls.
  * @param node - visible Chat row.
  * @param seq - durable event position a search hit names.
  * @returns whether this row presents that position.
  */
 function ownsSeq(node: ChatNode, seq: number): boolean {
   if (node.kind === 'compaction') return node.data.kind === 'compaction' && (node.data.seq === seq || node.data.summaryEventSeq === seq)
+  if (node.kind === 'tool-call') {
+    return node.data.callSeq === seq
+      || (isSettledTool(node.data.root) && Number.isInteger(node.data.root.seq) && node.data.root.seq === seq)
+  }
   return messageSeqOf(node) === seq
 }
 

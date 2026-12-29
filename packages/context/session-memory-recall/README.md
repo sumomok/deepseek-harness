@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-memory-recall` is an opt-in pre-step plugin that recalls a few excerpts from earlier Sessions in the same workspace and injects them as one untrusted-data `user/message`. It reads the existing model-facing history corpus through `ctx.sessionQuery`; it adds no memory files, storage, service, RPC, tool, or Session event. Mount it only when the deployment wants automatic prior-Session recall.
+`dsh-session-memory-recall` is an opt-in pre-step plugin that recalls a few excerpts from earlier Sessions in the same workspace and injects them as one untrusted-data `user/message`. It searches prior history through `ctx.sessionSearch` (and uses `ctx.sessionQuery` for lineage exclusion unless `includeLineage` is enabled); it adds no memory files, storage, service, RPC, tool, or Session event. Mount it only when the deployment wants automatic prior-Session recall.
 
 ## Table of Contents
 
@@ -24,10 +24,14 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the plugin after a `ctx.sessionQuery` backend and the agent loop are composed:
+Mount the plugin after `ctx.sessionSearch`, `ctx.sessionQuery` (required for lineage exclusion when `includeLineage` is `false`), and the agent loop are composed:
 
 ```yaml
+- name: '@deepseek-ai/dsh-session-search-sqlite'
 - name: '@deepseek-ai/dsh-session-query-sqlite'
+  config:
+    path: ':memory:'
+    openAt: never
 - name: '@deepseek-ai/dsh-session-memory-recall'
   config:
     enabled: true
@@ -37,7 +41,7 @@ Mount the plugin after a `ctx.sessionQuery` backend and the agent loop are compo
     minQueryChars: 3
 ```
 
-`enabled` defaults to `false`, so adding the dependency or row without config is inert. The plugin never runs on its own schema or storage; without a search-capable `sessionQuery` backend it degrades to no recall.
+`enabled` defaults to `false`, so adding the dependency or row without config is inert. The plugin never runs on its own schema or storage; without an enabled `ctx.sessionSearch` backend (or without `ctx.sessionQuery` when `includeLineage` is `false`), it degrades to no recall.
 
 ### What the agent gets
 
@@ -73,7 +77,7 @@ The caller's `SessionHeader.cwd` must exist and the target Session must have exa
 
 ### Trigger and cache
 
-Only `agent/pre-step` is used, after `next()` and only at `step === 1` with a real `user` message in the entering batch. The last real user message is the query; injected `runtime-context`, instruction, checkpoint, and recall messages are ignored. The search tries the user text first; if the backend returns no usable hit (for example its literal-phrase search quotes the whole request as one phrase), one content-keyword fallback runs inside the same deadline. A per-Session, per-turn cache stores one query digest and result; a later turn re-queries. There is no persistent cache and no replay state.
+Only `agent/pre-step` is used, after `next()` and only at `step === 1` with a real `user` message in the entering batch. The last real user message is the query; injected `runtime-context`, instruction, checkpoint, and recall messages are ignored. The search strips NUL characters, restricts matches to content fields (`prompt`, `response`, `tool-call`, `tool-result`) indexed by `ctx.sessionSearch`, and tries the user text first; if the backend returns no usable hit or rejects the text with `SESSION_SEARCH_INVALID_QUERY`, one content-keyword fallback runs inside the same deadline. A per-Session, per-turn cache stores one query digest and result; a later turn re-queries. There is no persistent cache and no replay state.
 
 ### Dedup
 
@@ -81,12 +85,13 @@ Injected messages carry `MessageSourceMap['memory-recall']` metadata with hit id
 
 ### Failure and degradation
 
-Missing `sessionQuery`, a backend without `searchSessions`, no `cwd`, timeout, error, or zero hits all leave the decision unchanged: no message, no throw, no retry, and no blocking beyond the configured deadline. A bounded debug note records the first reason for that Session.
+Missing or disabled `sessionSearch`, missing `sessionQuery` when `includeLineage` is `false`, no indexed recallable content fields, no `cwd`, timeout, error, or zero hits all leave the decision unchanged: no message, no throw, no retry, and no blocking beyond the configured deadline. A bounded debug note records the first reason for that Session.
 
 ### Companion packages
 
-- [`dsh-session-query`](../../session-query/session-query/README.md) — the authorized history corpus and search surface.
-- [`dsh-session-query-sqlite`](../../session-query/session-query-sqlite/README.md) — the shipped full-text backend.
+- [`dsh-session-search`](../../session-search/session-search/README.md) — the standalone full-text search service (`ctx.sessionSearch`).
+- [`dsh-session-search-sqlite`](../../session-search/session-search-sqlite/README.md) — the shipped SQLite FTS5 search backend.
+- [`dsh-session-query`](../../session-query/session-query/README.md) — the lineage tracing service (`ctx.sessionQuery`) used when `includeLineage` is `false`.
 - [`dsh-agent-instructions`](../agent-instructions/README.md) — the pre-step injection/dedup/budget pattern this plugin follows.
 
 <a id="model-experience"></a>
@@ -114,7 +119,7 @@ The message is appended before the request it accompanies, so a provider-cached 
 - **Same workspace only** — no cross-workspace or user-global recall.
 - **No automatic write** — recall never writes memory or starts tools.
 - **No persistence** — turn cache only; a restart re-queries.
-- **No semantic rerank** — ranking comes from the session-query backend; the plugin only truncates and frames.
+- **No semantic rerank** — ranking comes from the session-search backend; the plugin only truncates and frames.
 - **Best-effort relevance** — the plugin does not promise that every relevant prior Session is found or ranked. The full-text backend and its literal-phrase/keyword behavior decide matches; recall is supplementary context, not a retrieval SLA.
 
 <a id="dev-note"></a>

@@ -10,7 +10,7 @@ import type { SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-pr
 import {
   createSnapshotStore, notifySubscribers, type ObservableSnapshot, type SnapshotStore,
 } from '@deepseek-ai/dsh-client-store'
-import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import type { RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionEventSource } from '../contract/events.ts'
 import type { SessionFace } from '../contract/session.ts'
 import type {
@@ -22,9 +22,6 @@ import { EMPTY_RETAIN_INFO, heldFacets, shiftRetention } from './facets.ts'
 import { SessionManager } from './manager.ts'
 import type { SessionRemotes } from './remotes.ts'
 import type { SessionListPhase, SessionProjectionSnapshot } from './manager.ts'
-import type {
-  SessionMessageSearchRequest, SessionMessageSearchValue, SessionSearchIndexProgress,
-} from '../../types.ts'
 import type { Session } from './session.ts'
 import type { SessionListEntry } from './lineage.ts'
 
@@ -266,8 +263,6 @@ export class ClientSessions implements ISessions {
   readonly searchResultLimit = SESSION_SEARCH_RESULT_LIMIT
   /** Catalog metadata and local reference-source projection. */
   readonly list: SnapshotStore<SessionListState>
-  /** Host full-text index preparation the control stream last reported. */
-  readonly searchIndex: SnapshotStore<SessionSearchIndexProgress | undefined>
   /** The object-layer instance cluster and frame dispatch entry. */
   private readonly manager: SessionManager
   private readonly scopes = new Map<SessionId, ScopeRecord>()
@@ -288,10 +283,8 @@ export class ClientSessions implements ISessions {
     this.list = createSnapshotStore<SessionListState>({
       ids: [], byId: {}, phase: 'pending', projectionsBySession: {},
     })
-    this.searchIndex = createSnapshotStore<SessionSearchIndexProgress | undefined>(undefined)
     const disposeManagerProjection = this.manager.subscribe(() => {
       this.projectList()
-      this.projectSearchIndex()
     })
     rootCtx.effect(() => async () => {
       this.closed = true
@@ -398,19 +391,6 @@ export class ClientSessions implements ISessions {
    */
   searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
     return this.manager.searchStream(request, signal)
-  }
-
-  /**
-   * Contract session.searchMessages; one page under the caller's cursor.
-   * @param request - phrase and continuation cursor.
-   * @param signal - cancellation for a superseded search.
-   * @returns the page or a business/transport error.
-   */
-  searchMessages(
-    request: SessionMessageSearchRequest,
-    signal: AbortSignal,
-  ): Promise<RemoteResult<SessionMessageSearchValue>> {
-    return this.manager.searchMessages(request, signal)
   }
 
   /**
@@ -749,16 +729,6 @@ export class ClientSessions implements ISessions {
       }
     }
     this.list.set({ ids, byId, phase, projectionsBySession })
-  }
-
-  /**
-   * Publish the manager's latest index preparation, if the connection reported
-   * a different one than the published snapshot holds.
-   */
-  private projectSearchIndex(): void {
-    const next = this.manager.getSearchIndexProgress()
-    if (next === this.searchIndex.getSnapshot()) return
-    this.searchIndex.set(next)
   }
 
   private startScopeDrop(

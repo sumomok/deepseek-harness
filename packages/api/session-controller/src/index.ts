@@ -56,8 +56,6 @@ import type {
   SessionWaitValue,
   SessionPromptRequest,
   SessionPromptValue,
-  SessionMessageSearchRequest,
-  SessionMessageSearchValue,
   SessionRenameRequest,
   SessionRenameValue,
   SessionResumeQueueRequest,
@@ -262,23 +260,6 @@ export class SessionController extends TypertRemoteService {
       const items = frame.items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId }))
       if (items.length > 0) yield { type: 'matches', items }
     }
-  }
-
-  /**
-   * Search visible Session content at message granularity, addressing every hit
-   * by the Session and event it came from. Unlike {@link search}, which reports
-   * matching Sessions, each item names one message so a client can open it, and
-   * paging continues through the cursor this returns.
-   * @param request - literal message-content query and an optional continuation cursor.
-   * @param signal - cancellation for list and search reads.
-   * @returns this page's authorized hits and the cursor for the next one.
-   */
-  @Remote('searchMessages')
-  searchMessages(request: SessionMessageSearchRequest, signal: AbortSignal): Promise<SessionMessageSearchValue> {
-    return this.listState.searchMessages(request, signal).then(result => ({
-      ...result,
-      items: result.items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId })),
-    }))
   }
 
   /**
@@ -551,11 +532,6 @@ export class SessionController extends TypertRemoteService {
         }
         case 'projection':
           if (this.ctx.remoteAccess.allows({ kind: 'session', id: frame.sessionId })) yield frame
-          break
-        case 'search-index':
-          // Host-wide preparation, not a Session fact: every subscriber that
-          // may issue a search waits on the same index.
-          yield frame
           break
         /* v8 ignore next -- closed control-frame union. */
         default:

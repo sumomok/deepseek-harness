@@ -1,35 +1,27 @@
 /** Panel state shared by the plugin body and its presentation component. */
-import type {
-  SessionMessageSearchValue, SessionSearchIndexProgress,
-} from '@deepseek-ai/dsh-api-session-controller/client'
-import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { SessionSearchItem } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 
-/** Index preparation the Host reports while a read is outstanding. */
-export type SearchIndexProgress = SessionSearchIndexProgress
+/** Semantic field a search excerpt came from. */
+export type SearchResultField = SessionSearchItem['field']
 
-/** Continuation handle the Host minted for the next page. */
-export type SearchCursor = NonNullable<SessionMessageSearchValue['nextCursor']>
-
-/** One matched span inside a result excerpt, in UTF-16 code units. */
-export interface SearchMatch {
-  /** Offset of the first matched code unit. */
-  start: number
-  /** Length of the match in code units. */
-  length: number
-}
+/** Half-open UTF-16 code-unit highlight interval `[start, end)` within a snippet. */
+export type SearchHighlightSpan = SessionSearchItem['highlights'][number]
 
 /** One addressable search result. */
 export interface SearchResultRow {
-  /** Session that owns the matching event. */
-  sessionId: SessionId
-  /** Event position inside that Session. */
-  seq: number
-  /** Session title resolved from the list snapshot, or undefined when absent. */
-  title: string | undefined
-  /** Host excerpt around the match. */
-  snippet: string
-  /** Matched spans inside `snippet`. */
-  matches: readonly SearchMatch[]
+  /** Session that owns the matching title or event. */
+  readonly sessionId: SessionId
+  /** Durable event position of a content match; absent on title hits or when unavailable. */
+  readonly seq?: SessionSeq
+  /** Semantic field the excerpt comes from. */
+  readonly field: SearchResultField
+  /** Session title resolved from the list snapshot or search index, or undefined when absent. */
+  readonly title: string | undefined
+  /** Bounded plain-text excerpt around the match. */
+  readonly snippet: string
+  /** UTF-16 `[start, end)` intervals of `snippet` that matched. */
+  readonly highlights: readonly SearchHighlightSpan[]
 }
 
 /** Where one search sequence is. */
@@ -47,10 +39,14 @@ export interface SearchPanelState {
   active: number
   /** Sequence status. */
   phase: SearchPhase
-  /** Cursor for the next page, absent when the Host finished. */
-  nextCursor: SearchCursor | undefined
-  /** Whether every observed Session was readable. */
-  coverage: SessionMessageSearchValue['coverage']
+  /** Whether the Host reported additional matching Sessions beyond the current window. */
+  hasMore: boolean
+  /** Whether the Host index is still building while partial results are shown. */
+  indexing: boolean
+  /** Whether displayed results may omit Sessions because coverage did not complete or a follow-up stream failed. */
+  incomplete: boolean
+  /** Whether the Host deployment has no full-text search index enabled. */
+  unavailable: boolean
 }
 
 /** The empty panel state a fresh sequence starts from. */
@@ -60,6 +56,8 @@ export const IDLE_STATE: SearchPanelState = {
   rows: [],
   active: -1,
   phase: 'idle',
-  nextCursor: undefined,
-  coverage: undefined,
+  hasMore: false,
+  indexing: false,
+  incomplete: false,
+  unavailable: false,
 }

@@ -54,6 +54,8 @@ export type FinalAssistantChatData = AssistantChatData & {
 /** Root Tool row payload; the root lifecycle owns all recursive subcalls. */
 export interface ToolChatData {
   readonly root: ToolCallBlock
+  /** Durable `tool/call` event position once dispatched; absent while preparing or when only a result was loaded. */
+  readonly callSeq?: number
 }
 
 /** One manual command and its correlated compaction transaction. */

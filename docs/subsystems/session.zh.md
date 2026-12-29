@@ -1300,17 +1300,6 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote({ mode: 'stream' }) async *searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame>
 
 /**
- * Search visible Session content at message granularity, addressing every hit
- * by the Session and event it came from. Unlike {@link search}, which reports
- * matching Sessions, each item names one message so a client can open it, and
- * paging continues through the cursor this returns.
- * @param request - literal message-content query and an optional continuation cursor.
- * @param signal - cancellation for list and search reads.
- * @returns this page's authorized hits and the cursor for the next one.
- */
-@Remote('searchMessages') searchMessages(request: SessionMessageSearchRequest, signal: AbortSignal): Promise<SessionMessageSearchValue>
-
-/**
  * Create one ordinary Session for a new conversation, reusing the named blank Session while it is reusable.
  * @param request - optional blank Session to reuse, location, and Agent preset.
  * @returns the created or reused Session identity and its preset when configured.
@@ -1482,7 +1471,7 @@ forkSession(sessionId: SessionId, plan: ForkPlanner): Promise<SessionForkValue>
 @Remote({ mode: 'stream' }) async *control(signal: AbortSignal): AsyncIterable<SessionControlFrame>
 ```
 
-Types: [SessionId](core.zh.md) · [SessionMessageSearchRequest](session-query.zh.md)
+Types: [SessionId](core.zh.md)
 
 Source: [`packages/api/session-controller/src/index.ts`](../../packages/api/session-controller/src/index.ts)
 

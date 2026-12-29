@@ -21,8 +21,8 @@
   en: d77054a6e8023089
   zh: d44f9a5cd54dd43a
 /deepseek-ai-dsh-session-query-sqlite/use-this-package/minimal-configuration:
-  en: 4b506d99cdc0bfba
-  zh: 1a840850f3fefdc1
+  en: 1c9d4d7e60b93c65
+  zh: b55bc598768398d3
 /deepseek-ai-dsh-session-query-sqlite/use-this-package/search-behavior:
   en: 746bd842a7b9c157
   zh: 2515443f5d3f6656
@@ -30,8 +30,8 @@
   en: 8df2c14374a1f3a6
   zh: e1dd3ff73de187c4
 /deepseek-ai-dsh-session-query-sqlite/use-this-package/failures-and-recovery:
-  en: 9e89aa8365496749
-  zh: 590eebde803a4c56
+  en: 2baafe3969855b2a
+  zh: 2781c97457191214
 /deepseek-ai-dsh-session-query-sqlite/understand-the-implementation:
   en: 1b4ba96f994a361d
   zh: 50148b7af190aa0c
@@ -42,11 +42,11 @@
   en: b3815ff8f97ba2c2
   zh: 2955152a8f33b40a
 /deepseek-ai-dsh-session-query-sqlite/understand-the-implementation/index-lifecycle:
-  en: 4a34872cb1fa95da
-  zh: 43d2f17472fb1170
+  en: 3a99cf9f8f64ec0e
+  zh: 40585b4764282881
 /deepseek-ai-dsh-session-query-sqlite/understand-the-implementation/schema-ownership:
-  en: 4993fc03263d6c01
-  zh: 81740a97590edeee
+  en: cb1e6861a47a618c
+  zh: 18863cdd4986f4b7
 /deepseek-ai-dsh-session-query-sqlite/further-exploration:
   en: a29a3e684c14fe69
   zh: c127a954717931e2

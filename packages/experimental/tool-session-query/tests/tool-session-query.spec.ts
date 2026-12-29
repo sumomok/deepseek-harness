@@ -182,9 +182,6 @@ class FakeSearch extends SessionSearchService {
 }
 
 class FakeQuery extends SessionQueryEngine {
-  override searchMessages(): Promise<never> {
-    throw new Error('this fake implements no message-granularity search')
-  }
   static titles = new Map<SessionIdValue, string | Error>()
 
   static reset(): void {
