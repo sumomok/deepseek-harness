@@ -345,7 +345,7 @@ type SearchStubResult =
     readonly available?: boolean
     readonly complete?: boolean
     readonly progress?: Extract<SessionSearchFrame, { type: 'done' }>['progress']
-    readonly error?: unknown
+    readonly error?: Error
   }
   | AsyncIterable<SessionSearchFrame>
 
@@ -766,17 +766,31 @@ export class TestSessions implements ISessions {
     this.calls.push({ method: 'searchStream', args: [request, signal] })
     const result = this.searchStub?.(request, signal) ?? { items: [], hasMore: false }
     if (isAsyncIterable<SessionSearchFrame>(result)) return result
-    return (async function* () {
-      for (const item of result.items) yield { type: 'matches' as const, items: [item] }
-      if (result.error !== undefined) throw result.error
-      yield {
-        type: 'done' as const,
+    const frames: SessionSearchFrame[] = result.items.map(item => ({ type: 'matches' as const, items: [item] }))
+    if (result.error === undefined) {
+      frames.push({
+        type: 'done',
         hasMore: result.hasMore ?? false,
         available: result.available ?? true,
         complete: result.complete ?? true,
         ...(result.progress === undefined ? {} : { progress: result.progress }),
-      }
-    })()
+      })
+    }
+    const iterator = frames.values()
+    let failed = false
+    return {
+      [Symbol.asyncIterator]: () => ({
+        next: () => {
+          const step = iterator.next()
+          if (!step.done) return Promise.resolve(step)
+          if (result.error !== undefined && !failed) {
+            failed = true
+            return Promise.reject(result.error)
+          }
+          return Promise.resolve({ done: true, value: undefined })
+        },
+      }),
+    }
   }
 
   /**
