@@ -122,6 +122,8 @@ export interface SessionSearchItem {
   readonly title?: string
   /** Field the excerpt comes from. */
   readonly field: SessionSearchField
+  /** Durable event position of a content match; absent on `title` hits or when unavailable. */
+  readonly seq?: SessionSeq
   /** Bounded plain-text excerpt around the match. */
   readonly snippet: string
   /** Ascending, non-overlapping UTF-16 `[start, end)` intervals of `snippet` that matched. */

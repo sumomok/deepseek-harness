@@ -632,6 +632,25 @@ describe('paging', () => {
     expect(session.getSnapshot()).toMatchObject({ loadingOlder: false, hasMore: true })
   })
 
+  it('openAt falls back to the exact seq when the lookahead window overshoots past it', async ({ mock, start }) => {
+    const target = plainTurn(SessionSeq(10), 0, '目标问', '目标答')
+    const overshot = plainTurn(SessionSeq(200), 1, '超前问', '超前答')
+    const newest = plainTurn(SessionSeq(1000), 2, '新问', '新答')
+    const session = await sessionBench(mock, start, SID)
+    mock.stream(FOLLOW, followScript(history(newest, true)))
+    await session.open()
+    mock.remote.session.events.mockImplementation(pageRule((request) => {
+      if (request.throughSeq === 13 + 600) return history(overshot, true, true)
+      return history(target, false, true)
+    }))
+
+    await expect(session.openAt(SessionSeq(13))).resolves.toBe(true)
+
+    expect((mock.log.requests(PAGE) as SessionPageRequest[]).map(request => request.throughSeq)).toEqual([613, 13])
+    expect(eventSeqs(session)).toEqual([10, 11, 12, 13])
+    expect(session.getSnapshot()).toMatchObject({ loadingOlder: false, hasMore: false, hasNewer: true })
+  })
+
   it('openAt reads again when a later position is outside the installed window', async ({ mock, start }) => {
     const oldest = plainTurn(SessionSeq(0), 0, '最旧问', '最旧答')
     const middle = plainTurn(SessionSeq(40), 1, '中间问', '中间答')

@@ -26,6 +26,8 @@ const MAX_DEPTH = 256
 interface ToolState {
   /** Absent until a named delta or `tool/call` identifies the call. */
   root: ToolCallBlock | undefined
+  /** Durable `tool/call` event position, captured once `tool/call` arrives. */
+  callSeq: number | undefined
   /** Dispatch edges accumulated by incremental updates. */
   calls: DispatchTree
 }
@@ -304,7 +306,7 @@ function fallbackState(context: ConversationNodeContext<ToolState>): ToolState |
   const match = context.matches.find(candidate => candidate.event.type === 'tool/result')
   const root = match === undefined ? undefined : rootResult(match)
   if (root === undefined) return undefined
-  let state: ToolState = { root, calls: emptyDispatchTree() }
+  let state: ToolState = { root, callSeq: undefined, calls: emptyDispatchTree() }
   for (const candidate of context.matches) state = updateDispatch(state, candidate)
   return state
 }
@@ -335,12 +337,16 @@ export const toolDefinition: ConversationNodeDefinition<ToolState> = {
     return null
   },
   start: (_context, match) => {
-    const state: ToolState = { root: undefined, calls: emptyDispatchTree() }
-    return match.event.type === 'tool/call' ? { ...state, root: rootCall(match) } : applyDelta(state, match)
+    const state: ToolState = { root: undefined, callSeq: undefined, calls: emptyDispatchTree() }
+    return match.event.type === 'tool/call'
+      ? { ...state, root: rootCall(match), callSeq: match.event.seq }
+      : applyDelta(state, match)
   },
   update: (context, match) => {
     if (match.event.type === 'assistant/live-chunk') return applyDelta(context.state, match)
-    if (match.event.type === 'tool/call') return { ...context.state, root: rootCall(match, context.state.root) }
+    if (match.event.type === 'tool/call') {
+      return { ...context.state, root: rootCall(match, context.state.root), callSeq: match.event.seq }
+    }
     if (match.event.type === 'tool/result') {
       const root = context.state.root
       const running = root !== undefined && !('kind' in root) && root.phase === 'start' ? root : undefined
@@ -366,7 +372,9 @@ export const toolDefinition: ConversationNodeDefinition<ToolState> = {
     const preparing = !('kind' in projected) && projected.phase === 'preparing'
     const visibility = preparing && interruptedAt !== undefined ? 'hidden' : 'visible'
     const location = contextLocation(context)
-    const data = current?.data.root === projected ? current.data : { root: projected } satisfies ToolChatData
+    const data: ToolChatData = current?.data.root === projected && current.data.callSeq === state.callSeq
+      ? current.data
+      : { root: projected, ...state.callSeq === undefined ? {} : { callSeq: state.callSeq } }
     if (current?.data === data && current.anchorSeq === anchor
       && current.visibility === visibility && current.location === location) return current
     return chatNode(context, 'tool-call', anchor, data, { visibility, location })

@@ -874,7 +874,8 @@ export class Session implements SessionFace {
     const display = ++this.displayGeneration
     // Land with context on both sides: the cut is normally a little past the
     // target, so the reader can keep scrolling toward the present. A cut past
-    // the log end is refused by the Host, and the exact position is the fallback.
+    // the log end is refused by the Host, and a dense lookahead window can
+    // start after `seq`, so the exact position is the fallback for both.
     const cuts = [Number(seq) + HISTORY_WINDOW_LOOKAHEAD_EVENTS, Number(seq)]
     for (const cut of cuts) {
       try {
@@ -886,7 +887,8 @@ export class Session implements SessionFace {
         if (!result.ok) continue
         if (generation !== this.openGeneration || display !== this.displayGeneration || this.events !== stream) return false
         const entries = historyEntries(result.value.records)
-        if (entries.length === 0) continue
+        const first = entries[0]
+        if (first === undefined || first.event.seq > Number(seq)) continue
         this.liveHistory = true
         this.hasNewer = result.value.hasNewer === true
         // A direct window replacement owns the display. Reads started for the

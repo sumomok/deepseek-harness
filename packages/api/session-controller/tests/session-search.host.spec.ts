@@ -112,8 +112,8 @@ describe('session.searchStream', () => {
     ], true, ['archived'])
     const signal = new AbortController().signal
     expect(await collect(remote.searchStream({ query: ' needle ' }, signal))).toEqual([
-      { type: 'matches', items: [{ sessionId: 'first', field: 'response', snippet: 'found first', highlights: [{ start: 0, end: 5 }] }] },
-      { type: 'matches', items: [{ sessionId: 'second', field: 'response', snippet: 'found second', highlights: [{ start: 0, end: 5 }] }] },
+      { type: 'matches', items: [{ sessionId: 'first', field: 'response', seq: SessionSeq(3), snippet: 'found first', highlights: [{ start: 0, end: 5 }] }] },
+      { type: 'matches', items: [{ sessionId: 'second', field: 'response', seq: SessionSeq(3), snippet: 'found second', highlights: [{ start: 0, end: 5 }] }] },
       { type: 'done', hasMore: true, available: true, complete: true },
     ])
     expect(stub.queries).toEqual([{
@@ -202,8 +202,49 @@ describe('session.searchStream requests', () => {
     ])
     expect((await collect(remote.searchStream({ query: 'needle' })))[0]).toEqual({
       type: 'matches',
-      items: [{ sessionId: 'first', title: 'First title', field: 'response', snippet: 'found first', highlights: [{ start: 0, end: 5 }] }],
+      items: [{ sessionId: 'first', title: 'First title', field: 'response', seq: SessionSeq(3), snippet: 'found first', highlights: [{ start: 0, end: 5 }] }],
     })
+  })
+
+  it('includes seq for content hits and omits seq for title hits or null seqs', async () => {
+    const { remote } = await withStub(() => [
+      {
+        type: 'matches',
+        items: [
+          {
+            sessionId: SessionId('title-hit'), title: 'Title match', cwd: '/project', createdAt: 100,
+            match: { field: 'title', seq: SessionSeq(0), time: 101, snippet: 'Title match', highlights: [{ start: 0, end: 5 }] },
+          },
+          {
+            sessionId: SessionId('response-hit'), cwd: '/project', createdAt: 100,
+            match: { field: 'response', seq: SessionSeq(12), time: 102, snippet: 'body reply', highlights: [{ start: 0, end: 4 }] },
+          },
+          {
+            sessionId: SessionId('tool-call-hit'), cwd: '/project', createdAt: 100,
+            match: { field: 'tool-call', seq: SessionSeq(15), time: 103, snippet: 'bash echo', highlights: [{ start: 0, end: 4 }] },
+          },
+          {
+            sessionId: SessionId('null-seq-hit'), cwd: '/project', createdAt: 100,
+            match: { field: 'response', seq: null, time: 104, snippet: 'unaddressed', highlights: [] },
+          },
+        ],
+      },
+      { type: 'done', hasMore: false, complete: true },
+    ])
+    const frames = await collect(remote.searchStream({ query: 'match' }))
+    expect(frames[0]).toEqual({
+      type: 'matches',
+      items: [
+        { sessionId: 'title-hit', title: 'Title match', field: 'title', snippet: 'Title match', highlights: [{ start: 0, end: 5 }] },
+        { sessionId: 'response-hit', field: 'response', seq: SessionSeq(12), snippet: 'body reply', highlights: [{ start: 0, end: 4 }] },
+        { sessionId: 'tool-call-hit', field: 'tool-call', seq: SessionSeq(15), snippet: 'bash echo', highlights: [{ start: 0, end: 4 }] },
+        { sessionId: 'null-seq-hit', field: 'response', snippet: 'unaddressed', highlights: [] },
+      ],
+    })
+    const matchesFrame = frames[0]
+    if (matchesFrame?.type !== 'matches') throw new Error('expected matches frame')
+    expect('seq' in matchesFrame.items[0]!).toBe(false)
+    expect('seq' in matchesFrame.items[3]!).toBe(false)
   })
 
   it('rejects invalid wire queries before searching', async () => {
@@ -254,7 +295,7 @@ describe('session.searchStream requests', () => {
       {
         type: 'matches',
         items: [{
-          sessionId: 'stored', title: 'Lighthouse review', field: 'response', snippet: 'The lighthouse beam is steady.', highlights: [{ start: 15, end: 19 }],
+          sessionId: 'stored', title: 'Lighthouse review', field: 'response', seq: SessionSeq(3), snippet: 'The lighthouse beam is steady.', highlights: [{ start: 15, end: 19 }],
         }],
       },
       { type: 'done', hasMore: false, available: true, complete: true },

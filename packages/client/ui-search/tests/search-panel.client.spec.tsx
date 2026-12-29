@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
-import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { SearchPanel, type SearchPanelProps } from '../src/client/SearchPanel.tsx'
 import { zh } from '../src/client/locales.ts'
 import { IDLE_STATE, type SearchPanelState, type SearchResultRow } from '../src/client/state.ts'
@@ -17,11 +17,12 @@ const t: SearchPanelProps['t'] = makeTranslate(zh)
 /** One result on a named session. */
 function row(over: Partial<SearchResultRow> = {}): SearchResultRow {
   return {
-    sessionId: 'sess-a' as SessionId,
-    seq: 3,
+    sessionId: SessionId('sess-a'),
+    seq: SessionSeq(3),
+    field: 'response',
     title: '重构消息级全文搜索',
     snippet: '游标里记 offset，下一页用分页游标续读。',
-    matches: [{ start: 16, length: 2 }],
+    highlights: [{ start: 16, end: 18 }],
     ...over,
   }
 }
@@ -33,7 +34,6 @@ function state(over: Partial<SearchPanelState> = {}): SearchPanelState {
 
 /** Props over one fixed state; the callbacks record what the panel asked for. */
 function props(current: SearchPanelState, calls: {
-  index?: { phase: 'opening' | 'reconciling' | 'ready'; examined: number; total: number; skipped: number } | undefined
   setQuery?: (value: string) => void
   moveActive?: (delta: number) => void
   openActive?: () => void
@@ -45,12 +45,8 @@ function props(current: SearchPanelState, calls: {
   function useSearch<T>(select: (value: SearchPanelState) => T): T {
     return select(current)
   }
-  function useSearchIndex<T>(select: (value: typeof calls.index) => T): T {
-    return select(calls.index)
-  }
   return {
     useSearch,
-    useSearchIndex,
     setQuery: calls.setQuery ?? (() => {}),
     moveActive: calls.moveActive ?? (() => {}),
     openActive: calls.openActive ?? (() => {}),
@@ -79,8 +75,8 @@ describe('SearchPanel visibility', () => {
   })
 })
 
-describe('SearchPanel results', () => {
-  it('shows the session title and paints the matched span as a mark', () => {
+describe('SearchPanel results and highlights', () => {
+  it('shows the session title and paints the matched [start, end) span as a mark', () => {
     const { container } = render(<SearchPanel {...props(state())} />)
     expect(screen.getByText('重构消息级全文搜索')).toBeTruthy()
     expect(container.querySelector('mark')?.textContent).toBe('分页')
@@ -91,18 +87,102 @@ describe('SearchPanel results', () => {
     expect(screen.getByText(zh['result.untitled'])).toBeTruthy()
   })
 
-  it('keeps a match that runs past the excerpt inside the excerpt', () => {
+  it('decodes tool-call JSON escapes while preserving remapped highlights', () => {
+    const snippet = '{"cmd":"echo \\"hi\\"\\nworld\\t\\\\path\\/a\\u0041"}'
+    const hiStart = snippet.indexOf('hi')
+    const worldStart = snippet.indexOf('world')
     const { container } = render(<SearchPanel {...props(state({
-      rows: [row({ snippet: 'abc分', matches: [{ start: 3, length: 8 }] })],
+      rows: [row({
+        field: 'tool-call',
+        snippet,
+        highlights: [
+          { start: hiStart, end: hiStart + 2 },
+          { start: worldStart, end: worldStart + 5 },
+        ],
+      })],
     }))} />)
-    expect(container.querySelector('mark')?.textContent).toBe('分')
+    const snippetEl = container.querySelector('[class*="snippet"]')
+    expect(snippetEl?.textContent).toBe('{"cmd":"echo "hi" world \\path/aA"}')
+    expect([...container.querySelectorAll('mark')].map(el => el.textContent)).toEqual(['hi', 'world'])
+  })
+
+  it('keeps backslashes literal outside tool-call fields while collapsing whitespace', () => {
+    const { container } = render(<SearchPanel {...props(state({
+      rows: [row({
+        field: 'response',
+        snippet: 'keep \\n   literal',
+        highlights: [{ start: 10, end: 17 }],
+      })],
+    }))} />)
+    const snippetEl = container.querySelector('[class*="snippet"]')
+    expect(snippetEl?.textContent).toBe('keep \\n literal')
+    expect(container.querySelector('mark')?.textContent).toBe('literal')
+  })
+
+  it('sorts and merges overlapping or adjacent spans and skips out-of-range spans', () => {
+    const { container } = render(<SearchPanel {...props(state({
+      rows: [row({
+        snippet: 'alpha beta  gamma delta',
+        highlights: [
+          { start: -2, end: 3 },
+          { start: 5, end: 5 },
+          { start: 18, end: 99 },
+          // Adjacent across collapsed double-space remapping and unsorted order:
+          { start: 11, end: 17 },
+          { start: 6, end: 11 },
+          { start: 0, end: 5 },
+        ],
+      })],
+    }))} />)
+    expect([...container.querySelectorAll('mark')].map(el => el.textContent)).toEqual(['alpha', 'beta gamma'])
+  })
+
+  it('snaps highlight endpoints off UTF-16 surrogate pairs so emojis never split', () => {
+    // 'a😀b' has UTF-16 indices: 0:'a', 1:high, 2:low, 3:'b'
+    const { container } = render(<SearchPanel {...props(state({
+      rows: [row({
+        snippet: 'a😀b',
+        highlights: [{ start: 1, end: 2 }],
+      })],
+    }))} />)
+    expect(container.querySelector('mark')?.textContent).toBe('😀')
+    const snippetText = container.querySelector('[class*="snippet"]')?.textContent ?? ''
+    expect(snippetText).toBe('a😀b')
+    expect(snippetText.isWellFormed()).toBe(true)
+
+    cleanup()
+    const second = render(<SearchPanel {...props(state({
+      rows: [row({
+        snippet: 'a😀b',
+        highlights: [{ start: 2, end: 4 }],
+      })],
+    }))} />)
+    expect(second.container.querySelector('mark')?.textContent).toBe('😀b')
+    expect((second.container.querySelector('[class*="snippet"]')?.textContent ?? '').isWellFormed()).toBe(true)
+  })
+
+  it('trims long prefixes before the first highlight with an ellipsis and surrogate safety', () => {
+    // 20 prefix units with an emoji straddling index 3..5 so cut at firstStart - 16 = 4 snaps to 3.
+    const prefix = `xyz😀${'0123456789abcdef'.slice(0, 15)}`
+    const snippet = `${prefix}TARGET suffix`
+    const start = prefix.length
+    const { container } = render(<SearchPanel {...props(state({
+      rows: [row({
+        snippet,
+        highlights: [{ start, end: start + 6 }],
+      })],
+    }))} />)
+    const text = container.querySelector('[class*="snippet"]')?.textContent ?? ''
+    expect(text.startsWith('…😀')).toBe(true)
+    expect(text.isWellFormed()).toBe(true)
+    expect(container.querySelector('mark')?.textContent).toBe('TARGET')
   })
 
   it('marks the active row and leaves the others unmarked', () => {
     const { container } = render(<SearchPanel {...props(state({
       rows: [
-        row(),
-        row({ seq: 4, snippet: '另一条分页记录', matches: [{ start: 3, length: 2 }] }),
+        row({ sessionId: SessionId('sess-a') }),
+        row({ sessionId: SessionId('sess-b'), seq: SessionSeq(4), snippet: '另一条分页记录', highlights: [{ start: 3, end: 5 }] }),
       ],
       active: 1,
     }))} />)
@@ -116,6 +196,12 @@ describe('SearchPanel results', () => {
     rerender(<SearchPanel {...props(state({ rows: [], active: -1 }))} />)
     expect(screen.getByText(zh['panel.empty'])).toBeTruthy()
     rerender(<SearchPanel {...props(state())} />)
+    expect(screen.queryByText(zh['panel.empty'])).toBeNull()
+  })
+
+  it('shows unavailable notice instead of empty when search is unavailable', () => {
+    render(<SearchPanel {...props(state({ rows: [], active: -1, unavailable: true }))} />)
+    expect(screen.getByText(zh['panel.unavailable'])).toBeTruthy()
     expect(screen.queryByText(zh['panel.empty'])).toBeNull()
   })
 })
@@ -174,7 +260,7 @@ describe('SearchPanel keyboard', () => {
 describe('SearchPanel paging', () => {
   it('asks for the next page only once the list reaches its end', () => {
     const loadMore = vi.fn()
-    const { container } = render(<SearchPanel {...props(state({ nextCursor: 'cursor' as never }), { loadMore })} />)
+    const { container } = render(<SearchPanel {...props(state({ hasMore: true }), { loadMore })} />)
     const list = container.querySelector('[class*="list"]') as HTMLDivElement
     Object.defineProperty(list, 'scrollHeight', { value: 1000, configurable: true })
     Object.defineProperty(list, 'clientHeight', { value: 400, configurable: true })
@@ -186,9 +272,9 @@ describe('SearchPanel paging', () => {
     expect(loadMore).toHaveBeenCalledTimes(1)
   })
 
-  it('never asks for a next page the Host did not promise', () => {
+  it('never asks for a next page when hasMore is false', () => {
     const loadMore = vi.fn()
-    const { container } = render(<SearchPanel {...props(state(), { loadMore })} />)
+    const { container } = render(<SearchPanel {...props(state({ hasMore: false }), { loadMore })} />)
     const list = container.querySelector('[class*="list"]') as HTMLDivElement
     Object.defineProperty(list, 'scrollHeight', { value: 1000, configurable: true })
     Object.defineProperty(list, 'clientHeight', { value: 400, configurable: true })
@@ -199,7 +285,7 @@ describe('SearchPanel paging', () => {
 
   it('keeps the continuation reachable when a page comes back empty', () => {
     const loadMore = vi.fn()
-    render(<SearchPanel {...props(state({ rows: [], nextCursor: 'cursor' as never, active: -1 }), { loadMore })} />)
+    render(<SearchPanel {...props(state({ rows: [], hasMore: true, active: -1 }), { loadMore })} />)
     fireEvent.click(screen.getByRole('button', { name: zh['panel.loadMore'] }))
     expect(loadMore).toHaveBeenCalledTimes(1)
     expect(screen.queryByText(zh['panel.empty'])).toBeNull()
@@ -209,8 +295,8 @@ describe('SearchPanel paging', () => {
     const openAt = vi.fn()
     render(<SearchPanel {...props(state({
       rows: [
-        row(),
-        row({ seq: 4, snippet: '另一条分页记录', matches: [{ start: 3, length: 2 }] }),
+        row({ sessionId: SessionId('sess-a') }),
+        row({ sessionId: SessionId('sess-b'), seq: SessionSeq(4), snippet: '另一条分页记录', highlights: [{ start: 3, end: 5 }] }),
       ],
       active: 0,
     }), { openAt })} />)
@@ -218,12 +304,12 @@ describe('SearchPanel paging', () => {
     expect(openAt).toHaveBeenCalledWith(1)
   })
 
-  it('offers the next page whenever the Host minted a cursor', () => {
+  it('offers the next page whenever hasMore is true in ready phase', () => {
     const loadMore = vi.fn()
-    const { rerender } = render(<SearchPanel {...props(state({ nextCursor: 'cursor' as never }), { loadMore })} />)
+    const { rerender } = render(<SearchPanel {...props(state({ hasMore: true }), { loadMore })} />)
     fireEvent.click(screen.getByRole('button', { name: zh['panel.loadMore'] }))
     expect(loadMore).toHaveBeenCalledTimes(1)
-    rerender(<SearchPanel {...props(state(), { loadMore })} />)
+    rerender(<SearchPanel {...props(state({ hasMore: false }), { loadMore })} />)
     expect(screen.queryByRole('button', { name: zh['panel.loadMore'] })).toBeNull()
   })
 
@@ -237,27 +323,27 @@ describe('SearchPanel paging', () => {
 
 describe('SearchPanel status', () => {
   it('counts the rows and says whether more pages exist', () => {
-    const { rerender } = render(<SearchPanel {...props(state({ nextCursor: 'cursor' as never }))} />)
+    const { rerender } = render(<SearchPanel {...props(state({ hasMore: true }))} />)
     expect(screen.getByText(makeTranslate(zh)('result.countMore', { count: '1' }))).toBeTruthy()
-    rerender(<SearchPanel {...props(state())} />)
+    rerender(<SearchPanel {...props(state({ hasMore: false }))} />)
     expect(screen.getByText(makeTranslate(zh)('result.count', { count: '1' }))).toBeTruthy()
   })
 
-  it('reports index preparation ahead of the running read', () => {
-    render(<SearchPanel {...props(state({ phase: 'loading', rows: [] }), {
-      index: { phase: 'reconciling', examined: 73, total: 208, skipped: 40 },
-    })} />)
-    expect(screen.getByText(makeTranslate(zh)('panel.preparing', { examined: '73', total: '208' }))).toBeTruthy()
-    expect(screen.queryByText(zh['panel.loading'])).toBeNull()
+  it('reports index preparation without showing empty notice while indexing', () => {
+    render(<SearchPanel {...props(state({ phase: 'ready', rows: [], active: -1, indexing: true }))} />)
+    expect(screen.getByText(zh['panel.preparing'])).toBeTruthy()
+    expect(screen.queryByText(zh['panel.empty'])).toBeNull()
   })
 
-  it('names the running read instead of counting', () => {
-    render(<SearchPanel {...props(state({ phase: 'loading', rows: [] }))} />)
+  it('names loading and loadingMore ahead of indexing or counts', () => {
+    const { rerender } = render(<SearchPanel {...props(state({ phase: 'loading', rows: [], indexing: true }))} />)
     expect(screen.getByText(zh['panel.loading'])).toBeTruthy()
+    rerender(<SearchPanel {...props(state({ phase: 'loadingMore', indexing: true }))} />)
+    expect(screen.getByText(zh['panel.loadingMore'])).toBeTruthy()
   })
 
-  it('warns when some sessions were unreadable', () => {
-    render(<SearchPanel {...props(state({ coverage: { status: 'partial', skippedSessions: 2 } }))} />)
+  it('warns when results are incomplete', () => {
+    render(<SearchPanel {...props(state({ incomplete: true }))} />)
     expect(screen.getByText(zh['panel.partial'])).toBeTruthy()
   })
 

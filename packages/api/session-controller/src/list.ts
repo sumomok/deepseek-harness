@@ -192,6 +192,7 @@ export class ApiSessionList {
             sessionId: hit.sessionId,
             ...hit.title === undefined ? {} : { title: hit.title },
             field: hit.match.field,
+            ...hit.match.field === 'title' || hit.match.seq === null ? {} : { seq: hit.match.seq },
             snippet: hit.match.snippet,
             highlights: hit.match.highlights,
           })),
