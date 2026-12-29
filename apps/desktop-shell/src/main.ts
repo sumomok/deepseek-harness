@@ -38,6 +38,7 @@ import { SHORTCUT_CHANNELS } from './shortcut-channels.ts'
 import { THEME_CHANNEL } from './theme-channels.ts'
 import type { ShortcutDefinition, ShortcutEdit, ShortcutPlatform, ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { isIdentityIsolated, pinAppIdentity } from './app-identity.ts'
+import { autoRepairStaleCliCommand, describeCliCommandResult, installOrRepairCliCommand, type CliCommandOptions } from './cli-command.ts'
 import { KEPT_CRASH_DUMPS, KEPT_REPORTS, LOG_ROTATE_BYTES, pruneCrashDumps, pruneReports, rotateLog } from './log-retention.ts'
 import { BOOT_RELOAD_URL, bootPage } from './boot-page.ts'
 import { PRODUCT_NAME } from './brand.ts'
@@ -1504,6 +1505,49 @@ function reveal(): void {
   })
 }
 
+/** Build launch metadata passed to the CLI command inspection and repair helpers. */
+function cliCommandOptions(): CliCommandOptions {
+  const location = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform }
+  const installDir = installDirEnv(location)[INSTALL_DIR_ENV]
+  return {
+    platform: process.platform,
+    packaged: app.isPackaged,
+    isolated: isIdentityIsolated(),
+    resourcesPath: process.resourcesPath,
+    homeDir: app.getPath('home'),
+    env: process.env,
+    ...(installDir === undefined ? {} : { installDir }),
+  }
+}
+
+/** Prevents overlapping CLI command installation dialogs when the menu item is clicked repeatedly. */
+let cliInstallInFlight = false
+
+/** Install or repair the packaged `dsh` command from the Help menu and report the outcome. */
+function installCliFromMenu(): void {
+  if (cliInstallInFlight) return
+  cliInstallInFlight = true
+  void installOrRepairCliCommand(cliCommandOptions()).then(async (result) => {
+    for (const line of result.lines) logLine(`[desktop] cli command (${result.kind}): ${line}\n`)
+    const lang = shellLanguage()
+    const described = describeCliCommandResult(result, process.platform, lang)
+    const options = {
+      type: described.type,
+      title: PRODUCT_NAME[lang],
+      message: described.message,
+      detail: described.detail,
+      buttons: [lang === 'zh' ? '好' : 'OK'],
+    }
+    const parent = mainWindow()
+    if (parent !== undefined && !parent.isDestroyed()) await dialog.showMessageBox(parent, options)
+    else await dialog.showMessageBox(options)
+  }).catch((error: unknown) => {
+    logLine(`[desktop] cli command setup failed: ${String(error)}\n`)
+  }).finally(() => {
+    cliInstallInFlight = false
+  })
+}
+
 /**
  * Show a fatal pre-ready dialog when legacy data settings could not be copied
  * safely so startup stops instead of silently creating an empty workspace.
@@ -1682,6 +1726,13 @@ if (locked && !migrationFailed) {
     // exception is in the file the user is asked to send, rather than only in
     // the box Electron opens over it.
     setupCrashLog(CRASH_LOG_HOST)
+    void autoRepairStaleCliCommand(cliCommandOptions()).then((result) => {
+      if (result.kind === 'repaired' || result.kind === 'failed') {
+        for (const line of result.lines) sink(`[desktop] cli command auto-repair (${result.kind}): ${line}\n`)
+      }
+    }).catch((error: unknown) => {
+      sink(`[desktop] cli command auto-repair failed: ${String(error)}\n`)
+    })
     const startedAt = Date.now()
     const ticker = setInterval(() => {
       view.elapsed(Math.round((Date.now() - startedAt) / 1000))
@@ -1696,7 +1747,7 @@ if (locked && !migrationFailed) {
     if (confirmedInstall !== undefined) sink(`[desktop] installed build ${String(confirmedInstall.target.dshRelease.buildSequence)} confirmed; previous build ${String(confirmedInstall.from.dshRelease.buildSequence)}\n`)
     if (isRecoveryRelaunch) sink('[desktop] this launch is an automatic recovery relaunch after repeated server crashes\n')
     view.phase(1)
-    const host = {
+    const host: UpdateHost = {
       log: sink,
       openLog: () => {
         // The boot page no longer prints the path, so this menu item is the
@@ -1706,6 +1757,7 @@ if (locked && !migrationFailed) {
           if (failure !== '') shell.showItemInFolder(logFile)
         })
       },
+      installCli: installCliFromMenu,
       reloadWindow: (ignoreCache: boolean) => {
         const focused = BrowserWindow.getFocusedWindow()
         if (focused === null || focused.isDestroyed()) return

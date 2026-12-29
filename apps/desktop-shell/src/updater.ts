@@ -221,6 +221,11 @@ export interface UpdateHost {
    * @param ignoreCache - whether to bypass the HTTP cache (Force Reload).
    */
   reloadWindow?: (ignoreCache: boolean) => void
+  /**
+   * Install or repair the packaged `dsh` terminal command from the Help menu.
+   * When omitted, the Help menu hides the command-line setup item.
+   */
+  installCli?: () => void
 }
 
 /** The single updater instance; its event listeners must be registered once. */
@@ -738,7 +743,7 @@ export function setupUpdates(host: UpdateHost): () => void {
   const manual = (): void => { check('manual') }
   // Built before the packaged check: 「查看日志」 is exactly as useful in a
   // development launch, where startup problems are just as likely.
-  buildMenu(manual, host.openLog, host.reloadWindow, host.log)
+  buildMenu(manual, host.openLog, host.reloadWindow, host.installCli, host.log)
   if (!app.isPackaged) return manual
   // Before the first check, so no download of this run can be staged yet.
   sweepAfterInstall(host)
@@ -2645,12 +2650,14 @@ async function reportUpToDate(): Promise<void> {
  * @param onCheck - runs the manual update check.
  * @param onOpenLog - opens the server log file.
  * @param onReload - optional handler for View → Reload / Force Reload.
+ * @param onInstallCli - optional handler for installing or repairing the `dsh` command.
  * @param onLog - optional log sink for external link errors.
  */
 function buildMenu(
   onCheck: () => void,
   onOpenLog: () => void,
   onReload?: (ignoreCache: boolean) => void,
+  onInstallCli?: () => void,
   onLog?: (line: string) => void,
 ): void {
   const text = menuText()
@@ -2726,6 +2733,7 @@ function buildMenu(
       label: text.help,
       submenu: [
         { label: text.checkUpdate, click: onCheck },
+        ...onInstallCli === undefined ? [] : [{ label: text.installCli, click: onInstallCli }],
         { label: text.openLog, click: onOpenLog },
         {
           label: text.reportIssue,

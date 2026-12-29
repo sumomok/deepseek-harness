@@ -479,7 +479,7 @@ describe('Windows user environment', () => {
     const dir = new URL('../src/', import.meta.url)
     const roots = readdirSync(dir).filter(name => name.endsWith('.ts') && name !== 'terminal-env.ts')
       .flatMap(name => [...readFileSync(new URL(name, dir), 'utf8').matchAll(/systemPowerShell\((.*?), \w+\)/gu)].map(match => match[1]))
-    expect(roots).toHaveLength(3)
+    expect(roots).toHaveLength(4)
     expect(new Set(roots)).toEqual(new Set(['windowsSystemRoot(process.env)']))
   })
 })
