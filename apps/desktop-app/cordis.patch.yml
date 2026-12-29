@@ -8,20 +8,10 @@
 # A patch replaces the targeted row's whole `config`, so each row restates
 # every key it owns.
 
-# Full-text session search over conversation content, which dsh-base and
-# dsh-web-app both ship off (`openAt: never`, so `searchSessions` fails with
-# SESSION_QUERY_SEARCH_DISABLED and the sidebar matches titles and Workspace
-# names only). `first-search` defers the node:sqlite import and the index open
-# until a search actually asks for one, so an app start that never searches
-# costs nothing. The index is a derived database this deployment owns, separate
-# from the session-persistence store under `dshHomePath('sessions')`; keeping it
-# durable rather than `:memory:` means only new and changed logs are read after
-# the first index build, instead of the whole corpus on every launch.
-- id: session-query-sqlite
-  config:
-    path: !!js dshHomePath('session-search/desktop.db')
-    openAt: first-search
-    warmupAfterReadyMs: 3000
+# Full-text session search carries no row here: `dsh-web-app` leaves
+# `session-query-sqlite` at `openAt: never` (exact reads, titles, and lineage
+# traces only) and enables `session-search-sqlite` with `warmup: true` for
+# background indexing under the cache directory.
 
 # The model's own reach into session history: upstream's five read-only
 # session tools (`session_search`, `session_event_search`, `session_trace`,
@@ -36,7 +26,7 @@
 # The row is a Host row, as the package's own mount reference is
 # (`snapshots/session/session-query-spill/cordis.yml`), not a row inside an
 # agent preset. Every service it injects — `tools`, `systemPrompt`,
-# `sessionQuery` (the `session-query-sqlite` row above), and
+# `sessionQuery` (dsh-base's `session-query-sqlite` row), and
 # `sessionProjections` — is a Host row dsh-web-app leaves on, so the five
 # tools register in the tool registry's deployment-global layer, which every
 # agent scope inherits: a session on the `standard`, `ptc`, or `minimal`

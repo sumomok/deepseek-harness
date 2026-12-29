@@ -41,9 +41,8 @@ export const LOAD_FAILURE_MARKERS = ['skipping profile bundle', 'disabling profi
  * The two dependencies of `@deepseek-ai/dsh-experimental-session-search`,
  * `@deepseek-ai/dsh-session-query-sqlite` and
  * `@deepseek-ai/dsh-tool-session-query`, are not withheld: dsh-base's
- * `session-query-sqlite` row, which the desktop composition layer configures,
- * mounts the first, and that layer's own `tool-session-query` row mounts the
- * second. `@deepseek-ai/dsh-client-ui-slot-inspector`,
+ * `session-query-sqlite` row mounts the first, and the desktop composition
+ * layer's own `tool-session-query` row mounts the second. `@deepseek-ai/dsh-client-ui-slot-inspector`,
  * `@deepseek-ai/dsh-experimental-inspector`, and
  * `@deepseek-ai/dsh-experimental-session-inspector` are plugins only
  * `@deepseek-ai/dsh-experimental-inspector-profile` depends on, and
@@ -191,8 +190,14 @@ export function offeredInstallTargets(listed: unknown): string[] {
   })
 }
 
-/** The row the desktop composition layer opens full-text search on, and the value it sets. */
-const DESKTOP_LAYER_PROBE = { id: 'session-query-sqlite', openAt: 'first-search' } as const
+/** The row the desktop composition layer raises the rate-limit retry ceiling on, and the value it sets. */
+const DESKTOP_LAYER_PROBE = { id: 'llm-deepseek', maxDelayMs: 300_000 } as const
+
+/** The session-query row that stays closed for full-text search under the composed desktop profile. */
+const SESSION_QUERY_PROBE = { id: 'session-query-sqlite', openAt: 'never' } as const
+
+/** The official session-search row that stays enabled with background warmup under the composed desktop profile. */
+const SESSION_SEARCH_PROBE = { id: 'session-search-sqlite', warmup: true } as const
 
 /** One entry the activation warning names on the lines after it: `<id> (<package>): <reason>`. */
 const INACTIVE_ENTRY = /^\S+ \([^)]+\): /
@@ -498,28 +503,54 @@ function findRow(rows: readonly unknown[], id: string): Record<string, unknown> 
 
 /**
  * Check that a desktop profile's composed tree carries the desktop composition
- * layer.
+ * layer and inherits the expected search-backend settings.
  *
- * `@deepseek-ai/dsh-desktop-app` is the last bundle the profile names, and the
- * one row every layer below leaves at `openAt: never` is the full-text search
- * row it opens at `first-search`. The row is looked up in what the desktop
- * entry's `--dump-config` printed, which composes the same bundle list the boot
- * resolved.
+ * `@deepseek-ai/dsh-desktop-app` is the last bundle the profile names, and
+ * `llm-deepseek` is the row every layer below leaves without a `retryPolicy`
+ * while the desktop layer sets `retryPolicy.backoff.maxDelayMs` to `300000`.
+ * The same dump must also keep `session-query-sqlite` at `openAt: never` and
+ * `session-search-sqlite` enabled with `warmup: true`. The rows are looked up
+ * in what the desktop entry's `--dump-config` printed, which composes the same
+ * bundle list the boot resolved.
  * @param dump - the stdout of `--dump-config`.
- * @throws when the dump is not an entry list, has no such row, or the row is disabled or not opened at the first search.
+ * @throws when the dump is not an entry list, lacks a required row, or any checked row is disabled or holds an unexpected value.
  */
 export function verifyDesktopLayer(dump: string): void {
   const parsed: unknown = yaml.load(dump, { schema: DUMP_SCHEMA })
   if (!Array.isArray(parsed)) throw new Error('package: --dump-config printed no entry list.')
-  const { id, openAt } = DESKTOP_LAYER_PROBE
+  const { id, maxDelayMs } = DESKTOP_LAYER_PROBE
   const row = findRow(parsed, id)
   if (row === undefined) throw new Error(`package: the composed desktop profile has no ${id} row.`)
   const config = row['config']
-  const composed = isMapping(config) ? config['openAt'] : undefined
-  if (row['disabled'] !== undefined || composed !== openAt) {
+  const retryPolicy = isMapping(config) ? config['retryPolicy'] : undefined
+  const backoff = isMapping(retryPolicy) ? retryPolicy['backoff'] : undefined
+  const composed = isMapping(backoff) ? backoff['maxDelayMs'] : undefined
+  if (row['disabled'] !== undefined || composed !== maxDelayMs) {
     throw new Error(
-      `package: the composed ${id} row is not the desktop layer's (openAt ${JSON.stringify(composed)}, disabled ${JSON.stringify(row['disabled'])}); `
+      `package: the composed ${id} row is not the desktop layer's (retryPolicy.backoff.maxDelayMs ${JSON.stringify(composed)}, disabled ${JSON.stringify(row['disabled'])}); `
       + '@deepseek-ai/dsh-desktop-app did not reach the profile.',
+    )
+  }
+
+  const queryRow = findRow(parsed, SESSION_QUERY_PROBE.id)
+  if (queryRow === undefined) throw new Error(`package: the composed desktop profile has no ${SESSION_QUERY_PROBE.id} row.`)
+  const queryConfig = queryRow['config']
+  const openAt = isMapping(queryConfig) ? queryConfig['openAt'] : undefined
+  if (queryRow['disabled'] !== undefined || openAt !== SESSION_QUERY_PROBE.openAt) {
+    throw new Error(
+      `package: the composed ${SESSION_QUERY_PROBE.id} row must keep openAt ${JSON.stringify(SESSION_QUERY_PROBE.openAt)} `
+      + `(got openAt ${JSON.stringify(openAt)}, disabled ${JSON.stringify(queryRow['disabled'])}).`,
+    )
+  }
+
+  const searchRow = findRow(parsed, SESSION_SEARCH_PROBE.id)
+  if (searchRow === undefined) throw new Error(`package: the composed desktop profile has no ${SESSION_SEARCH_PROBE.id} row.`)
+  const searchConfig = searchRow['config']
+  const warmup = isMapping(searchConfig) ? searchConfig['warmup'] : undefined
+  if (searchRow['disabled'] !== undefined || warmup !== SESSION_SEARCH_PROBE.warmup) {
+    throw new Error(
+      `package: the composed ${SESSION_SEARCH_PROBE.id} row must keep warmup ${JSON.stringify(SESSION_SEARCH_PROBE.warmup)} `
+      + `(got warmup ${JSON.stringify(warmup)}, disabled ${JSON.stringify(searchRow['disabled'])}).`,
     )
   }
 }

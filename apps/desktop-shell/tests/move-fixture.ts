@@ -85,7 +85,7 @@ export async function buildFixture(options: { bigBytes?: number } = {}): Promise
   mkdirSync(join(home, 'cache', 'attachments'), { recursive: true })
   writeFileSync(join(home, 'cache', 'attachments', 'c.bin'), 'cache\n')
   mkdirSync(join(home, 'session-search'))
-  writeFileSync(join(home, 'session-search', 'desktop.db'), 'index\n')
+  writeFileSync(join(home, 'session-search', 'index.sqlite'), 'index\n')
   return { root, home, sentinel, targetParent }
 }
 

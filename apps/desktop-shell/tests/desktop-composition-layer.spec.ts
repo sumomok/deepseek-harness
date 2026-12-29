@@ -2,12 +2,12 @@
  * The rows a desktop profile ends up with, composed from the real layers a
  * launch applies rather than from a description of them.
  *
- * The layer patches ten rows (eight top-level rows plus `app-cast` and
+ * The layer patches nine rows (seven top-level rows plus `app-cast` and
  * `frame-forwarding` inside `cua-runtime`) and inserts three of its own.
- * `session-query-sqlite` opts into full-text search: dsh-base and dsh-web-app
- * both ship it off and
- * `apps/cli/tests/lazy-search-startup.compat.spec.ts` pins them that way, so
- * this product opts in from its own layer. `llm-deepseek` raises the
+ * `session-query-sqlite` and `session-search-sqlite` are left as `dsh-web-app`
+ * ships them: `session-query-sqlite` stays at `openAt: never` (exact reads,
+ * titles, and lineage traces only) and official `session-search-sqlite` stays
+ * enabled with `warmup: true`. `llm-deepseek` raises the
  * `Retry-After` wait a rate-limited request may accept, which dsh-llm-retry
  * reads from the provider's own `retryPolicy` rather than from its own config,
  * and sets no model catalog, so the picker lists the adapter's own.
@@ -36,7 +36,7 @@
  * their delegated children.
  *
  * An id-targeted patch replaces the target row's whole `config`, so each row
- * restates every key it owns — `path` beside `openAt`. Composing every layer
+ * restates every key it owns — `enabled` beside `target`. Composing every layer
  * here is what catches a restatement that stops replacing what it meant to,
  * and a built-in that starts patching one of these rows.
  * @module
@@ -191,27 +191,21 @@ describe('the desktop payload', () => {
   })
 })
 
-describe('the composed session-query row', () => {
-  it('stays off through every bundle layer below the desktop one', () => {
-    expect(entry(below, 'session-query-sqlite').config?.['openAt']).toBe('never')
+describe('the composed session search rows', () => {
+  it('keeps session-query-sqlite at openAt: never without desktop-app overrides', () => {
+    const before = entry(below, 'session-query-sqlite')
+    const after = entry(desktop, 'session-query-sqlite')
+    expect(before.config).toEqual({ path: ':memory:', openAt: 'never' })
+    expect(after).toEqual(before)
+    expect(after.disabled).toBeUndefined()
   })
 
-  it('opens the index at the first search once the desktop layer applies', () => {
-    const row = entry(desktop, 'session-query-sqlite')
-    expect(row.config?.['openAt']).toBe('first-search')
-    expect(row.disabled).toBeUndefined()
-  })
-
-  it('prepares the index after the served UI reports in, and only above the desktop layer', () => {
-    expect(entry(below, 'session-query-sqlite').config?.['warmupAfterReadyMs']).toBeUndefined()
-    expect(entry(desktop, 'session-query-sqlite').config?.['warmupAfterReadyMs']).toBe(3000)
-  })
-
-  it('indexes into a durable derived database, not the ephemeral shipped one', () => {
-    expect(entry(below, 'session-query-sqlite').config?.['path']).toBe(':memory:')
-    expect(entry(desktop, 'session-query-sqlite').config?.['path']).toMatchObject({
-      __jsExpr: "dshHomePath('session-search/desktop.db')",
-    })
+  it('inherits official session-search-sqlite enabled with warmup: true from dsh-web-app', () => {
+    const before = entry(below, 'session-search-sqlite')
+    const after = entry(desktop, 'session-search-sqlite')
+    expect(before.config).toEqual({ warmup: true })
+    expect(after).toEqual(before)
+    expect(after.disabled).toBeUndefined()
   })
 })
 
@@ -781,7 +775,7 @@ describe('the desktop composition layer as a whole', () => {
     // happens to list them and carries nothing about this layer.
     expect(changed.map(row => row.id).sort()).toEqual([
       'cua-runtime', 'desktop-brand', 'desktop-product-telemetry', 'desktop-server-log', 'llm-deepseek',
-      'llm-permission-gateway', 'plugin-manager', 'product-analytics', 'session-query-sqlite', 'tool-session-query',
+      'llm-permission-gateway', 'plugin-manager', 'product-analytics', 'tool-session-query',
       'ui-sidebar-browser', 'vision-switch',
     ])
   })

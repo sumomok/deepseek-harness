@@ -767,7 +767,8 @@ async function withholdPackages(): Promise<void> {
  * after the server exits, any stderr line reporting a skipped bundle, a
  * disabled row, or an entry that did not activate fails the build, and
  * `--dump-config` against the same home must show the desktop composition
- * layer's own value on its search row ([[verifyDesktopLayer]]). The dump runs
+ * layer's own retry policy on `llm-deepseek` and the inherited search rows
+ * ([[verifyDesktopLayer]]). The dump runs
  * after the boot because both rewrite the profile's root config.
  *
  * While the server runs, its plugin manager is asked about the withheld

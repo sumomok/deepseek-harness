@@ -56,46 +56,127 @@ describe('loadFailureLines', () => {
   })
 })
 
-/** A dump in the dialect `--dump-config` prints, with the desktop layer's row composed. */
+/** A dump in the dialect `--dump-config` prints, with the desktop layer's row and inherited search rows composed. */
 const COMPOSED = `# == @deepseek-ai/dsh-base
 - id: plugin-manager
   name: '@deepseek-ai/dsh-plugin-manager'
   disabled: !!js '!ctx.get(''profileContext'')'
 # == @deepseek-ai/dsh-base, patched by @deepseek-ai/dsh-desktop-app
+- id: llm-deepseek
+  name: '@deepseek-ai/dsh-llm-deepseek-api-key'
+  config:
+    retryPolicy:
+      mode: normal
+      backoff:
+        maxDelayMs: 300000
+# == @deepseek-ai/dsh-base, patched by @deepseek-ai/dsh-web-app
 - id: session-query-sqlite
   name: '@deepseek-ai/dsh-session-query-sqlite'
   config:
-    path: !!js dshHomePath('session-search/desktop.db')
-    openAt: first-search
+    path: ':memory:'
+    openAt: never
+- id: session-search-sqlite
+  name: '@deepseek-ai/dsh-session-search-sqlite'
+  config:
+    warmup: true
 `
 
 describe('verifyDesktopLayer', () => {
-  it('accepts the search row the desktop layer opens at the first search', () => {
+  it('accepts the desktop layer retry row together with session-query-sqlite off and session-search-sqlite warmed up', () => {
     expect(() => { verifyDesktopLayer(COMPOSED) }).not.toThrow()
   })
 
-  it('finds the row inside a group', () => {
+  it('finds the desktop layer row inside a group', () => {
     const grouped = `- id: outer
   group: true
   config:
-    - id: session-query-sqlite
+    - id: llm-deepseek
       config:
-        openAt: first-search
+        retryPolicy:
+          mode: normal
+          backoff:
+            maxDelayMs: 300000
+- id: session-query-sqlite
+  config:
+    openAt: never
+- id: session-search-sqlite
+  config:
+    warmup: true
 `
     expect(() => { verifyDesktopLayer(grouped) }).not.toThrow()
   })
 
-  it('refuses the row the layers below the desktop one leave off', () => {
-    expect(() => { verifyDesktopLayer(COMPOSED.replace('openAt: first-search', 'openAt: never')) })
-      .toThrow(/openAt "never".*dsh-desktop-app did not reach the profile/)
+  it('refuses the llm-deepseek row when the layers below leave retryPolicy off or lower', () => {
+    expect(() => { verifyDesktopLayer(COMPOSED.replace('maxDelayMs: 300000', 'maxDelayMs: 10000')) })
+      .toThrow(/retryPolicy\.backoff\.maxDelayMs 10000.*dsh-desktop-app did not reach the profile/)
+    expect(() => {
+      verifyDesktopLayer(`- id: llm-deepseek
+  name: '@deepseek-ai/dsh-llm-deepseek-api-key'
+- id: session-query-sqlite
+  config:
+    openAt: never
+- id: session-search-sqlite
+  config:
+    warmup: true
+`)
+    }).toThrow(/retryPolicy\.backoff\.maxDelayMs undefined.*dsh-desktop-app did not reach the profile/)
   })
 
-  it('refuses a disabled row', () => {
-    expect(() => { verifyDesktopLayer(`${COMPOSED}  disabled: true\n`) }).toThrow(/disabled true/)
+  it('refuses a disabled desktop layer row', () => {
+    expect(() => {
+      verifyDesktopLayer(COMPOSED.replace(
+        "  name: '@deepseek-ai/dsh-llm-deepseek-api-key'\n",
+        "  name: '@deepseek-ai/dsh-llm-deepseek-api-key'\n  disabled: true\n",
+      ))
+    }).toThrow(/disabled true/)
   })
 
-  it('refuses a composition without the row', () => {
-    expect(() => { verifyDesktopLayer('- id: timer\n') }).toThrow('has no session-query-sqlite row')
+  it('refuses a composition without the llm-deepseek row', () => {
+    expect(() => { verifyDesktopLayer('- id: timer\n') }).toThrow('has no llm-deepseek row')
+  })
+
+  it('refuses session-query-sqlite when missing, disabled, or opened past never', () => {
+    expect(() => { verifyDesktopLayer(COMPOSED.replace('openAt: never', 'openAt: first-search')) })
+      .toThrow(/session-query-sqlite.*openAt "never".*got openAt "first-search"/)
+    expect(() => {
+      verifyDesktopLayer(COMPOSED.replace(
+        "  name: '@deepseek-ai/dsh-session-query-sqlite'\n",
+        "  name: '@deepseek-ai/dsh-session-query-sqlite'\n  disabled: true\n",
+      ))
+    }).toThrow(/session-query-sqlite.*disabled true/)
+    expect(() => {
+      verifyDesktopLayer(`- id: llm-deepseek
+  config:
+    retryPolicy:
+      backoff:
+        maxDelayMs: 300000
+- id: session-search-sqlite
+  config:
+    warmup: true
+`)
+    }).toThrow('has no session-query-sqlite row')
+  })
+
+  it('refuses session-search-sqlite when missing, disabled, or not warmed up', () => {
+    expect(() => { verifyDesktopLayer(COMPOSED.replace('warmup: true', 'warmup: false')) })
+      .toThrow(/session-search-sqlite.*warmup true.*got warmup false/)
+    expect(() => {
+      verifyDesktopLayer(COMPOSED.replace(
+        "  name: '@deepseek-ai/dsh-session-search-sqlite'\n",
+        "  name: '@deepseek-ai/dsh-session-search-sqlite'\n  disabled: true\n",
+      ))
+    }).toThrow(/session-search-sqlite.*disabled true/)
+    expect(() => {
+      verifyDesktopLayer(`- id: llm-deepseek
+  config:
+    retryPolicy:
+      backoff:
+        maxDelayMs: 300000
+- id: session-query-sqlite
+  config:
+    openAt: never
+`)
+    }).toThrow('has no session-search-sqlite row')
   })
 
   it('refuses output that is not an entry list', () => {
