@@ -4806,12 +4806,6 @@ export interface Config extends SessionQueryConfig {
    * never imported or opened. Defaults to `startup`.
    */
   openAt?: OpenAt
-  /**
-   * Prepare the index in the background one delay after a deployment reports
-   * its UI is served, so the first search does not pay for the whole initial
-   * pass. Omitted: preparation starts with the first search.
-   */
-  warmupAfterReadyMs?: number
   /** SQLite journal mode. Defaults to `wal`. */
   journalMode?: JournalMode
   /** Page size when a request omits `limit`. At most `Number.MAX_SAFE_INTEGER - 1`; defaults to 20. */
@@ -4824,13 +4818,6 @@ export interface Config extends SessionQueryConfig {
   persistedReadConcurrency?: number
   /** Maximum cold prepared-Session observations the inherited reader retains for reuse. Defaults to 5. */
   preparedSessionCacheSize?: number
-  /**
-   * Stored Sessions one reconciliation decides before it reports progress and
-   * yields the event loop, which is what lets a listener observe the pass
-   * advance. A larger batch trades that granularity for fewer yields; defaults
-   * to 16.
-   */
-  reconcileBatchSize?: number
 }
 
 /** SQLite module/handle opening phase; `never` disables full-text search entirely. */
