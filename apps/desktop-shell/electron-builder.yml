@@ -17,6 +17,12 @@ productName: DSH Desktop
 # scripts/package.ts supplies version and dshRelease before asar creation/signing.
 extraMetadata:
   name: '@beiming/dsh-desktop'
+# Custom URL scheme written into macOS Info.plist (`CFBundleURLTypes`).
+# Windows NSIS ignores this key and uses runtime protocol registration.
+protocols:
+  - name: Beiming
+    schemes:
+      - beiming
 directories:
   output: dist-app
   buildResources: build

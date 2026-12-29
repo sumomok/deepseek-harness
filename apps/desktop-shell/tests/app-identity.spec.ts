@@ -1,6 +1,6 @@
 /**
  * Tests for the pinned application identity, legacy directory resolution,
- * isolation suffix handling, and updater cache names.
+ * isolation suffix handling, updater cache names, and child shell environment.
  * @module
  */
 
@@ -19,6 +19,10 @@ import {
   PINNED_APP_NAME,
   pinAppIdentity,
   pinnedUserDataPath,
+  SHELL_FLAVOR,
+  SHELL_FLAVOR_ENV,
+  SHELL_VERSION_ENV,
+  shellIdentityEnv,
   UPDATER_CACHE_DIR_NAME,
   type AppIdentityHost,
 } from '../src/app-identity.ts'
@@ -59,6 +63,9 @@ describe('identity constants', () => {
     expect(UPDATER_CACHE_DIR_NAME).toBe('@beimingdsh-desktop-updater')
     expect(LEGACY_UPDATER_CACHE_DIR_NAME).toBe('@deepseek-aidsh-desktop-updater')
     expect(IDENTITY_SUFFIX_ENV).toBe('DSH_DESKTOP_IDENTITY_SUFFIX')
+    expect(SHELL_FLAVOR_ENV).toBe('DSH_SHELL_FLAVOR')
+    expect(SHELL_FLAVOR).toBe('beiming')
+    expect(SHELL_VERSION_ENV).toBe('DSH_SHELL_VERSION')
   })
 })
 
@@ -135,5 +142,23 @@ describe('pinAppIdentity', () => {
     const { app } = recordingApp(appData)
     pinAppIdentity(app, '')
     expect(() => { pinAppIdentity(app, '') }).not.toThrow()
+  })
+})
+
+describe('shellIdentityEnv', () => {
+  it('returns flavor and trimmed version when version is non-blank', () => {
+    expect(shellIdentityEnv('0.4.0-rc.1')).toEqual({
+      [SHELL_FLAVOR_ENV]: SHELL_FLAVOR,
+      [SHELL_VERSION_ENV]: '0.4.0-rc.1',
+    })
+    expect(shellIdentityEnv('  1.2.3  ')).toEqual({
+      [SHELL_FLAVOR_ENV]: SHELL_FLAVOR,
+      [SHELL_VERSION_ENV]: '1.2.3',
+    })
+  })
+
+  it('omits version when empty or whitespace-only', () => {
+    expect(shellIdentityEnv('')).toEqual({ [SHELL_FLAVOR_ENV]: SHELL_FLAVOR })
+    expect(shellIdentityEnv('   \t\n ')).toEqual({ [SHELL_FLAVOR_ENV]: SHELL_FLAVOR })
   })
 })

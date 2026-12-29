@@ -1,6 +1,7 @@
 /**
- * The pinned application name, updater cache directory names, and per-user
- * directories for the installed desktop shell.
+ * The pinned application name, updater cache directory names, child-process
+ * shell identity environment variables, and per-user directories for the
+ * installed desktop shell.
  *
  * Electron derives the application name from `package.json`, and derives
  * `userData` — plus `sessionData`, `crashDumps` under it, and on macOS the
@@ -42,6 +43,15 @@ export const LEGACY_UPDATER_CACHE_DIR_NAME = '@deepseek-aidsh-desktop-updater'
  * contending on the single-instance lock an installed build holds.
  */
 export const IDENTITY_SUFFIX_ENV = 'DSH_DESKTOP_IDENTITY_SUFFIX'
+
+/** Environment variable passed to child processes identifying the desktop shell flavor. */
+export const SHELL_FLAVOR_ENV = 'DSH_SHELL_FLAVOR'
+
+/** Flavor identifier reported in {@link SHELL_FLAVOR_ENV} for this shell. */
+export const SHELL_FLAVOR = 'beiming'
+
+/** Environment variable passed to child processes reporting the desktop shell version. */
+export const SHELL_VERSION_ENV = 'DSH_SHELL_VERSION'
 
 /**
  * Read and sanitize the isolation suffix from an environment map.
@@ -121,4 +131,16 @@ export function pinAppIdentity(app: AppIdentityHost, suffix = identitySuffix()):
   mkdirSync(userData, { recursive: true })
   app.setPath('userData', userData)
   app.setPath('sessionData', userData)
+}
+
+/**
+ * Build the shell identity environment variables passed to child processes.
+ * @param version - the running desktop shell version; omitted when blank.
+ * @returns environment key-value entries declaring shell flavor and optional version.
+ */
+export function shellIdentityEnv(version: string): Record<string, string> {
+  const trimmed = version.trim()
+  return trimmed === ''
+    ? { [SHELL_FLAVOR_ENV]: SHELL_FLAVOR }
+    : { [SHELL_FLAVOR_ENV]: SHELL_FLAVOR, [SHELL_VERSION_ENV]: trimmed }
 }

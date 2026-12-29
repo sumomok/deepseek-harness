@@ -37,8 +37,9 @@ import { createShortcutBridge } from './keyboard.ts'
 import { SHORTCUT_CHANNELS } from './shortcut-channels.ts'
 import { THEME_CHANNEL } from './theme-channels.ts'
 import type { ShortcutDefinition, ShortcutEdit, ShortcutPlatform, ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
-import { isIdentityIsolated, pinAppIdentity } from './app-identity.ts'
+import { isIdentityIsolated, pinAppIdentity, shellIdentityEnv } from './app-identity.ts'
 import { autoRepairStaleCliCommand, describeCliCommandResult, installOrRepairCliCommand, type CliCommandOptions } from './cli-command.ts'
+import { DEEP_LINK_SCHEME, DeepLinkQueue, findDeepLinkInArgv } from './deep-link.ts'
 import { KEPT_CRASH_DUMPS, KEPT_REPORTS, LOG_ROTATE_BYTES, pruneCrashDumps, pruneReports, rotateLog } from './log-retention.ts'
 import { BOOT_RELOAD_URL, bootPage } from './boot-page.ts'
 import { PRODUCT_NAME } from './brand.ts'
@@ -1574,12 +1575,28 @@ function showMigrationFailureBox(
 }
 
 const locked = app.requestSingleInstanceLock()
+const deepLinkQueue = new DeepLinkQueue()
 let migrationLines: string[] = []
 let migrationFailed = false
 if (!locked) {
   app.quit()
 } else {
-  app.on('second-instance', () => { reveal() })
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    deepLinkQueue.enqueue(url)
+  })
+  const initialDeepLink = findDeepLinkInArgv(process.argv)
+  if (initialDeepLink !== undefined) deepLinkQueue.enqueue(initialDeepLink)
+
+  app.on('second-instance', (_event, argv) => {
+    const link = findDeepLinkInArgv(argv)
+    if (link !== undefined) {
+      const action = deepLinkQueue.enqueue(link)
+      if (action === undefined) reveal()
+    } else {
+      reveal()
+    }
+  })
 
   const migration = migrateLegacyUserData({
     appData: app.getPath('appData'),
@@ -1726,6 +1743,14 @@ if (locked && !migrationFailed) {
     // exception is in the file the user is asked to send, rather than only in
     // the box Electron opens over it.
     setupCrashLog(CRASH_LOG_HOST)
+    if (app.isPackaged && !isIdentityIsolated()) {
+      try {
+        const registered = app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME)
+        if (!registered) sink(`[desktop] deep link: failed to register ${DEEP_LINK_SCHEME}:// protocol client\n`)
+      } catch (error) {
+        sink(`[desktop] deep link: protocol registration failed: ${String(error)}\n`)
+      }
+    }
     void autoRepairStaleCliCommand(cliCommandOptions()).then((result) => {
       if (result.kind === 'repaired' || result.kind === 'failed') {
         for (const line of result.lines) sink(`[desktop] cli command auto-repair (${result.kind}): ${line}\n`)
@@ -1793,6 +1818,11 @@ if (locked && !migrationFailed) {
     }
     const checkForUpdates = setupUpdates(host)
     setupTray({ log: sink, reveal, checkForUpdates, isQuitting: () => quitting })
+    deepLinkQueue.attach((action) => {
+      const kind: 'open' = action.kind
+      void kind
+      reveal()
+    })
     // Runs alongside the server boot, so on the ordinary path its verdict is
     // already in by the time the UI would be shown and it costs nothing.
     const gate = launchGate(host, (message) => { view.block(message) })
@@ -1918,6 +1948,7 @@ if (locked && !migrationFailed) {
           : `[desktop] install dir: ${installDir}\n`)
         const appDirs = appDirsEnv({ userData: app.getPath('userData'), logs: logDir, updateCache: updaterCacheDir() })
         for (const [name, path] of Object.entries(appDirs)) sink(`[desktop] ${name}: ${path}\n`)
+        const shellEnv = shellIdentityEnv(app.getVersion())
         // The server appends its own logger records to the same file, as one
         // write per record, rather than printing them into the streams above.
         // After the orphan sweep and the loopback services: an orphan can still
@@ -1927,7 +1958,8 @@ if (locked && !migrationFailed) {
         const launch: ServerSpec = {
           ...spec,
           env: {
-            ...renderEnv, ...updateEnv, ...dataEnv, ...pnpmEnv, ...installEnv, ...appDirs, ...officeEngineEnv, [SERVER_LOG_ENV]: logFile,
+            ...renderEnv, ...updateEnv, ...dataEnv, ...pnpmEnv, ...installEnv, ...appDirs,
+            ...officeEngineEnv, ...shellEnv, [SERVER_LOG_ENV]: logFile,
           },
           port: port.port,
         }

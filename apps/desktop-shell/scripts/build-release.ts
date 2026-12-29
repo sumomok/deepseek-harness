@@ -10,6 +10,7 @@ import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { parse as parseYaml } from 'yaml'
 import { PINNED_APP_NAME, UPDATER_CACHE_DIR_NAME } from '../src/app-identity.ts'
+import { DEEP_LINK_SCHEME } from '../src/deep-link.ts'
 import { parseReleaseIdentity, releaseKey, type ReleaseIdentity, type ReleasePlatform } from '../src/release-identity.ts'
 import { builderNameEnvironment, expectedArtifacts, LEGACY_ARTIFACT_NAME_PATTERNS } from './artifact-names.ts'
 import { parseReleaseBuildInput, parseReleaseManifest, type ReleaseBuildInput, type ReleaseManifest, type ReleaseManifestArtifact } from './release-manifest.ts'
@@ -33,6 +34,25 @@ export class BuildReleaseError extends Error {
 
 function field(value: unknown, name: string): unknown {
   return typeof value === 'object' && value !== null ? Reflect.get(value, name) : undefined
+}
+
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value)
+}
+
+/**
+ * Whether parsed macOS `Info.plist` metadata registers a URL scheme in `CFBundleURLTypes`.
+ * @param info - parsed `Info.plist` object.
+ * @param scheme - expected URL scheme without trailing colon.
+ * @returns `true` when at least one `CFBundleURLTypes` entry lists `scheme` in `CFBundleURLSchemes`.
+ */
+export function hasRegisteredUrlScheme(info: unknown, scheme: string): boolean {
+  const urlTypes = field(info, 'CFBundleURLTypes')
+  if (!isUnknownArray(urlTypes)) return false
+  return urlTypes.some((entry) => {
+    const schemes = field(entry, 'CFBundleURLSchemes')
+    return isUnknownArray(schemes) && schemes.some(item => item === scheme)
+  })
 }
 
 async function json(path: string): Promise<unknown> {
@@ -324,6 +344,9 @@ export async function verifyExtractedRelease(resources: string, shellManifest: u
     if (field(info, 'CFBundleShortVersionString') !== request.identity.version || field(info, 'CFBundleIdentifier') !== 'dev.dsh.desktop'
       || field(info, 'ElectronSquirrelPreventDowngrades') !== false) {
       throw new BuildReleaseError('BUILD_PACKAGE_INVALID', 'package: extracted plist version, bundle identifier, or downgrade setting prevents the requested release')
+    }
+    if (!hasRegisteredUrlScheme(info, DEEP_LINK_SCHEME)) {
+      throw new BuildReleaseError('BUILD_PACKAGE_INVALID', `package: extracted plist CFBundleURLTypes must register the ${DEEP_LINK_SCHEME} URL scheme`)
     }
     const executable = field(info, 'CFBundleExecutable')
     if (typeof executable !== 'string' || basename(executable) !== executable) throw new BuildReleaseError('BUILD_PACKAGE_INVALID', 'package: invalid bundle executable')

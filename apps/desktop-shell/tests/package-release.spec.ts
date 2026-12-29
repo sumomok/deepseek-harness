@@ -7,13 +7,14 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  artifactSha512, buildRelease, collectReleaseArtifacts, missingAsarDependencies, recordBuildStaging,
-  releaseBuilderArguments, verifyBuildSource, verifyBuildStaging, verifyExtractedRelease, verifyPackagedRelease,
-  verifyRuntimeVersion, type ReleaseBuildOperations,
+  artifactSha512, buildRelease, collectReleaseArtifacts, hasRegisteredUrlScheme, missingAsarDependencies,
+  recordBuildStaging, releaseBuilderArguments, verifyBuildSource, verifyBuildStaging, verifyExtractedRelease,
+  verifyPackagedRelease, verifyRuntimeVersion, type ReleaseBuildOperations,
 } from '../scripts/build-release.ts'
 import { expectedArtifacts } from '../scripts/artifact-names.ts'
 import { parseReleaseManifest, type ReleaseManifest } from '../scripts/release-manifest.ts'
 import { PINNED_APP_NAME, UPDATER_CACHE_DIR_NAME } from '../src/app-identity.ts'
+import { DEEP_LINK_SCHEME } from '../src/deep-link.ts'
 import type { ReleaseIdentity } from '../src/release-identity.ts'
 
 const execute = promisify(execFile)
@@ -205,6 +206,40 @@ async function extracted(): Promise<string> {
   return resources
 }
 
+function macInfoPlistXml(version: string, urlSchemes?: readonly string[]): string {
+  const urlTypes = urlSchemes === undefined
+    ? ''
+    : `<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Beiming</string><key>CFBundleTypeRole</key><string>Editor</string><key>CFBundleURLSchemes</key><array>${urlSchemes.map(scheme => `<string>${scheme}</string>`).join('')}</array></dict></array>`
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.dsh.desktop</string>
+<key>CFBundleShortVersionString</key><string>${version}</string>
+<key>CFBundleExecutable</key><string>DSH Desktop</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>ElectronSquirrelPreventDowngrades</key><false/>
+${urlTypes}
+</dict></plist>`
+}
+
+async function extractedMacBundle(identity: ReleaseIdentity, urlSchemes?: readonly string[]): Promise<{ app: string; resources: string }> {
+  const root = await directory()
+  const app = join(root, 'DSH Desktop.app')
+  const contents = join(app, 'Contents')
+  const resources = join(contents, 'Resources')
+  await mkdir(join(contents, 'MacOS'), { recursive: true })
+  await mkdir(join(resources, 'runtime', 'bin'), { recursive: true })
+  await execute('lipo', ['-thin', 'arm64e', '/usr/bin/true', '-output', join(contents, 'MacOS', 'DSH Desktop')])
+  await execute('lipo', ['-thin', 'arm64e', '/usr/bin/true', '-output', join(resources, 'runtime', 'bin', 'node')])
+  await runtime(join(resources, 'server'), identity.dshRelease.runtimeVersion)
+  await put(join(resources, 'app-update.yml'), `provider: generic\nurl: https://lhr.ink/dsh-updates/v2/mac\nchannel: latest\nupdaterCacheDirName: "${UPDATER_CACHE_DIR_NAME}"\n`)
+  await put(join(resources, 'runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs'), '')
+  await put(join(resources, 'runtime/cli/bin/dsh'), '#!/bin/sh\n')
+  await put(join(resources, 'runtime/versions.json'), JSON.stringify({ schemaVersion: 1, node: 'v24.22.3', pnpm: '11.28.5' }))
+  await put(join(contents, 'Info.plist'), macInfoPlistXml(identity.version, urlSchemes))
+  await execute('codesign', ['--force', '--deep', '--sign', '-', app])
+  return { app, resources }
+}
+
 describe('extracted package checks', () => {
   it('accepts preserved installed name, complete identity, runtime and v2 updater configuration', async () => {
     await expect(verifyExtractedRelease(await extracted(), { name: PINNED_APP_NAME, ...bridge }, { identity: bridge, platform: 'win32' })).resolves.toBeUndefined()
@@ -230,6 +265,58 @@ describe('extracted package checks', () => {
     if (kind === 'cli-launcher') await rm(join(resources, 'runtime/cli/bin/dsh.cmd'))
     if (kind === 'versions') await put(join(resources, 'runtime/versions.json'), JSON.stringify({ schemaVersion: 2, node: 'v24.22.3', pnpm: '11.28.5' }))
     await expect(verifyExtractedRelease(resources, { name: PINNED_APP_NAME, ...bridge }, { identity: bridge, platform: 'win32' })).rejects.toThrow()
+  })
+
+  it('matches the expected deep link scheme in parsed macOS Info.plist CFBundleURLTypes', () => {
+    expect(hasRegisteredUrlScheme({
+      CFBundleURLTypes: [{ CFBundleURLName: 'Beiming', CFBundleURLSchemes: [DEEP_LINK_SCHEME] }],
+    }, DEEP_LINK_SCHEME)).toBe(true)
+    expect(hasRegisteredUrlScheme({}, DEEP_LINK_SCHEME)).toBe(false)
+    expect(hasRegisteredUrlScheme({
+      CFBundleURLTypes: [{ CFBundleURLName: 'Other', CFBundleURLSchemes: ['dsh'] }],
+    }, DEEP_LINK_SCHEME)).toBe(false)
+  })
+
+  it.skipIf(process.platform !== 'darwin')('accepts macOS bundles registering the beiming URL scheme and rejects missing schemes', async () => {
+    const missingSchemeError = {
+      code: 'BUILD_PACKAGE_INVALID',
+      message: `package: extracted plist CFBundleURLTypes must register the ${DEEP_LINK_SCHEME} URL scheme`,
+    }
+
+    const valid = await extractedMacBundle(standard, [DEEP_LINK_SCHEME])
+    await expect(verifyExtractedRelease(valid.resources, { name: PINNED_APP_NAME, ...standard }, { identity: standard, platform: 'darwin' })).resolves.toBeUndefined()
+
+    const missing = await extractedMacBundle(standard)
+    await expect(verifyExtractedRelease(missing.resources, { name: PINNED_APP_NAME, ...standard }, { identity: standard, platform: 'darwin' }))
+      .rejects.toMatchObject(missingSchemeError)
+
+    const wrongScheme = await extractedMacBundle(standard, ['dsh'])
+    await expect(verifyExtractedRelease(wrongScheme.resources, { name: PINNED_APP_NAME, ...standard }, { identity: standard, platform: 'darwin' }))
+      .rejects.toMatchObject(missingSchemeError)
+  })
+
+  it.skipIf(process.platform !== 'darwin')('rejects a packaged macOS release whose Info.plist omits beiming in CFBundleURLTypes', async () => {
+    const { app, resources } = await extractedMacBundle(standard)
+    const asarSource = await directory()
+    await put(join(asarSource, 'package.json'), JSON.stringify({ name: PINNED_APP_NAME, ...standard }))
+    const require = createRequire(import.meta.url)
+    const builderRequire = createRequire(require.resolve('electron-builder'))
+    const appBuilderRequire = createRequire(builderRequire.resolve('app-builder-lib'))
+    const asar = appBuilderRequire('@electron/asar') as { createPackage(src: string, dest: string): Promise<void> }
+    await asar.createPackage(asarSource, join(resources, 'app.asar'))
+    await execute('codesign', ['--force', '--deep', '--sign', '-', app])
+
+    const distDir = await directory()
+    const [zipName, ...rest] = expectedArtifacts(standard, { mac: true, win: false })
+    await execute('ditto', ['-c', '-k', '--keepParent', app, join(distDir, zipName!)])
+    for (const file of rest) await put(join(distDir, file), 'placeholder')
+    const artifacts = await collectReleaseArtifacts(distDir, standard, 'darwin', 0)
+
+    await expect(verifyPackagedRelease({ distDir, identity: standard, platform: 'darwin', artifacts }))
+      .rejects.toMatchObject({
+        code: 'BUILD_PACKAGE_INVALID',
+        message: `package: extracted plist CFBundleURLTypes must register the ${DEEP_LINK_SCHEME} URL scheme`,
+      })
   })
 
   it('checks final-byte digests before opening a macOS archive', async () => {
