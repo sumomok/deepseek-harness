@@ -25,9 +25,10 @@
  * because a sign-in needs none of them: permission requests and permission
  * checks are still refused, downloads are still refused, and the page is still
  * muted. The fifth — every window the page tries to open — is relaxed the
- * narrow way: a popup becomes a navigation of this same window instead of
- * being dropped, which is what carries an OAuth hand-off through to the
- * identity provider and back. A second window is never opened, because the
+ * narrow way: an HTTP(S) popup becomes a navigation of this same window
+ * instead of being dropped, which is what carries an OAuth hand-off through to
+ * the identity provider and back. Non-HTTP(S) popup targets, navigations, and
+ * redirects are declined. A second window is never opened, because the
  * title strip below names one origin and a second window would carry none, and
  * because `resizable` is what tells the app's own window apart from every other
  * ([[@deepseek-ai/dsh-desktop-shell/main-window]]).
@@ -50,6 +51,7 @@
  */
 
 import { BrowserWindow, session } from 'electron'
+import { parseExternalHttpUrl } from './navigation.ts'
 import { LOGIN_WINDOW, loginPartitionDomain } from './render-service.ts'
 import type { ClearLoginSession, LoginOpener } from './render-service.ts'
 
@@ -152,18 +154,28 @@ export const openLoginWindow: LoginOpener = async (request, signal) => {
     windowSession.setPermissionCheckHandler(() => false)
     windowSession.on('will-download', (event) => { event.preventDefault() })
     window.webContents.setAudioMuted(true)
-    // The one relaxation: a popup this page asks for becomes a navigation of
-    // this window. A second window would carry no title strip and would be
-    // indistinguishable from the app's own window by `isResizable()`, so the
-    // hand-off is followed here instead of being opened beside us — which is
-    // also what keeps one origin on screen at a time.
+    // The one relaxation: an HTTP(S) popup this page asks for becomes a
+    // navigation of this window. A second window would carry no title strip
+    // and would be indistinguishable from the app's own window by
+    // `isResizable()`, so the hand-off is followed here instead of being
+    // opened beside us — which is also what keeps one origin on screen at a
+    // time. Non-HTTP(S) and unsafe URLs are dropped.
     window.webContents.setWindowOpenHandler(({ url }) => {
-      if (!window.isDestroyed()) void window.loadURL(url).catch(() => {
-        // A hand-off target that refuses to load leaves the user on the page
-        // they were on, with the strip still naming it; there is nothing to
-        // report to, the window being the whole interface here.
-      })
+      const safeUrl = parseExternalHttpUrl(url)
+      if (safeUrl !== undefined && !window.isDestroyed()) {
+        void window.loadURL(safeUrl).catch(() => {
+          // A hand-off target that refuses to load leaves the user on the page
+          // they were on, with the strip still naming it; there is nothing to
+          // report to, the window being the whole interface here.
+        })
+      }
       return { action: 'deny' }
+    })
+    window.webContents.on('will-navigate', (event, url) => {
+      if (parseExternalHttpUrl(url) === undefined) event.preventDefault()
+    })
+    window.webContents.on('will-redirect', (event, url) => {
+      if (parseExternalHttpUrl(url) === undefined) event.preventDefault()
     })
     lockTitleToOrigin(window)
     const closed = new Promise<void>((resolve) => { window.once('closed', () => { resolve() }) })

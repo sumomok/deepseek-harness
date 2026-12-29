@@ -86,6 +86,7 @@ import { MacUpdater, NsisUpdater, type AppUpdater, type UpdateCheckResult } from
 import { mainWindow } from './main-window.ts'
 import { macAppHasCertificateSignature } from './mac-signature.ts'
 import { menuText } from './menu-text.ts'
+import { parseExternalHttpUrl } from './navigation.ts'
 import { closeInstalling, showInstalling } from './progress-window.ts'
 import {
   CHECK_RETRY_DELAYS_MS, RESUME_RETRY_DELAYS_MS, RETRY_DELAYS_MS, checkFailureDetail, classifyDownloadError,
@@ -737,7 +738,7 @@ export function setupUpdates(host: UpdateHost): () => void {
   const manual = (): void => { check('manual') }
   // Built before the packaged check: 「查看日志」 is exactly as useful in a
   // development launch, where startup problems are just as likely.
-  buildMenu(manual, host.openLog, host.reloadWindow)
+  buildMenu(manual, host.openLog, host.reloadWindow, host.log)
   if (!app.isPackaged) return manual
   // Before the first check, so no download of this run can be staged yet.
   sweepAfterInstall(host)
@@ -1242,7 +1243,7 @@ async function download(
         onProgress: (transferred, total) => { inspectSpace(transferred, total) },
       }
       const timer = setInterval(() => { inspectSpace(latestTransferred, latestTotal, true) }, MID_DOWNLOAD_CHECK_INTERVAL_MS)
-      timer.unref?.()
+      timer.unref()
       try {
         await run(token)
         if (token.cancelled && spaceShortage !== undefined) {
@@ -1618,8 +1619,18 @@ async function blockOnDownloadPage(host: UpdateHost, offer: UpdateOffer): Promis
  */
 async function openDownloadPage(host: UpdateHost, offer: UpdateOffer): Promise<void> {
   const target = feedFileUrl(feedBase(offer.platform), offer.artifact.fileName)
-  host.log(`[updater] opening ${target}\n`)
-  await shell.openExternal(target)
+  const safeTarget = parseExternalHttpUrl(target)
+  if (safeTarget === undefined) {
+    host.log(`[updater] refused unsafe download URL: ${target}\n`)
+    return
+  }
+  host.log(`[updater] opening ${safeTarget}\n`)
+  try {
+    await shell.openExternal(safeTarget)
+  } catch (error: unknown) {
+    host.log(`[updater] failed to open download URL: ${String(error)}\n`)
+    return
+  }
   await ask({
     type: 'info',
     message: '下载完成后替换应用',
@@ -2634,8 +2645,14 @@ async function reportUpToDate(): Promise<void> {
  * @param onCheck - runs the manual update check.
  * @param onOpenLog - opens the server log file.
  * @param onReload - optional handler for View → Reload / Force Reload.
+ * @param onLog - optional log sink for external link errors.
  */
-function buildMenu(onCheck: () => void, onOpenLog: () => void, onReload?: (ignoreCache: boolean) => void): void {
+function buildMenu(
+  onCheck: () => void,
+  onOpenLog: () => void,
+  onReload?: (ignoreCache: boolean) => void,
+  onLog?: (line: string) => void,
+): void {
   const text = menuText()
   const onAbout = (): void => { void showAbout(text.about) }
   const appName = app.getName()
@@ -2710,7 +2727,16 @@ function buildMenu(onCheck: () => void, onOpenLog: () => void, onReload?: (ignor
       submenu: [
         { label: text.checkUpdate, click: onCheck },
         { label: text.openLog, click: onOpenLog },
-        { label: text.reportIssue, click: () => { void shell.openExternal(ISSUE_NEW_URL) } },
+        {
+          label: text.reportIssue,
+          click: () => {
+            const safeUrl = parseExternalHttpUrl(ISSUE_NEW_URL)
+            if (safeUrl === undefined) return
+            void shell.openExternal(safeUrl).catch((error: unknown) => {
+              onLog?.(`[updater] failed to open issue page: ${String(error)}\n`)
+            })
+          },
+        },
         { type: 'separator' },
         { label: text.about, click: onAbout },
       ],

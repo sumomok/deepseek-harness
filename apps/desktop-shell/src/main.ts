@@ -77,7 +77,7 @@ import { cloudRoots, iCloudSyncsDesktopAndDocuments, nodePreflightProbes, tempRo
 import { nodeMoveEffects, retireAbandonedCopies } from './move/run.ts'
 import { samePathText } from './path-text.ts'
 import { ensureTreeGone, nodeLockProbes, nodeProcessProbes, stopServerTree, type TreeCheck } from './process-tree.ts'
-import { isExternalNavigationTarget, isServerNavigation } from './navigation.ts'
+import { isServerNavigation, parseExternalHttpUrl, parseExternalNavigationUrl } from './navigation.ts'
 import type { ListenHandoff } from './listen-socket.ts'
 import { setupNotifications, stopNotifications } from './notifications.ts'
 import { watchAccountLogin } from './account-login.ts'
@@ -538,7 +538,12 @@ function setupAccountLogin(authenticatedUrl: string): void {
     open: async (authorizeUrl) => {
       const url = new URL(authorizeUrl)
       url.searchParams.set('theme', resolveAppearance())
-      await shell.openExternal(url.href)
+      const safeUrl = parseExternalHttpUrl(url.href)
+      if (safeUrl === undefined) {
+        logLine('[desktop] blocked unsafe account authorization URL\n')
+        return
+      }
+      await shell.openExternal(safeUrl)
     },
     log: logLine,
   })
@@ -1392,7 +1397,14 @@ function createBootWindow(receipt?: string): BootView {
   // `installKeyboard`'s disposer is safe once `webContents` has been destroyed.
   window.once('closed', stopShortcuts)
   window.webContents.setWindowOpenHandler((details) => {
-    void shell.openExternal(details.url)
+    const safeUrl = parseExternalHttpUrl(details.url)
+    if (safeUrl !== undefined) {
+      void shell.openExternal(safeUrl).catch((error: unknown) => {
+        logLine(`[desktop] failed to open external URL: ${String(error)}\n`)
+      })
+    } else {
+      logLine(`[desktop] blocked unsafe window open URL: ${JSON.stringify(details.url.slice(0, 200))}\n`)
+    }
     return { action: 'deny' }
   })
   window.webContents.on('will-navigate', (event, target) => {
@@ -1403,7 +1415,12 @@ function createBootWindow(receipt?: string): BootView {
     }
     if (server === undefined || !isServerNavigation(target, server.url)) {
       event.preventDefault()
-      if (isExternalNavigationTarget(target)) void shell.openExternal(target)
+      const safeUrl = parseExternalNavigationUrl(target)
+      if (safeUrl !== undefined) {
+        void shell.openExternal(safeUrl).catch((error: unknown) => {
+          logLine(`[desktop] failed to open navigation URL: ${String(error)}\n`)
+        })
+      }
     }
   })
   guardWindowClose(window)
