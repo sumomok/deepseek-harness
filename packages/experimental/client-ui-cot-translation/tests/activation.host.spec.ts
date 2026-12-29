@@ -21,7 +21,6 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 class ReadOnlySessionQuery extends SessionQuery {
   searchSessions(): never { throw new Error('Unexpected full-text Session search') }
   searchEvents(): never { throw new Error('Unexpected full-text event search') }
-  searchMessages(): never { throw new Error('Unexpected full-text message search') }
 }
 
 const cleanups: Array<() => Promise<void>> = []

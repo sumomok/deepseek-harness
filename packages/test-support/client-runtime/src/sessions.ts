@@ -8,7 +8,7 @@ import type {
   AgentContext, ISessions, ProjectionsFace, SessionBinding, SessionFace, SessionListState,
   SessionEventLikeEntry, SessionLiveEventEntry, SessionSearchItem,
   SessionReference, SessionReferenceSource, SessionRetainFacet, SessionRetainInfo, SessionRetainOptions,
-  SessionSearchIndexProgress, SessionSnapshot, SessionSummary, SessionTarget, SubmissionHandle,
+  SessionSnapshot, SessionSummary, SessionTarget, SubmissionHandle,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { scopeIdentityOf } from '@deepseek-ai/dsh-api-session-controller/src/client/scope.ts'
 import { executionDirectory, sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/src/client/sessions/directories.ts'
@@ -23,11 +23,6 @@ import type {
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
-
-/** Message-search request as the client contract names it. */
-type SessionMessageSearchQuery = Parameters<ISessions['searchMessages']>[0]
-/** Message-search page as the client contract names it. */
-type SessionMessageSearchPage = Extract<Awaited<ReturnType<ISessions['searchMessages']>>, { ok: true }>['value']
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { sessionSnapshot } from './fixtures.ts'
 import type {
@@ -338,11 +333,31 @@ class TestSessionReference implements SessionReference {
 }
 /* jscpd:ignore-end */
 
-/** Scenario-declared sidebar-search result for one request. */
+/**
+ * Scenario-declared search result for one `searchStream` request: either a declarative
+ * page/terminal outcome (emitted one hit per `matches` frame, then `done` or a rejection)
+ * or an explicit async frame stream for deferred batches, mid-stream failures, and cancellation.
+ */
+type SearchStubResult =
+  | {
+    readonly items: readonly SessionSearchItem[]
+    readonly hasMore?: boolean
+    readonly available?: boolean
+    readonly complete?: boolean
+    readonly progress?: Extract<SessionSearchFrame, { type: 'done' }>['progress']
+    readonly error?: unknown
+  }
+  | AsyncIterable<SessionSearchFrame>
+
+/** Scenario-declared search handler for one `searchStream` request. */
 type SearchStub = (
   request: SessionSearchStreamRequest,
   signal: AbortSignal,
-) => { items: SessionSearchItem[]; hasMore: boolean }
+) => SearchStubResult
+
+function isAsyncIterable<T>(value: unknown): value is AsyncIterable<T> {
+  return typeof value === 'object' && value !== null && Symbol.asyncIterator in value
+}
 
 /**
  * Sessions test double behind the renderer host and feature injects: owns the
@@ -358,8 +373,6 @@ type SearchStub = (
 export class TestSessions implements ISessions {
   /** The useSessions catalog feed, independent of view ownership. */
   readonly list: SnapshotStore<SessionListState>
-  /** Host full-text index preparation; fixtures publish one only when their scenario needs it. */
-  readonly searchIndex: SnapshotStore<SessionSearchIndexProgress | undefined>
   private readonly records = new Map<SessionId, SessionRecord>()
   private readonly generations = new Map<SessionId, SessionGeneration>()
   private readonly addresses = new Map<SessionId, SubagentAddress>()
@@ -369,7 +382,7 @@ export class TestSessions implements ISessions {
 
   /** Calls observed on the service-level face, newest last. */
   readonly calls: {
-    method: 'create' | 'refreshProjections' | 'refresh' | 'searchStream' | 'searchMessages' | 'fork'
+    method: 'create' | 'refreshProjections' | 'refresh' | 'searchStream' | 'fork'
     args: unknown[]
   }[] = []
 
@@ -378,7 +391,6 @@ export class TestSessions implements ISessions {
 
   /** Replaceable search behavior (see {@link TestSessions.stubSearch}). */
   private searchStub: SearchStub | undefined
-  private messageSearchStub: ((request: SessionMessageSearchQuery) => SessionMessageSearchPage) | undefined
   private createStub: ((opts: Parameters<ISessions['create']>[0]) => Promise<SessionId>) | undefined
 
   /**
@@ -389,7 +401,6 @@ export class TestSessions implements ISessions {
     this.list = createSnapshotStore<SessionListState>({
       ids: [], byId: {}, phase: 'ready', projectionsBySession: {},
     })
-    this.searchIndex = createSnapshotStore<SessionSearchIndexProgress | undefined>(undefined)
     rootCtx.effect(() => async () => {
       this.closed = true
       for (const [id, generation] of this.generations) {
@@ -735,57 +746,37 @@ export class TestSessions implements ISessions {
   }
 
   /**
-   * Replace the sidebar-search result page (the call is still recorded).
-   * @param impl - hits for a request, as the Host would rank them.
+   * Replace the search stream behavior (the call is still recorded).
+   * @param impl - hits and terminal status, or an explicit frame stream, as the Host would emit them.
    */
   stubSearch(impl: SearchStub): void {
     this.searchStub = impl
   }
 
   /**
-   * Declare the page a message search answers with.
-   * @param impl - page builder, called with the request the client sent.
-   */
-  stubMessageSearch(impl: (request: SessionMessageSearchQuery) => SessionMessageSearchPage): void {
-    this.messageSearchStub = impl
-  }
-
-  /**
    * Content search over the fixture corpus (recorded). The default answers an
    * empty result: content ranking is Host behavior, so a scenario that asserts
-   * hits declares them through {@link TestSessions.stubSearch}. Each hit arrives
-   * in its own `matches` frame, as a streaming Host may deliver them.
+   * hits declares them through {@link TestSessions.stubSearch}. Declarative
+   * stubs deliver each hit in its own `matches` frame, as a streaming Host may.
    * @param request - search text, archived-Session choice, and follow-up `expanded`, `seen`, and `continuation` options.
    * @param signal - cancellation for a superseded search (recorded and forwarded).
-   * @returns the stubbed or empty result, then a `done` frame.
+   * @returns the stubbed or empty frame stream.
    */
   searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
     this.calls.push({ method: 'searchStream', args: [request, signal] })
     const result = this.searchStub?.(request, signal) ?? { items: [], hasMore: false }
-    const frames: SessionSearchFrame[] = [
-      ...result.items.map(item => ({ type: 'matches' as const, items: [item] })),
-      { type: 'done', hasMore: result.hasMore, available: true, complete: true },
-    ]
-    const iterator = frames.values()
-    return { [Symbol.asyncIterator]: () => ({ next: () => Promise.resolve(iterator.next()) }) }
-  }
-
-  /**
-   * Message search over the fixture corpus (recorded). The default answers one
-   * empty page: hit ranking is Host behavior, so a scenario that asserts rows
-   * declares them through {@link TestSessions.stubMessageSearch}.
-   * @param request - phrase and the continuation cursor the caller forwards.
-   * @param signal - cancellation for a superseded read; recorded with the call
-   *   so a bench can assert what the caller passed, but not forwarded to the
-   *   stub, which answers synchronously.
-   * @returns the stubbed or empty page.
-   */
-  searchMessages(
-    request: SessionMessageSearchQuery,
-    signal: AbortSignal,
-  ): ReturnType<ISessions['searchMessages']> {
-    this.calls.push({ method: 'searchMessages', args: [request, signal] })
-    return Promise.resolve({ ok: true, value: this.messageSearchStub?.(request) ?? { items: [] } })
+    if (isAsyncIterable<SessionSearchFrame>(result)) return result
+    return (async function* () {
+      for (const item of result.items) yield { type: 'matches' as const, items: [item] }
+      if (result.error !== undefined) throw result.error
+      yield {
+        type: 'done' as const,
+        hasMore: result.hasMore ?? false,
+        available: result.available ?? true,
+        complete: result.complete ?? true,
+        ...(result.progress === undefined ? {} : { progress: result.progress }),
+      }
+    })()
   }
 
   /**

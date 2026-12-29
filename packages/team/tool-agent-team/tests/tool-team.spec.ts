@@ -62,10 +62,6 @@ class TestSessionQuery extends SessionQueryEngine {
   override searchEvents(): Promise<never> {
     return Promise.reject(new Error('event search is not configured in this test'))
   }
-
-  override searchMessages(): Promise<never> {
-    return Promise.reject(new Error('message search is not configured in this test'))
-  }
 }
 
 afterEach(async () => {

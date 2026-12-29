@@ -39,7 +39,6 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 class ArchiveQueries extends SessionQueryEngine {
   searchSessions(): Promise<SessionSearchPage<SessionSearchHit>> { throw new Error('search is not used') }
   searchEvents(): Promise<SessionEventSearchPage> { throw new Error('search is not used') }
-  searchMessages(): Promise<never> { return Promise.reject(new Error('message search is not used')) }
 }
 
 vi.mock('../src/removal.ts', async (importActual) => {

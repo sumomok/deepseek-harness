@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type {
-  ISessions, SessionListState, SessionReference, SessionSearchIndexProgress, SessionSummary,
+  ISessions, SessionListState, SessionReference, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { SessionCreateError } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
@@ -152,10 +152,8 @@ interface RetainedSession {
 
 class FakeSessions implements ISessions {
   readonly list: MutableSource<SessionListState>
-  readonly searchIndex = createSnapshotStore<SessionSearchIndexProgress | undefined>(undefined)
   readonly create: ReturnType<typeof vi.fn<ISessions['create']>>
   readonly fork = vi.fn<ISessions['fork']>(async () => sid('forked'))
-  readonly searchMessages = vi.fn<ISessions['searchMessages']>(async () => ({ ok: true, value: { items: [] } }))
   readonly retained: RetainedSession[] = []
   readonly refreshProjections = vi.fn<ISessions['refreshProjections']>(() => Promise.resolve())
   readonly retain = vi.fn<ISessions['retain']>((target) => {

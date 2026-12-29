@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createLaunchEnvironmentSnapshot, DSH_LAUNCH_ENVIRONMENT_KEY } from '@deepseek-ai/dsh-launch-environment'
 import { bindUrlHost, type WebServer } from '@deepseek-ai/dsh-host-webserver'
-import type {} from '@deepseek-ai/dsh-session-query'
 import { apply, Config, internals } from '../src/index.ts'
 
 let dist: string | undefined
@@ -70,17 +69,6 @@ function shellContributions(ctx: Context): BashContribution[] {
 }
 
 describe('web-app runtime glue', () => {
-  it('requests a search warmup once the searchable page is served', () => {
-    const ctx = context()
-    const warmups: number[] = []
-    ctx.on('session-query/warmup-requested', () => { warmups.push(Date.now()) })
-    apply(ctx, new Config({ openBrowser: false, printUrl: false, surfaceContext: false }))
-    ctx.emit('webserver/index-inject', [], {} as never)
-    expect(warmups).toHaveLength(1)
-    ctx.emit('webserver/index-inject', [], {} as never)
-    expect(warmups).toHaveLength(2)
-  })
-
   it.each([
     { mode: 'omitted', enabled: true },
     { mode: 'disabled', enabled: false },

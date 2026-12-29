@@ -451,6 +451,40 @@ describe('sessions', () => {
     ])
     await runtime.dispose()
   })
+
+  it('supports declarative search status, errors, and custom async frame streams', async () => {
+    const runtime = await runtimeWithFrame()
+    const signal = new AbortController().signal
+
+    runtime.sessions.stubSearch(() => ({
+      items: [], available: false, complete: false, progress: { state: 'indexing' },
+    }))
+    expect(await collect(runtime.sessions.searchStream({ query: 'indexing' }, signal))).toEqual([
+      { type: 'done', hasMore: false, available: false, complete: false, progress: { state: 'indexing' } },
+    ])
+
+    runtime.sessions.stubSearch(() => ({
+      items: [{ sessionId: 's1' as SessionId, field: 'response', snippet: 'partial', highlights: [] }],
+      error: new Error('stream broken'),
+    }))
+    const seen: unknown[] = []
+    await expect((async () => {
+      for await (const frame of runtime.sessions.searchStream({ query: 'fail' }, signal)) seen.push(frame)
+    })()).rejects.toThrow('stream broken')
+    expect(seen).toEqual([
+      { type: 'matches', items: [{ sessionId: 's1', field: 'response', snippet: 'partial', highlights: [] }] },
+    ])
+
+    runtime.sessions.stubSearch(async function* (request) {
+      yield { type: 'matches', items: [{ sessionId: 's1' as SessionId, field: 'title', snippet: request.query, highlights: [] }] }
+      yield { type: 'done', hasMore: true, available: true, complete: true }
+    })
+    expect(await collect(runtime.sessions.searchStream({ query: 'gen' }, signal))).toEqual([
+      { type: 'matches', items: [{ sessionId: 's1', field: 'title', snippet: 'gen', highlights: [] }] },
+      { type: 'done', hasMore: true, available: true, complete: true },
+    ])
+    await runtime.dispose()
+  })
 })
 
 async function collect<T>(source: AsyncIterable<T>): Promise<T[]> {
